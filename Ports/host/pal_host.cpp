@@ -83,6 +83,7 @@ size_t format_perf_detail(char *buf, size_t buf_size) {
 }
 void reboot() {}
 void power_off() {}
+bool standby() { return false; }
 bool should_quit() { return true; }
 }  // namespace power
 

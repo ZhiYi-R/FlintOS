@@ -507,7 +507,10 @@ namespace power {
 
 BatteryStatus battery_status() {
     const uint32_t mv = ll_get_bat_voltage();
-    const bool ext = (mv < 400U);  // STMP3770 Mode 1 single-cell AAA: <400 mV = USB-only
+    const uint32_t ext_raw = ll_get_ext_power();
+    // ext_raw == 1U on new Bootloader when VDD5V_GT_VDDIO && !VDD5V_FAULT;
+    // old Bootloaders return 0xFFFFFFFFU and safely fall back to mv < 400U.
+    const bool ext = (ext_raw == 1U) || (mv < 400U);
     return { mv, ext, !ext && (mv <= 950U) };
 }
 
@@ -585,6 +588,14 @@ void reboot() {
 
 void power_off() {
     ll_power_off();
+}
+
+bool standby() {
+    if (ll_get_ext_power() == 0xFFFFFFFFU) {
+        return false;  // Old Bootloader without standby SWI support
+    }
+    (void)ll_power_standby();
+    return true;
 }
 
 bool should_quit() {

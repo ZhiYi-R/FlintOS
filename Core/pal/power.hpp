@@ -75,6 +75,7 @@ private:
 
 void reboot();
 void power_off();
+bool standby();
 bool should_quit();
 
 }  // namespace power

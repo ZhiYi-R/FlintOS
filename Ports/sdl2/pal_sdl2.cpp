@@ -833,6 +833,8 @@ void power_off() {
     s_quit.store(true, std::memory_order_release);
 }
 
+bool standby() { return false; }
+
 bool should_quit() {
     return s_quit.load(std::memory_order_acquire);
 }

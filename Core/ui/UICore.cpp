@@ -110,12 +110,21 @@ bool SystemCheckAutoPowerOff(void) {
             g_low_batt_secs = 0U;
         }
 
-        /* Idle auto-power-off (only when running on battery, not external power) */
+        /* Idle timeout: full power-off on battery, in-place display-off standby on external power */
         uint32_t mins = static_cast<uint32_t>(config_get_auto_off_min());
-        if (mins > 0U && !batt.external_power) {
+        if (mins > 0U) {
             uint32_t idle_ms = flint::pal::os::ticks_ms() - g_last_activity_ms;
             if (idle_ms >= mins * 60000U) {
-                return true;
+                if (!batt.external_power) {
+                    return true;
+                }
+                config_flush_if_dirty();
+                (void)flint::pal::fs::sync_storage();
+                if (flint::pal::power::standby()) {
+                    flint::pal::input::drain();
+                    SystemNotifyUserActivity();
+                    g_low_batt_secs = 0U;
+                }
             }
         }
         return false;
@@ -2245,8 +2254,17 @@ static void performShutdown(void) {
         if (flint::pal::fs::sync_storage() == flint::pal::fs::Status::Ok) {
             flint::pal::os::sleep_ms(250);
             flint::pal::power::power_off();
-            flint::pal::os::sleep_ms(300);
-            flint::pal::power::power_off();
+            if (flint::pal::power::should_quit()) {
+                return;
+            }
+            /* Returned after waking from external-power display-off standby. */
+            flint::pal::input::drain();
+            SystemNotifyUserActivity();
+            g_low_batt_secs = 0U;
+            shift = 0;
+            alpha = 0;
+            refreshIndicator();
+            renderFullUI();
             return;
         }
 
