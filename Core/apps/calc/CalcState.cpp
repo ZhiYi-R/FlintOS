@@ -2346,6 +2346,11 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         }
         return true;
     }
+    if (ev.kind == flint::input::CalcEventKind::ClearInput) {
+        editorClear(ed);
+        noteClearShift();
+        return true;
+    }
     if (ev.kind == flint::input::CalcEventKind::Backspace) {
         if (shifted) {
             editorClear(ed);
@@ -2381,6 +2386,13 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         if (act == CalcAction::OpenCas) {
             noteClearShift();
             st->popup = POPUP_CAS;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return true;
+        }
+        if (act == CalcAction::OpenFunc) {
+            noteClearShift();
+            st->popup = POPUP_FUNC;
             st->popup_sel = 0;
             st->dirty_mask = CALC_DIRTY_FULL;
             return true;
@@ -2464,6 +2476,12 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         case CalcAction::RBracket:   ins = "]";           break;
         case CalcAction::LBrace:     ins = "{";           break;
         case CalcAction::RBrace:     ins = "}";           break;
+        case CalcAction::ParenPair:  ins = "()";          back = 1; break;
+        case CalcAction::BracketPair:ins = "[]";          back = 1; break;
+        case CalcAction::BracePair:  ins = "{}";          back = 1; break;
+        case CalcAction::SciExp:     ins = "E";           break;
+        case CalcAction::Space:      ins = " ";           break;
+        case CalcAction::Underscore: ins = "_";           break;
         case CalcAction::Ans:        ins = "ans";         break;
         default:                     break;
         }
@@ -2475,6 +2493,18 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         return false;
     }
 
+    if (act == CalcAction::OpenCas) {
+        st->popup = POPUP_CAS;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return true;
+    }
+    if (act == CalcAction::OpenFunc) {
+        st->popup = POPUP_FUNC;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return true;
+    }
     if (act == CalcAction::Fraction && ed == &st->editor && ed->len == 0 && allow_auto_ans) {
         handleResultView(st);
         return true;
@@ -2493,8 +2523,14 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
     case CalcAction::Digit9:   ins = "9"; break;
     case CalcAction::Dot:      ins = "."; break;
     case CalcAction::Comma:    ins = ","; break;
-    case CalcAction::LParen:   ins = "("; break;
-    case CalcAction::RParen:   ins = ")"; break;
+    case CalcAction::LParen:     ins = "("; break;
+    case CalcAction::RParen:     ins = ")"; break;
+    case CalcAction::ParenPair:  ins = "()"; back = 1; break;
+    case CalcAction::BracketPair:ins = "[]"; back = 1; break;
+    case CalcAction::BracePair:  ins = "{}"; back = 1; break;
+    case CalcAction::SciExp:     ins = "E"; break;
+    case CalcAction::Space:      ins = " "; break;
+    case CalcAction::Underscore: ins = "_"; break;
     case CalcAction::Add:      ins = "+"; auto_ans = true; break;
     case CalcAction::Sub:      ins = "-"; auto_ans = true; break;
     case CalcAction::Mul:      ins = "*"; auto_ans = true; break;
@@ -2544,6 +2580,11 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
         }
         return true;
     }
+    if (ev.kind == flint::input::CalcEventKind::ClearInput) {
+        clearMainEditor(st);
+        noteClearShift();
+        return true;
+    }
     if (ev.kind == flint::input::CalcEventKind::Backspace) {
         if (shifted) {
             clearMainEditor(st);
@@ -2573,6 +2614,13 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
         if (act == CalcAction::OpenCas) {
             noteClearShift();
             st->popup = POPUP_CAS;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return true;
+        }
+        if (act == CalcAction::OpenFunc) {
+            noteClearShift();
+            st->popup = POPUP_FUNC;
             st->popup_sel = 0;
             st->dirty_mask = CALC_DIRTY_FULL;
             return true;
@@ -2651,6 +2699,12 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
         case CalcAction::RBracket:   nat.closeParen(1); break;
         case CalcAction::LBrace:     ok = nat.insertParen(2); break;
         case CalcAction::RBrace:     nat.closeParen(2); break;
+        case CalcAction::ParenPair:  ok = nat.insertParen(0); break;
+        case CalcAction::BracketPair:ok = nat.insertParen(1); break;
+        case CalcAction::BracePair:  ok = nat.insertParen(2); break;
+        case CalcAction::SciExp:     ok = nat.insertChar('E'); break;
+        case CalcAction::Space:      ok = nat.insertChar(' '); break;
+        case CalcAction::Underscore: ok = nat.insertChar('_'); break;
         case CalcAction::Ans:        ok = nat.insertText("ans"); break;
         default:                     handled = false; break;
         }
@@ -2663,6 +2717,18 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
         return false;
     }
 
+    if (act == CalcAction::OpenCas) {
+        st->popup = POPUP_CAS;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return true;
+    }
+    if (act == CalcAction::OpenFunc) {
+        st->popup = POPUP_FUNC;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return true;
+    }
     if (act == CalcAction::Fraction && nat.isEmpty() && allow_auto_ans) {
         handleResultView(st);
         return true;
@@ -2688,8 +2754,14 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
     case CalcAction::Digit9:   ok = nat.insertChar('9'); break;
     case CalcAction::Dot:      ok = nat.insertChar('.'); break;
     case CalcAction::Comma:    ok = nat.insertChar(','); break;
-    case CalcAction::LParen:   ok = nat.insertParen(0); break;
-    case CalcAction::RParen:   nat.closeParen(0); break;
+    case CalcAction::LParen:     ok = nat.insertParen(0); break;
+    case CalcAction::RParen:     nat.closeParen(0); break;
+    case CalcAction::ParenPair:  ok = nat.insertParen(0); break;
+    case CalcAction::BracketPair:ok = nat.insertParen(1); break;
+    case CalcAction::BracePair:  ok = nat.insertParen(2); break;
+    case CalcAction::SciExp:     ok = nat.insertChar('E'); break;
+    case CalcAction::Space:      ok = nat.insertChar(' '); break;
+    case CalcAction::Underscore: ok = nat.insertChar('_'); break;
     case CalcAction::Add:      ok = nat.insertChar('+'); break;
     case CalcAction::Sub:      ok = nat.insertChar('-'); break;
     case CalcAction::Mul:      ok = nat.insertChar('*'); break;
@@ -3229,6 +3301,17 @@ static void handlePopupKey(CalcState *st, const flint::input::CalcEvent &ev) {
             st->dirty_mask = CALC_DIRTY_FULL;
             return;
         }
+        closePopup(st);
+        return;
+    }
+    if ((ev.kind == K::OpenTemplates && st->popup == POPUP_TMPL) ||
+        (ev.kind == K::OpenCas       && st->popup == POPUP_CAS) ||
+        (ev.kind == K::OpenFunc      && st->popup == POPUP_FUNC) ||
+        (ev.kind == K::OpenMenu      && st->popup == POPUP_MENU) ||
+        (ev.kind == K::OpenEe        && st->popup == POPUP_EE) ||
+        (ev.kind == K::OpenHelp      && st->popup == POPUP_HELP) ||
+        (ev.kind == K::OpenPretty    && st->popup == POPUP_PRETTY)) {
+        noteClearShift();
         closePopup(st);
         return;
     }
@@ -4088,6 +4171,34 @@ static void handleSymbKey(CalcState *st, const flint::input::CalcEvent &ev) {
             st->dirty_mask |= CALC_DIRTY_ED;
             return;
         }
+        if (ev.kind == K::OpenTemplates) {
+            noteClearShift();
+            st->popup = POPUP_TMPL;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return;
+        }
+        if (ev.kind == K::OpenFunc) {
+            noteClearShift();
+            st->popup = POPUP_FUNC;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return;
+        }
+        if (ev.kind == K::OpenCas) {
+            noteClearShift();
+            st->popup = POPUP_CAS;
+            st->popup_sel = 0;
+            st->dirty_mask = CALC_DIRTY_FULL;
+            return;
+        }
+        if (ev.kind == K::ClearInput) {
+            noteClearShift();
+            editorClear(&st->plot_edit);
+            resetCursorBlink(st);
+            st->dirty_mask |= CALC_DIRTY_ED;
+            return;
+        }
         if (!ev.alt) {
             if (ev.kind == K::OpenCatalog) {
                 openCatalogPopup(st);
@@ -4194,6 +4305,13 @@ static void handleSymbKey(CalcState *st, const flint::input::CalcEvent &ev) {
     }
     if (ev.kind == K::OpenTable) {
         enterTableMode(st);
+        return;
+    }
+    if (ev.kind == K::OpenMenu) {
+        noteClearShift();
+        st->popup = POPUP_MENU;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
         return;
     }
     if (ev.kind == K::SoftAction && ev.arg == 5U) {
@@ -4674,9 +4792,30 @@ static void handleHistoryBrowseKey(CalcState *st, const flint::input::CalcEvent 
         handleResultView(st);
         return;
     }
-    if (ev.kind == K::SoftAction && ev.arg == 3U) {
+    if ((ev.kind == K::SoftAction && ev.arg == 3U) || ev.kind == K::OpenPretty) {
         noteClearShift();
         openPrettyPopup(st, st->hist_focus);
+        return;
+    }
+    if (ev.kind == K::MathAction && ev.math == flint::input::CalcMathAction::Copy) {
+        noteClearShift();
+        const int idx = st->hist_focus;
+        if (idx >= 0 && idx < st->hist_count) {
+            const auto &h = st->hist[idx];
+            if (!h.displayError()) {
+                const char *res = h.visibleResult(st->live_matrix);
+                if (strlen(res) < sizeof(st->clipboard)) {
+                    calcCopyStrSafe(st->clipboard, sizeof(st->clipboard), res);
+                    setToast(st, "Copied result");
+                } else {
+                    setToast(st, "Result too long - use ans");
+                }
+            } else {
+                calcCopyStrSafe(st->clipboard, sizeof(st->clipboard), h.expr);
+                setToast(st, "Copied expression");
+            }
+            st->dirty_mask |= CALC_DIRTY_TOP;
+        }
         return;
     }
     if ((ev.kind == K::SoftAction && ev.arg == 4U) || ev.kind == K::Backspace) {
@@ -4701,6 +4840,17 @@ static void handleHistoryBrowseKey(CalcState *st, const flint::input::CalcEvent 
     }
     if (ev.kind == K::SoftAction && ev.arg == 5U) {
         noteClearShift();
+        st->hist_focus = -1;
+        st->hist_hscroll = 0;
+        resetCursorBlink(st);
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (ev.kind == K::ConfirmAlt) {
+        noteClearShift();
+        if (!st->hist[st->hist_focus].displayError()) {
+            if (!insertEditorResult(st, st->hist[st->hist_focus].visibleResult(st->live_matrix))) return;
+        }
         st->hist_focus = -1;
         st->hist_hscroll = 0;
         resetCursorBlink(st);
@@ -4864,6 +5014,51 @@ static void handleCalcKey(CalcState *st, const flint::input::CalcEvent &ev) {
         else enterTableMode(st);
         return;
     }
+    if (ev.kind == K::OpenTemplates) {
+        noteClearShift();
+        st->popup = POPUP_TMPL;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (ev.kind == K::OpenCas) {
+        noteClearShift();
+        st->popup = POPUP_CAS;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (ev.kind == K::OpenFunc) {
+        noteClearShift();
+        st->popup = POPUP_FUNC;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (ev.kind == K::OpenMenu) {
+        noteClearShift();
+        st->popup = POPUP_MENU;
+        st->popup_sel = 0;
+        st->dirty_mask = CALC_DIRTY_FULL;
+        return;
+    }
+    if (ev.kind == K::OpenEe) {
+        noteClearShift();
+        openEePopup(st);
+        return;
+    }
+    if (ev.kind == K::OpenPretty) {
+        noteClearShift();
+        openPrettyPopup(st, st->hist_count - 1);
+        return;
+    }
+    if (ev.kind == K::ClearInput) {
+        noteClearShift();
+        clearMainEditor(st);
+        resetCursorBlink(st);
+        st->dirty_mask |= CALC_DIRTY_ED;
+        return;
+    }
     if (!ev.alt && ev.kind == K::OpenCatalog) { openCatalogPopup(st); return; }
     if (!ev.alt && ev.kind == K::OpenVars)    { openVarsPopup(st); return; }
 
@@ -4890,6 +5085,32 @@ static void handleCalcKey(CalcState *st, const flint::input::CalcEvent &ev) {
         }
         resetCursorBlink(st);
         st->dirty_mask |= CALC_DIRTY_ED;
+        return;
+    }
+    if (ev.kind == K::ConfirmAlt) {
+        noteClearShift();
+        if (calcUseNaturalEditor(st)) {
+            if (st->nat.isEmpty()) {
+                handleResultView(st);
+                return;
+            }
+            if (st->nat.jumpToFirstEmptySlot()) {
+                setToast(st, "Fill empty box");
+                resetCursorBlink(st);
+                st->dirty_mask |= (CALC_DIRTY_HIST | CALC_DIRTY_ED);
+                return;
+            }
+            syncNatToLinear(st);
+            if (st->editor.len > 0) {
+                startEval(st, st->editor.buf, true);
+            }
+            return;
+        }
+        if (st->editor.len > 0 && autoCloseParens(st)) {
+            startEval(st, st->editor.buf, true);
+        } else if (st->editor.len == 0) {
+            handleResultView(st);
+        }
         return;
     }
     if (ev.kind == K::Confirm && !ev.alt) {
@@ -5420,7 +5641,8 @@ CalcStepResult CalcState::dispatch(const flint::input::CalcEvent &ev) {
         return res;
     }
     if (!ev.is_repeat && ev.kind == K::OpenHelp) {
-        openHelpPopup(this);
+        if (popup == POPUP_HELP) closePopup(this);
+        else openHelpPopup(this);
         res.effects |= CALC_FX_REFRESH_IND;
         s_res = prev_res;
         return res;

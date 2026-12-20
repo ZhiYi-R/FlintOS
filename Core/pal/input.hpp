@@ -62,6 +62,13 @@ enum class Key : uint8_t {
     Negative,
     Enter,
     On,
+    Esc,
+    Help,
+    Cas,
+    Menu,
+    Template,
+    Eex,
+    Space,
     Count,
     None = 0xFF
 };
@@ -152,3 +159,10 @@ constexpr uint32_t KEY_DOT            = static_cast<uint32_t>(flint::pal::Key::D
 constexpr uint32_t KEY_NEGATIVE       = static_cast<uint32_t>(flint::pal::Key::Negative);
 constexpr uint32_t KEY_ENTER          = static_cast<uint32_t>(flint::pal::Key::Enter);
 constexpr uint32_t KEY_ON             = static_cast<uint32_t>(flint::pal::Key::On);
+constexpr uint32_t KEY_ESC            = static_cast<uint32_t>(flint::pal::Key::Esc);
+constexpr uint32_t KEY_HELP           = static_cast<uint32_t>(flint::pal::Key::Help);
+constexpr uint32_t KEY_CAS            = static_cast<uint32_t>(flint::pal::Key::Cas);
+constexpr uint32_t KEY_MENU           = static_cast<uint32_t>(flint::pal::Key::Menu);
+constexpr uint32_t KEY_TEMPLATE       = static_cast<uint32_t>(flint::pal::Key::Template);
+constexpr uint32_t KEY_EEX            = static_cast<uint32_t>(flint::pal::Key::Eex);
+constexpr uint32_t KEY_SPACE          = static_cast<uint32_t>(flint::pal::Key::Space);

@@ -134,6 +134,7 @@ struct Caps {
     bool has_rtc_write = false;
     bool has_indicators = false;
     bool has_storage_format = false;
+    bool has_touch = false;
     const char *platform_name = "Unknown";
     const char *info_subtitle_en = "FlintOS";
     const char *info_subtitle_zh = "FlintOS";

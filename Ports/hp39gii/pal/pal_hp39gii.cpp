@@ -21,7 +21,8 @@
 #include "fs_delete.h"
 #include "sys_llapi.h"
 
-static_assert(flint::pal::kKeyCount == 51U,
+static_assert(flint::pal::to_index(flint::pal::Key::On) == 50U &&
+                  flint::pal::kKeyCount >= 51U,
               "Keep Core/pal/input.hpp aligned with pal_hp39gii_keys.cpp");
 
 extern "C" {

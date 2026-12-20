@@ -30,6 +30,7 @@ bool g_has_eval_result = false;
 CalcEvalResult g_next_eval{};
 int g_eval_calls = 0;
 std::string g_last_eval_expr;
+bool g_last_eval_approx = false;
 
 void reset() {
     g_ticks_ms = 1000U;
@@ -40,6 +41,7 @@ void reset() {
     g_next_eval = {};
     g_eval_calls = 0;
     g_last_eval_expr.clear();
+    g_last_eval_approx = false;
 }
 
 }  // namespace fake
@@ -148,10 +150,11 @@ void CalcEngine::stop() {
     m_busy = false;
 }
 void CalcEngine::abortCurrent() { m_busy = false; }
-bool CalcEngine::beginEval(const char *expr, bool, bool) {
+bool CalcEngine::beginEval(const char *expr, bool approx, bool) {
     if (!expr || !*expr || m_busy) return false;
     fake::g_eval_calls++;
     fake::g_last_eval_expr = expr;
+    fake::g_last_eval_approx = approx;
     m_busy = true;
     return true;
 }
@@ -521,11 +524,148 @@ static void test_headless_canvas_spy() {
     assert(nat_spy.chars >= 2);
 }
 
+static void test_prime_semantic_keys() {
+    using K = flint::input::CalcEventKind;
+    using A = flint::input::CalcMathAction;
+    using flint::input::CalcEvent;
+
+    // Toggle open/close for all Prime semantic popup hotkeys
+    {
+        fake::reset();
+        config_init();
+        config_set_language(LANG_ENGLISH);
+        config_set_calc_natural(false);
+        CalcState st;
+        CalcViewport vp{};
+        st.init(vp);
+        assert(st.start_engine());
+
+        st.dispatch(CalcEvent::simple(K::OpenTemplates));
+        assert(st.popup == POPUP_TMPL);
+        st.dispatch(CalcEvent::simple(K::OpenTemplates));
+        assert(st.popup == POPUP_NONE);
+
+        st.dispatch(CalcEvent::simple(K::OpenCas));
+        assert(st.popup == POPUP_CAS);
+        st.dispatch(CalcEvent::simple(K::OpenCas));
+        assert(st.popup == POPUP_NONE);
+
+        st.dispatch(CalcEvent::simple(K::OpenFunc));
+        assert(st.popup == POPUP_FUNC);
+        st.dispatch(CalcEvent::simple(K::OpenFunc));
+        assert(st.popup == POPUP_NONE);
+
+        st.dispatch(CalcEvent::simple(K::OpenMenu));
+        assert(st.popup == POPUP_MENU);
+        st.dispatch(CalcEvent::simple(K::OpenMenu));
+        assert(st.popup == POPUP_NONE);
+
+        st.dispatch(CalcEvent::simple(K::OpenEe, true));
+        assert(st.popup == POPUP_EE);
+        st.dispatch(CalcEvent::simple(K::OpenEe, true));
+        assert(st.popup == POPUP_NONE);
+
+        st.dispatch(CalcEvent::simple(K::OpenHelp));
+        assert(st.popup == POPUP_HELP);
+        st.dispatch(CalcEvent::simple(K::OpenHelp));
+        assert(st.popup == POPUP_NONE);
+
+        // ConfirmAlt forces approx=true
+        st.approx_mode = false;
+        st.dispatch(CalcEvent::action(A::Digit1));
+        st.dispatch(CalcEvent::action(A::Div));
+        st.dispatch(CalcEvent::action(A::Digit2));
+        st.dispatch(CalcEvent::simple(K::ConfirmAlt, true));
+        assert(fake::g_eval_calls == 1);
+        assert(fake::g_last_eval_approx == true);
+        st.engine.abortCurrent();
+        st.eval_pending = false;
+
+        // ClearInput clears editor
+        st.dispatch(CalcEvent::action(A::Digit9));
+        assert(st.editor.len > 0 || !st.nat.isEmpty());
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        assert(st.editor.len == 0 && st.nat.isEmpty());
+
+        // Natural editor: ParenPair, SciExp, BracketPair, BracePair, Underscore
+        config_set_calc_natural(true);
+        st.natural_mode = true;
+        st.dispatch(CalcEvent::action(A::ParenPair));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        st.dispatch(CalcEvent::simple(K::NavRight));
+        st.dispatch(CalcEvent::action(A::Add));
+        st.dispatch(CalcEvent::action(A::Digit2));
+        assert(std::string(st.editor.buf) == "(1)+2");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        st.dispatch(CalcEvent::action(A::Dot));
+        st.dispatch(CalcEvent::action(A::Digit5));
+        st.dispatch(CalcEvent::action(A::SciExp));
+        st.dispatch(CalcEvent::action(A::Digit3));
+        assert(std::string(st.editor.buf) == "1.5E3");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::BracketPair, true));
+        st.dispatch(CalcEvent::action(A::Digit2));
+        assert(std::string(st.editor.buf) == "[2]");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::BracePair, true));
+        st.dispatch(CalcEvent::action(A::Digit3));
+        assert(std::string(st.editor.buf) == "{3}");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::VarX));
+        st.dispatch(CalcEvent::action(A::Underscore, true));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        assert(std::string(st.editor.buf) == "x_1");
+
+        // Linear editor: ParenPair, SciExp, BracketPair, BracePair, Underscore
+        config_set_calc_natural(false);
+        st.natural_mode = false;
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::ParenPair));
+        st.dispatch(CalcEvent::action(A::Digit4));
+        st.dispatch(CalcEvent::simple(K::NavRight));
+        st.dispatch(CalcEvent::action(A::Add));
+        st.dispatch(CalcEvent::action(A::Digit5));
+        assert(std::string(st.editor.buf) == "(4)+5");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        st.dispatch(CalcEvent::action(A::Dot));
+        st.dispatch(CalcEvent::action(A::Digit5));
+        st.dispatch(CalcEvent::action(A::SciExp));
+        st.dispatch(CalcEvent::action(A::Digit3));
+        assert(std::string(st.editor.buf) == "1.5E3");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::BracketPair, true));
+        st.dispatch(CalcEvent::action(A::Digit6));
+        assert(std::string(st.editor.buf) == "[6]");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::BracePair, true));
+        st.dispatch(CalcEvent::action(A::Digit7));
+        assert(std::string(st.editor.buf) == "{7}");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::VarX));
+        st.dispatch(CalcEvent::action(A::Underscore, true));
+        st.dispatch(CalcEvent::action(A::Digit2));
+        assert(std::string(st.editor.buf) == "x_2");
+
+        st.stop_engine();
+    }
+}
+
 int main() {
     test_editor_eval_and_history();
     test_popups_and_modes();
     test_plot_viewports_256_and_320();
     test_headless_canvas_spy();
+    test_prime_semantic_keys();
     std::printf("test_calc_state: all assertions passed\n");
     return 0;
 }
