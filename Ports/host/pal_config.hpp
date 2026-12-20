@@ -14,6 +14,12 @@ inline constexpr Caps kPlatformCaps{
         .height        = 127,
         .format        = PixelFormat::Gray4bpp,
         .flush_x_align = 1,
+        .contrast      = {
+            .min  = 0,
+            .max  = 100,
+            .def  = 50,
+            .step = 5,
+        },
     },
     .platform_name    = "HostTest",
     .info_subtitle_en = "Host unit-test platform",

@@ -15,6 +15,7 @@
 
 namespace pfs = flint::pal::fs;
 namespace pos = flint::pal::os;
+inline constexpr auto kContrast = flint::pal::display::kSpec.contrast;
 
 static SystemConfig g_config = {};
 static pos::BinarySem g_config_lock{};
@@ -223,7 +224,7 @@ static pfs::Status read_config_file(const char *path, SystemConfig *config, uint
     if (find_json_value(json, "contrast", value, sizeof(value)) == 0) {
         char *end = NULL;
         long c = strtol(value, &end, 10);
-        if (end != value && *end == '\0' && c >= 20 && c <= 110) {
+        if (end != value && *end == '\0' && c >= kContrast.min && c <= kContrast.max) {
             config->contrast = static_cast<int>(c);
         }
     }
@@ -300,7 +301,7 @@ void config_reset_to_default(void) {
     g_config.enable_mem_swap = DEFAULT_ENABLE_MEM_SWAP;
     g_config.mem_swap = false;
     g_config.auto_start = DEFAULT_AUTO_START;
-    g_config.contrast = DEFAULT_CONTRAST;
+    g_config.contrast = kContrast.def;
     g_config.auto_off_min = DEFAULT_AUTO_OFF_MIN;
     g_config.calc_deg = DEFAULT_CALC_DEG;
     g_config.calc_approx = DEFAULT_CALC_APPROX;
@@ -581,8 +582,7 @@ int config_get_contrast(void) {
 }
 
 void config_set_contrast(int contrast) {
-    if (contrast < 20) contrast = 20;
-    if (contrast > 110) contrast = 110;
+    contrast = kContrast.clamp(contrast);
     config_lock();
     if (g_config.contrast != contrast) {
         g_config.contrast = contrast;

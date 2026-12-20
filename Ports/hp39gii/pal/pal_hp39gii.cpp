@@ -505,8 +505,10 @@ Status get_space(SpaceInfo &out) {
 
 namespace power {
 
-uint32_t battery_mv() {
-    return ll_get_bat_voltage();
+BatteryStatus battery_status() {
+    const uint32_t mv = ll_get_bat_voltage();
+    const bool ext = (mv < 400U);  // STMP3770 Mode 1 single-cell AAA: <400 mV = USB-only
+    return { mv, ext, !ext && (mv <= 950U) };
 }
 
 uint32_t cpu_freq_mhz() {
@@ -598,8 +600,6 @@ void get_mem_stats(MemStats &out) {
     (void)ll_mem_phy_info(&zfree_b, &ztot_b);
     out.heap_used_bytes = getHeapAllocateSize();
     out.heap_total_bytes = static_cast<uint32_t>(getTotalHeapCapacity());
-    out.onchip_heap_bytes = static_cast<uint32_t>(getOnChipHeapAllocated());
-    out.swap_heap_bytes = static_cast<uint32_t>(getSwapMemHeapAllocated());
     out.zram_total_bytes = ztot_b;
     out.zram_used_bytes = (ztot_b >= zfree_b) ? (ztot_b - zfree_b) : 0U;
     out.zram_comp_rate = ll_mem_comprate();
@@ -609,6 +609,16 @@ void get_mem_stats(MemStats &out) {
 
 void set_swap_enabled(bool enable) {
     enableMemSwap(enable);
+}
+
+size_t format_heap_detail(char *buf, size_t buf_size) {
+    if (buf == nullptr || buf_size == 0U) {
+        return 0U;
+    }
+    const unsigned long onchip_k = static_cast<unsigned long>(getOnChipHeapAllocated() / 1024U);
+    const unsigned long swap_k = static_cast<unsigned long>(getSwapMemHeapAllocated() / 1024U);
+    const int n = snprintf(buf, buf_size, "%luK+%luK", onchip_k, swap_k);
+    return (n > 0) ? static_cast<size_t>(n) : 0U;
 }
 
 struct CasSlabLayout {

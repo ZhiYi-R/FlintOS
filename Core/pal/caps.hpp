@@ -52,6 +52,21 @@ struct Layout {
 
 inline constexpr Layout kDefault256x127Layout{};
 
+struct ContrastSpec {
+    int min = 0;
+    int max = 100;
+    int def = 50;
+    int step = 5;
+
+    constexpr bool valid() const noexcept {
+        return min <= max && def >= min && def <= max && step > 0;
+    }
+
+    constexpr int clamp(int v) const noexcept {
+        return (v < min) ? min : ((v > max) ? max : v);
+    }
+};
+
 struct DisplaySpec {
     uint16_t width = 256;
     uint16_t height = 127;
@@ -60,6 +75,7 @@ struct DisplaySpec {
     bool compact = false;
     Palette palette = kDefaultGray4Palette;
     Layout layout = kDefault256x127Layout;
+    ContrastSpec contrast{};
 
     constexpr uint8_t bpp() const noexcept {
         return static_cast<uint8_t>(format);
@@ -83,6 +99,9 @@ struct DisplaySpec {
             return false;
         }
         if (format == PixelFormat::Gray4bpp && (width % 2U) != 0U) {
+            return false;
+        }
+        if (!contrast.valid()) {
             return false;
         }
         return layout.topbar_y == 0 &&

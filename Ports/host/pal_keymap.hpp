@@ -108,6 +108,8 @@ consteval Keymap make_host_keymap() {
     km.set_calc(Key::Enter,          CalcAction::None,     CalcAction::Ans);
 
     km.set_hint(0, {"HOME", "Menu", "主页", "APPS", "Calc", "计算器"});
+    set_hp39_default_labels(km);
+    km.labels.reboot_hint = "Exit host test";
 
     return km;
 }

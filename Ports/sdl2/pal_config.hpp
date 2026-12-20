@@ -8,16 +8,53 @@
 
 namespace flint::pal::detail {
 
+#if defined(FLINT_SDL2_COMPACT) && FLINT_SDL2_COMPACT
+inline constexpr Caps kPlatformCaps{
+    .display = {
+        .width         = 131,
+        .height        = 64,
+        .format        = PixelFormat::Mono1bpp,
+        .flush_x_align = 1,
+        .compact       = true,
+        .palette       = kDefaultMono1Palette,
+        .layout        = {
+            .topbar_y      = 0,
+            .topbar_h      = 8,
+            .content_y     = 8,
+            .content_h     = 46,
+            .softkey_y     = 54,
+            .softkey_h     = 10,
+            .softkey_count = 6,
+        },
+        .contrast      = {
+            .min  = 0,
+            .max  = 63,
+            .def  = 32,
+            .step = 2,
+        },
+    },
+    .platform_name    = "SDL2 39gs-131x64",
+    .info_subtitle_en = "SDL2 Compact 131x64 1bpp",
+    .info_subtitle_zh = "桌面 131x64 单色模式",
+};
+#else
 inline constexpr Caps kPlatformCaps{
     .display = {
         .width         = 256,
         .height        = 127,
         .format        = PixelFormat::Gray4bpp,
         .flush_x_align = 1,
+        .contrast      = {
+            .min  = 0,
+            .max  = 100,
+            .def  = 50,
+            .step = 5,
+        },
     },
     .platform_name    = "Desktop SDL2",
     .info_subtitle_en = "Desktop SDL2 (Core PAL)",
     .info_subtitle_zh = "桌面端 SDL2 (硬件无关层)",
 };
+#endif
 
 }  // namespace flint::pal::detail

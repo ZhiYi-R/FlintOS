@@ -66,7 +66,7 @@ Status get_space(SpaceInfo &out) { out = {0U, 0U}; return Status::NoFilesystem; 
 }  // namespace fs
 
 namespace power {
-uint32_t battery_mv() { return 0U; }
+BatteryStatus battery_status() { return {0U, true, false}; }
 uint32_t cpu_freq_mhz() { return 0U; }
 int32_t core_temp_c() { return 0; }
 uint32_t rtc_get_sec() { return 0U; }
@@ -89,6 +89,10 @@ bool should_quit() { return true; }
 namespace sysinfo {
 void get_mem_stats(MemStats &out) { out = {}; }
 void set_swap_enabled(bool) {}
+size_t format_heap_detail(char *buf, size_t buf_size) {
+    if (buf != nullptr && buf_size > 0U) buf[0] = '\0';
+    return 0U;
+}
 CasSlabRegion get_cas_slab() { return {nullptr, nullptr, nullptr, nullptr}; }
 void poll_events() {}
 }  // namespace sysinfo

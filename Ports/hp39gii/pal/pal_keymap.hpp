@@ -117,6 +117,9 @@ consteval Keymap make_hp39gii_keymap() {
     km.set_hint(3, {"ON+F5",   "Recovery", "恢复模式", "ON+F6",  "Reboot",   "重启"});
     km.set_hint(4, {"Boot F2", "USB MSC",  "U盘模式",  "USB",    "EDB/CDC",  "EDB/串口"});
 
+    set_hp39_default_labels(km);
+    km.labels.reboot_hint = "[ON]+[F6] > Reboot";
+
     return km;
 }
 

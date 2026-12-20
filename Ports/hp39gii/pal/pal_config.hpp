@@ -23,6 +23,12 @@ inline constexpr Caps kPlatformCaps{
         .compact       = false,
         .palette       = kDefaultGray4Palette,
         .layout        = kDefault256x127Layout,
+        .contrast      = {
+            .min  = 20,
+            .max  = 110,
+            .def  = 62,
+            .step = 5,
+        },
     },
     .has_zram           = true,
     .has_swap           = true,

@@ -34,7 +34,6 @@ extern "C" {
 #define DEFAULT_ENABLE_CHARGE   false
 #define DEFAULT_ENABLE_MEM_SWAP false
 #define DEFAULT_AUTO_START      AUTO_START_CALC
-#define DEFAULT_CONTRAST        62
 #define DEFAULT_AUTO_OFF_MIN    10
 #define DEFAULT_CALC_DEG        false
 #define DEFAULT_CALC_APPROX     false
@@ -51,7 +50,7 @@ typedef struct {
     uint8_t calc_digits;    /* 0 follows Giac (default 12), or a fixed display cap */
     bool calc_scientific;   /* Force scientific notation for scalar decimal results */
     int auto_start;         /* Boot auto-start mode (AUTO_START_OFF / AUTO_START_CALC) */
-    int contrast;           /* LCD contrast (20..110) */
+    int contrast;           /* LCD contrast (bounds defined by DisplaySpec::contrast) */
     int auto_off_min;       /* Auto power-off timeout in minutes (0=Off, 5, 10, 15) */
     bool calc_deg;          /* Persisted Calc angle mode (false=RAD, true=DEG) */
     bool calc_approx;       /* Persisted Calc numeric mode (false=EXACT, true=DEC) */

@@ -115,6 +115,50 @@ consteval Keymap make_sdl2_keymap() {
     km.set_hint(3, {"Enter",  "Execute",   "确认执行", "Esc",   "Back/On",   "返回/取消"});
     km.set_hint(4, {"Arrows", "Navigate",  "方向导航", "x/s/c", "Math Keys", "数学快捷键"});
 
+    set_hp39_default_labels(km);
+    km.labels.home = "Home";
+    km.labels.apps = "Tab";
+    km.labels.views = "PgUp";
+    km.labels.symb = "y";
+    km.labels.plot = "p";
+    km.labels.num = "n";
+    km.labels.vars = "v";
+    km.labels.math = "m";
+    km.labels.on = "Esc";
+    km.labels.shift = "SH";
+    km.labels.enter = "Enter";
+    km.labels.reboot_hint = "Close window to exit";
+    km.labels.modes_combo = "SH+Home";
+    km.labels.chars_combo = "SH+v";
+    km.labels.cas_combo = "SH+m";
+    km.labels.exp_combo = "SH+l";
+    km.labels.pi_key = "b";
+
+    km.set_calc_help(0, 0, "y: f1..f4  p: Graph  n: Table",
+                           "y:函数  p:绘图  n:数表");
+    km.set_calc_help(0, 1, "SH+p: Window   SH+n: Table Setup",
+                           "SH+p:窗口   SH+n:数表设置");
+    km.set_calc_help(0, 2, "SH+4: M1-M9     SH+7: L1-L9",
+                           "SH+4:矩阵 M1-9  SH+7:列表 L1-9");
+    km.set_calc_help(0, 3, "SH+v: Chars    SH+m: CAS Tmpl",
+                           "SH+v:符号盘  SH+m:CAS模板");
+    km.set_calc_help(0, 4, "SH+(:Copy  SH+):Paste  SH+F5:EE Menu",
+                           "SH+(:复制 SH+):粘贴 SH+F5:EE公式");
+    km.set_calc_help(0, 5, "Home: Menu   PgUp: View   Tab: Calc",
+                           "Home:主页 PgUp:视图 Tab:计算");
+    km.set_calc_help(1, 0, "Plot: UP/DN switch curve/branch",
+                           "绘图: 上下键切换曲线或分支");
+    km.set_calc_help(1, 1, "Plot: 1..4 jump Trace to f1..f4",
+                           "绘图: 按 1..4 跳转追踪 f1..f4");
+    km.set_calc_help(1, 2, "Plot: m=Analysis  SH+F6:Bode/RL/Nyq",
+                           "绘图: m 分析  SH+F6 频域图");
+    km.set_calc_help(1, 3, "SH+1: :=   SH+(-): abs()  SH++: sum()",
+                           "SH+1::=  SH+(-):abs  SH++:sum");
+    km.set_calc_help(1, 4, "SH+b: *pi/180   SH+,: Free RAM",
+                           "SH+b:转弧度  SH+,:剩余内存");
+    km.set_calc_help(1, 5, "SH+a: a-z/A-Z   Esc: Cancel/Clear",
+                           "SH+a:小写锁  Esc:取消/清空");
+
     return km;
 }
 

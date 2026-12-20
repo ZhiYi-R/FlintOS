@@ -34,7 +34,13 @@ struct PerfStatus {
     uint8_t busy_pct;   // 0..100 recent CPU busy %
 };
 
-uint32_t battery_mv();
+struct BatteryStatus {
+    uint32_t mv;          // 0 if unavailable / external-only
+    bool external_power;  // true on USB / AC adapter
+    bool low_battery;     // true when on battery below board's safe threshold
+};
+
+BatteryStatus battery_status();
 uint32_t cpu_freq_mhz();
 int32_t core_temp_c();
 

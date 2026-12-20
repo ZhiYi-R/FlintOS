@@ -800,7 +800,7 @@ Status get_space(SpaceInfo &out) {
 
 namespace power {
 
-uint32_t battery_mv() { return 0U; }
+BatteryStatus battery_status() { return {0U, true, false}; }
 uint32_t cpu_freq_mhz() { return 0U; }
 int32_t core_temp_c() { return 0; }
 
@@ -846,12 +846,16 @@ void get_mem_stats(MemStats &out) {
 #if defined(__GLIBC__)
     struct mallinfo2 mi = mallinfo2();
     out.heap_used_bytes = static_cast<uint32_t>(std::min<size_t>(mi.uordblks, UINT32_MAX));
-    out.onchip_heap_bytes = out.heap_used_bytes;
 #endif
     out.heap_total_bytes = 0U;  // Unbounded host heap
 }
 
 void set_swap_enabled(bool) {}
+
+size_t format_heap_detail(char *buf, size_t buf_size) {
+    if (buf != nullptr && buf_size > 0U) buf[0] = '\0';
+    return 0U;
+}
 
 CasSlabRegion get_cas_slab() {
     return {nullptr, nullptr, nullptr, nullptr};
@@ -943,8 +947,10 @@ bool init(int scale, std::string_view data_dir, uint32_t headless_ms) {
         return false;
     }
 
+    char win_title[64];
+    snprintf(win_title, sizeof(win_title), "FlintOS (%s)", flint::pal::caps().platform_name);
     s_window = SDL_CreateWindow(
-        "FlintOS (Desktop SDL2)",
+        win_title,
         SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,
         LCD_PIX_W * scale,

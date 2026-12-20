@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace flint {
@@ -13,8 +14,6 @@ namespace sysinfo {
 struct MemStats {
     uint32_t heap_used_bytes;
     uint32_t heap_total_bytes;
-    uint32_t onchip_heap_bytes;
-    uint32_t swap_heap_bytes;
     uint32_t zram_used_bytes;
     uint32_t zram_total_bytes;
     float zram_comp_rate;
@@ -31,6 +30,8 @@ struct CasSlabRegion {
 
 void get_mem_stats(MemStats &out);
 void set_swap_enabled(bool enable);
+// Optional port-owned split-heap breakdown (e.g. "120K+64K"); returns 0 if none.
+size_t format_heap_detail(char *buf, size_t buf_size);
 CasSlabRegion get_cas_slab();
 void poll_events();
 
