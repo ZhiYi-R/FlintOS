@@ -316,7 +316,7 @@ struct PrettyCtx {
         return nodes[id].text_len == 1 && src[nodes[id].text_off] == '2';
     }
 
-    /* Check if next bytes are a UTF-8 math/Greek symbol (defense-in-depth for legacy strings) */
+    /* Check if next bytes are a UTF-8 math/Greek symbol */
     int peekUtf8Sym(int *byte_len) const {
         const unsigned char *u = (const unsigned char *)p;
         if (u[0] < 0x80U) return -1;
@@ -1503,7 +1503,7 @@ struct PrettyCtx {
         }
     }
 
-    /* Crisp 4px-wide vector curved parentheses for ALL heights (zero overlap in small/normal) */
+    /* Draw 4px-wide curved parenthesis of height h */
     void drawParen(UI_Display *disp, int x, int y, int h, bool right, uint8_t col) const {
         if (h < 5) h = 5;
         if (h <= 10) {
@@ -1533,7 +1533,7 @@ struct PrettyCtx {
         }
     }
 
-    /* Crisp 5px-wide vector curly braces for sets {a, b} */
+    /* Draw 5px-wide curly brace of height h */
     void drawBrace(UI_Display *disp, int x, int y, int h, bool right, uint8_t col) const {
         if (h < 7) h = 7;
         int mid = y + h / 2;

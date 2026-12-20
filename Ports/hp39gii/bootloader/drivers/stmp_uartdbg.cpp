@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_uartdbg.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_uartdbg.cpp
  * @brief Debug UART driver implementation.
  */
 

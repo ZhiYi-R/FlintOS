@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Llapi/flash_range.h
+ * @file Ports/hp39gii/bootloader/Llapi/flash_range.h
  * @brief Bounds checks for the System-visible flash data partition.
  */
 #pragma once

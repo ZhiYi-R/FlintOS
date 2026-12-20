@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Core/cjk_font.h
+ * @file Core/ui/cjk_font.h
  * @brief Compile-time CJK glyph lookup: UTF-8 code point -> 16x16 (1bpp) or 12x12 (4bpp AA).
  *
  * Uses the generated cjk_font_data.h table (Scripts/gen_cjk_font.py) to build

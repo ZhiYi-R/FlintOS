@@ -1,6 +1,6 @@
 /**
  * @file Ports/hp39gii/pal/pal_hp39gii.cpp
- * @brief Static zero-overhead PAL implementation for HP 39GII (STMP3770 / ARM926EJ-S)
+ * @brief PAL implementation for HP 39GII (STMP3770 / ARM926EJ-S).
  */
 #include "pal/pal.hpp"
 

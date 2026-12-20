@@ -1,10 +1,7 @@
 /*
- * Minimal Giac CAS runtime & platform stubs for native FlintOS.
- *
- * Completely replaces precompiled Libs/libkcasgui.libcpp, khicas_lib,
- * and libcas.libcpp(k_cppsdk.o), reclaiming ~23+ KB static RAM and ~795 KB VROM
- * while routing Giac abort checks (back_key_pressed) and console output
- * (xcas::dConsolePut) cleanly into FlintOS's native Calc engine.
+ * Giac CAS runtime and platform stubs for FlintOS.
+ * Routes abort checks (back_key_pressed) and console output
+ * (xcas::dConsolePut) into FlintOS's Calc engine.
  */
 
 #include <stdbool.h>
@@ -67,10 +64,7 @@ extern "C" void giac_ensure_slab_init(void) {
     }
 }
 
-/* ============================================================================
- * 1. Global locale / UI state symbols referenced by libcas.libcpp
- *    (LCD_WIDTH_PX / LCD_HEIGHT_PX are defined in CalcApp.cpp from PAL DisplaySpec)
- * ============================================================================ */
+// 1. Global locale / UI state symbols (LCD_WIDTH_PX / LCD_HEIGHT_PX are defined in CalcApp.cpp from PAL DisplaySpec)
 
 const char *gettext(const char *s) {
     return (s != nullptr) ? s : "";
@@ -93,9 +87,7 @@ int select_item(const char **ptr, const char *title, bool askfor1) {
     return -1;
 }
 
-/* ============================================================================
- * 2. Overrides for libcas.libcpp(k_cppsdk.o) & direct platform hooks
- * ============================================================================ */
+// 2. Platform hooks and SDK overrides
 
 short exam_mode = 0;
 short nspire_exam_mode = 0;
@@ -195,9 +187,7 @@ void vGL_putString(int x, int y, const char *s, int fg, int bg, int sz) {
 
 } /* extern "C" */
 
-/* ============================================================================
- * 3. giac:: runtime, turtle & interactive UI stubs
- * ============================================================================ */
+// 3. giac:: runtime, turtle & interactive UI stubs
 
 namespace giac {
 
@@ -298,8 +288,8 @@ DEFINE_CAS_STUB_AT(efface, "efface");
 DEFINE_CAS_STUB_AT(recule, "recule");
 DEFINE_CAS_STUB_AT(repete, "repete");
 
-/* Pruned non-HP39GII Giac modules (plot3d, tex, help, mathml, isom, quater, pari):
- * Keep lexer & symbol resolution ABI-safe while dropping ~125 KB of unused code/rodata. */
+/* Pruned unused Giac modules (plot3d, tex, help, mathml, isom, quater, pari):
+ * Keep lexer & symbol resolution intact for compatibility with existing tables. */
 DEFINE_CAS_STUB_AT(volume, "volume");
 DEFINE_CAS_STUB_AT(sphere, "sphere");
 DEFINE_CAS_STUB_AT(cylindre, "cylindre");
@@ -469,9 +459,7 @@ bool pari_galoisconj(const gen &g, vecteur &w, GIAC_CONTEXT) {
 
 } /* namespace giac */
 
-/* ============================================================================
- * 4. xcas:: legacy GUI stubs (dConsolePut captures output cleanly)
- * ============================================================================ */
+// 4. xcas:: GUI stubs (dConsolePut captures output)
 
 namespace xcas {
 

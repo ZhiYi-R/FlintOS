@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/input/keyboard_up.cpp
+ * @file Ports/hp39gii/bootloader/drivers/input/keyboard_up.cpp
  * @brief Keyboard scan task (100 Hz) and lock-free VM key event ring FIFO.
  */
 

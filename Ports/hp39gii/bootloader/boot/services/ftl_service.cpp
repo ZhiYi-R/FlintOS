@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/ftl_service.cpp
- * @brief ftl_service module
+ * @file Ports/hp39gii/bootloader/boot/services/ftl_service.cpp
+ * @brief Bootloader FTL FreeRTOS service task.
  */
 
 #include "services.h"

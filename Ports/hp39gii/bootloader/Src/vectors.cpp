@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/vectors.cpp
+ * @file Ports/hp39gii/bootloader/Src/vectors.cpp
  * @brief Exception vector C++ dispatchers (invoked from vectors_asm.S)
  */
 

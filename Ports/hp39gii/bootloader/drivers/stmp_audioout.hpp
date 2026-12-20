@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_audioout.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_audioout.hpp
  * @brief Audio output driver (enabled when ENABLE_AUIDIOOUT is defined).
  */
 #pragma once

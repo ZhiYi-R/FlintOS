@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/interrupt_up.h
- * @brief interrupt_up module
+ * @file Ports/hp39gii/bootloader/Hal/interrupt_up.h
+ * @brief Bootloader IRQ enable/disable helpers.
  */
 
 #ifndef __INTERRUPT_UP_H__

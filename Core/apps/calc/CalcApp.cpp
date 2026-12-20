@@ -59,9 +59,7 @@ static constexpr int PRETTY_Y = kCompact ? (UI_CONTENT_Y + 12) : 32;
 static constexpr int PRETTY_W = LCD_PIX_W - (kCompact ? 8 : 20);
 static constexpr int PRETTY_H = kCompact ? (UI_CONTENT_H - 14) : 73;
 
-/* ============================================================================
- * Constants & Layout Geometry (parameterized by PAL DisplaySpec)
- * ============================================================================ */
+// Constants & Layout Geometry (parameterized by PAL DisplaySpec)
 
 static const int CALC_HIST_MAX            = 20;
 static const int CALC_HIST_VISIBLE        = kCompact ? 1 : 3;
@@ -331,9 +329,7 @@ static const char *const kTableStepLabels[TABLE_STEP_COUNT] = {
     "0.1", "0.25", "0.5", "1", "pi/4", "pi/2"
 };
 
-/* ============================================================================
- * Heap-Allocated Calculator State (keeps UI_Task 4 KB stack untouched)
- * ============================================================================ */
+// Calculator State
 
 // Same signed pixel dimensions as PrettyNode; height == 0 is plain text.
 // Do not cache pointers into the single expression arena or enlarge every
@@ -748,9 +744,7 @@ struct CalcState {
     }
 };
 
-/* ============================================================================
- * Small Utilities
- * ============================================================================ */
+// Small Utilities
 
 static void drainKeyFifo() {
     flint::pal::input::drain();
@@ -988,9 +982,7 @@ static void formatCompactNum(double v, char *out, size_t out_sz) {
     copyStrSafe(out, out_sz, value);
 }
 
-/* ============================================================================
- * Expression Editor Helpers
- * ============================================================================ */
+// Expression Editor Helpers
 
 static void editorUpdateScroll(CalcEditor *ed, int vis_chars) {
     if (ed == NULL || vis_chars <= 1) return;
@@ -1213,9 +1205,7 @@ static void editorMoveCursor(CalcEditor *ed, int delta, int vis_chars) {
     editorUpdateScroll(ed, vis_chars);
 }
 
-/* ============================================================================
- * History Management & Persistence (/calc_history.txt)
- * ============================================================================ */
+// History Management & Persistence (/calc_history.txt)
 
 static void histEnsureVisible(CalcState *st) {
     if (st == NULL) return;
@@ -1431,9 +1421,7 @@ static void saveHistory(CalcState *st) {
     else free(buf);
 }
 
-/* ============================================================================
- * Plot Math & Resampling Helpers
- * ============================================================================ */
+// Plot Math & Resampling Helpers
 
 static bool plotSlotEnabled(const CalcState *st, int slot) {
     return st != NULL && slot >= 0 && slot < CALC_PLOT_SLOTS &&
@@ -2113,8 +2101,7 @@ static void runPlotAnalysis(CalcState *st, int action) {
         const double near_x = traceX(st);
         st->plot_root_slot1 = fk;
         st->plot_root_slot2 = fj;
-        // Only the worker may touch Giac. Slow curves used to measure the
-        // straight lines drawn between 64 samples instead of the function.
+        // Only the worker may touch Giac; measure the actual curve function.
         const bool sent = measure
             ? st->engine.beginPlotMeasure(op, fk, st->deg_mode, a0, b0, near_x)
             : st->engine.beginPlotRootForSlots(intersection, fk, fj, st->deg_mode, a0, b0, near_x);
@@ -2612,9 +2599,7 @@ static void zoomPlot(CalcState *st, double factor) {
     resamplePlot(st);
 }
 
-/* ============================================================================
- * Async CAS Evaluation Helpers
- * ============================================================================ */
+// Async CAS Evaluation Helpers
 
 static bool startEval(CalcState *st, const char *expr, bool approx) {
     if (st == NULL || expr == NULL) return false;
@@ -3093,9 +3078,7 @@ static void openHelpPopup(CalcState *st) {
     st->dirty_mask = CALC_DIRTY_FULL;
 }
 
-/* ============================================================================
- * Rendering: Top Bar, Softkey Bar, Calc View, Popups, Plot View, Table View
- * ============================================================================ */
+// Rendering: Top Bar, Softkey Bar, Calc View, Popups, Plot View, Table View
 
 static void drawCurveSwatch(UI_Display *disp, int x, int y, int slot, bool enabled) {
     if (slot < 0 || slot >= CALC_PLOT_SLOTS) return;
@@ -3831,9 +3814,8 @@ static void drawHistPlainResult(UI_Display *disp, CalcState *st, const CalcHistE
     const int inner_w = card_w - 11;
     const char *prefix = entry.displayError() ? "[!] " : (entry.visibleApprox() ? "~ " : "= ");
     const uint8_t fg = entry.displayError() ? UI_COL_MUTED : UI_COL_INK;
-    // Keep the marker outside the 256-byte result buffer. A legal
-    // 255-byte answer (or diagnostic) used to lose its final 2 (or 4)
-    // bytes before measuring, making the missing digits unrecoverable.
+    // Keep the marker outside the 256-byte result buffer so 255-byte answers
+    // are not truncated before measuring.
     static_assert(sizeof(st->scratch) >= CALC_OUT_MAX, "history result");
     const char *body = entry.visibleResult(st->live_matrix);
     if (entry.displayError()) {
@@ -5456,7 +5438,7 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
         double tick_step_x = (!st->plot_y_fitted) ? (0.5 * x_step) : x_step;
         double tick_step_y = (!st->plot_y_fitted) ? (0.5 * y_step) : y_step;
 
-        /* Subtle dotted gridlines (Gray4bpp only; keeps 1bpp plot crisp) */
+        /* Dotted gridlines (Gray4bpp only) */
         if constexpr (!kIsMono1) {
             double gx0 = ceil(x_min / x_step) * x_step;
             for (int n = 0; n < 24; n++) {
@@ -5483,7 +5465,7 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
             }
         }
 
-        /* Axes at x=0 and y=0 with crisp unit ticks (dotted on Mono1bpp) */
+        /* Axes at x=0 and y=0 with unit ticks (dotted on Mono1bpp) */
         int ax_x = -1;
         if (x_min <= 0.0 && x_max >= 0.0) {
             ax_x = fastPlotRound((0.0 - x_min) * x_scale);
@@ -5710,7 +5692,7 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
 
     }
 
-    /* Corner labels on subtle white backing boxes for crisp legibility */
+    /* Corner labels on white backing boxes */
     if constexpr (!kCompact) {
         char sy0[16], sy1[16];
         formatCompactNum(y_min, sy0, sizeof(sy0));
@@ -6540,9 +6522,7 @@ static void renderScreen(UI_Display *disp, CalcState *st) {
     disp->endFrame();
 }
 
-/* ============================================================================
- * Keymap Translation for Editor Input (Calc Editor & Plot f(x) Editor)
- * ============================================================================ */
+// Keymap Translation for Editor Input (Calc Editor & Plot f(x) Editor)
 
 static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap, uint32_t key) {
     int alpha = st->alpha;
@@ -7077,9 +7057,7 @@ static void applyNatTemplatePopup(CalcState *st, int idx) {
     st->dirty_mask = CALC_DIRTY_FULL;
 }
 
-/* ============================================================================
- * Popup Action & Key Handling
- * ============================================================================ */
+// Popup Action & Key Handling
 
 static void applyTemplatePopup(CalcState *st, int idx) {
     bool is_cas = (st->popup == POPUP_CAS);
@@ -8362,9 +8340,7 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
     }
 }
 
-/* ============================================================================
- * Plot Mode Key Handling
- * ============================================================================ */
+// Plot Mode Key Handling
 
 static void switchSymbToPlot(CalcState *st) {
     int first = firstActivePlotSlot(st);
@@ -8980,9 +8956,7 @@ static void handleSysPlotKey(CalcState *st, uint32_t key, bool is_repeat) {
     }
 }
 
-/* ============================================================================
- * Calc Mode Key Handling
- * ============================================================================ */
+// Calc Mode Key Handling
 
 static void handleHistoryBrowseKey(CalcState *st, uint32_t key) {
     bool shifted = (st->shift != 0);
@@ -9355,9 +9329,7 @@ static void handleCalcKey(CalcState *st, uint32_t key) {
     }
 }
 
-/* ============================================================================
- * Global Key Dispatch
- * ============================================================================ */
+// Global Key Dispatch
 
 static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
     if (st == NULL) return;
@@ -9599,9 +9571,7 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
     refreshIndicators(st, false);
 }
 
-/* ============================================================================
- * Engine Result Polling
- * ============================================================================ */
+// Engine Result Polling
 
 static void pollEngineResults(CalcState *st) {
     if (st == NULL) return;
@@ -9782,9 +9752,7 @@ static void pollEngineResults(CalcState *st) {
 
 } /* namespace */
 
-/* ============================================================================
- * Public Entry Point
- * ============================================================================ */
+// Public Entry Point
 
 extern "C" int RunNativeCalc(UI_Display *disp) {
     if (disp == NULL || !disp->hasBuffer()) {

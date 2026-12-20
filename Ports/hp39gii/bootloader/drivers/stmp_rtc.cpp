@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_rtc.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_rtc.cpp
  * @brief STMP3770 RTC driver implementation.
  */
 

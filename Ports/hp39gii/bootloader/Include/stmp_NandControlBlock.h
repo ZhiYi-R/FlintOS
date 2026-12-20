@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Include/stmp_NandControlBlock.h
- * @brief stmp_NandControlBlock module
+ * @file Ports/hp39gii/bootloader/Include/stmp_NandControlBlock.h
+ * @brief STMP37xx NCB/LDLB/DBBT flash header structures.
  */
 
 #ifndef __STMP_NAND_CONTROL_BLOCK__

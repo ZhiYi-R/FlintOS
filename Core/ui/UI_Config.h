@@ -1,6 +1,6 @@
 /**
  * @file Core/ui/UI_Config.h
- * @brief 4bpp grayscale palette, screen geometry, and key states
+ * @brief Display palette, geometry, and key states.
  */
 
 #pragma once

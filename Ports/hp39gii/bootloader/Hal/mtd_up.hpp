@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/mtd_up.hpp
+ * @file Ports/hp39gii/bootloader/Hal/mtd_up.hpp
  * @brief MTD NAND service layer over Gpmi.
  */
 #pragma once

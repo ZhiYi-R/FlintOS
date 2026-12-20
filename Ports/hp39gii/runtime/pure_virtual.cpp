@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/pure_virtual.cpp
+ * @file Ports/hp39gii/runtime/pure_virtual.cpp
  * @brief C++ pure-virtual abort hook
  */
 

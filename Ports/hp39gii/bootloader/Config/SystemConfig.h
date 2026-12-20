@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Config/SystemConfig.h
+ * @file Ports/hp39gii/bootloader/Config/SystemConfig.h
  * @brief System configuration management
  */
 

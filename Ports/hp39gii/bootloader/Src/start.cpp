@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/start.cpp
+ * @file Ports/hp39gii/bootloader/Src/start.cpp
  * @brief Bootloader startup and initialization
  */
 

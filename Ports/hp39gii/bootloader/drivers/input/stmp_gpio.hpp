@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/input/stmp_gpio.hpp
+ * @file Ports/hp39gii/bootloader/drivers/input/stmp_gpio.hpp
  * @brief GPIO keyboard-matrix driver.
  */
 #pragma once

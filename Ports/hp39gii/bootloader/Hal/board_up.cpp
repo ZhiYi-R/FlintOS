@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/board_up.cpp
+ * @file Ports/hp39gii/bootloader/Hal/board_up.cpp
  * @brief Board initialization (strict power-before-PLL order) and polling wait helpers.
  */
 

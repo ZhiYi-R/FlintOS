@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/timer/stmp_timer.cpp
+ * @file Ports/hp39gii/bootloader/drivers/timer/stmp_timer.cpp
  * @brief STMP3770 TIMROT timer driver implementation.
  */
 

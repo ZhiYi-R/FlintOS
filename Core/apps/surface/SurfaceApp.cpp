@@ -39,8 +39,7 @@ struct Painter {
     UI_Display::RasterBatch &pixels;
     bool lines, mustClip;
 
-    // One multiply and a correction give exactly the old signed quotient.
-    // Projected neighbor distances are bounded, so this normally needs no divide.
+    // Computes (dx * 256) / d via fixed-point reciprocal (projected distances are bounded).
     static inline CALC_PLOT_OPT_O2 int slope(int dx,int d) {
         static constexpr Reciprocals reciprocals;
         const int n=dx*256;
@@ -71,7 +70,7 @@ struct Painter {
             if (first>last) return;
             if (ay==cy) {
                 middle=GraphBottom+1;
-                // Legacy horizontal faces pass signed integer pixels
+                // Horizontal faces pass signed integer pixels
                 // directly; a negative coordinate must not round into x=0.
                 edge=lower(ax,lower(bx,cx))*256-128;
                 side=upper(ax,upper(bx,cx))*256-128;

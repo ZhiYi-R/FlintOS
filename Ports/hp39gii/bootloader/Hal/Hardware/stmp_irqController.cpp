@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/Hardware/stmp_irqController.cpp
+ * @file Ports/hp39gii/bootloader/Hal/Hardware/stmp_irqController.cpp
  * @brief STMP3770 ICOLL interrupt controller driver
  */
 

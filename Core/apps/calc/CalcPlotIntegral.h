@@ -3,10 +3,8 @@
 #include "CalcPlotRpn.h"
 #include <algorithm>
 
-// A *numerical*, signed integral over the compiled curve. Never integrate a
-// screen polyline, interpolate samples, or ask Giac to evaluate user code.
-// A finite quadrature rule alone can see a very convincing zero over a pole.
-// Screen the RPN domain and phase on every subinterval before accepting it.
+// Integrates the compiled RPN expression directly using adaptive quadrature.
+// Screen the RPN domain and phase on every subinterval so poles are not missed.
 struct CalcPlotIntegral {
     const uint8_t *ops, *args;
     const double *constants;

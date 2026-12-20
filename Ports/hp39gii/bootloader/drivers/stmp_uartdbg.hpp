@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_uartdbg.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_uartdbg.hpp
  * @brief Debug UART driver.
  */
 #pragma once

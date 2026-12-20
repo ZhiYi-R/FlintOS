@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/Hardware/registers/hw_dma.h
- * @brief hw_dma module
+ * @file Ports/hp39gii/bootloader/Hal/Hardware/registers/hw_dma.h
+ * @brief STMP3770 APBH/APBX DMA descriptor types and constants.
  */
 
 /*

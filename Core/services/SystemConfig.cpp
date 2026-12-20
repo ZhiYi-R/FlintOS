@@ -1,6 +1,6 @@
 /**
- * @file System/Core/SystemConfig.cpp
- * @brief Persistent dual-slot system configuration (zero-heap I/O)
+ * @file Core/services/SystemConfig.cpp
+ * @brief Persistent dual-slot system configuration.
  */
 
 #include "SystemConfig.h"
@@ -328,7 +328,7 @@ void config_load(void) {
     uint32_t generation = 0;
     int slot = -1;
     pfs::Status res = read_config_slots(&config, &generation, &slot);
-    /* Recover a file staged by firmware that used the old rename protocol. */
+    /* Recover a staged .tmp config file left by an interrupted save. */
     if (slot >= 0 || (res == pfs::Status::Ok && read_config_file(CONFIG_TMP_FILE_PATH, &config, &generation) == pfs::Status::Ok)) {
         config.dirty = false;
         g_config = config;

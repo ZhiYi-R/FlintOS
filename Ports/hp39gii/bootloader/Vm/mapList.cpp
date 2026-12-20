@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/mapList.cpp
+ * @file Ports/hp39gii/bootloader/Vm/mapList.cpp
  * @brief Memory map list management
  */
 

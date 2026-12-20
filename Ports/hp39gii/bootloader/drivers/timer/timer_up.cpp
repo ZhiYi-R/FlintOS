@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/timer/timer_up.cpp
+ * @file Ports/hp39gii/bootloader/drivers/timer/timer_up.cpp
  * @brief FreeRTOS tick timer setup
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/stub.cpp
+ * @file Ports/hp39gii/bootloader/Src/stub.cpp
  * @brief Newlib stubs for bootloader
  */
 

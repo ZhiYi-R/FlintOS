@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/sys_llapi.hpp
+ * @file Ports/hp39gii/runtime/sys_llapi.hpp
  * @brief Inline C++20 typed wrappers around the C LLAPI SWI stubs (sys_llapi.h).
  */
 #pragma once

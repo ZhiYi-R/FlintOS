@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/interrupt_up.cpp
+ * @file Ports/hp39gii/bootloader/Hal/interrupt_up.cpp
  * @brief IRQ dispatch and controller interface
  */
 

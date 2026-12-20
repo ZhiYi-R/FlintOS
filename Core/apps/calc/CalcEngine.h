@@ -233,7 +233,7 @@ namespace giac { class gen; }
 
 /*
  * Async CAS & 2D plotting engine backed by Giac on the 28 KiB static
- * CAS stack (acquired via SystemAcquireCasStack / released via SystemReleaseCasStack).
+ * CAS stack (managed via flint::pal::os::start_cas_worker / join_cas_worker).
  *
  * UI_Task calls beginEval / beginPlotCompile / beginReset without blocking,
  * polls isBusy() / takeEvalResult() / takePlotResult(), and can call abortCurrent()

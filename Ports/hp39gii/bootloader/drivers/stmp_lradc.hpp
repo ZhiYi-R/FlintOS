@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_lradc.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_lradc.hpp
  * @brief STMP3770 LRADC driver.
  */
 #pragma once

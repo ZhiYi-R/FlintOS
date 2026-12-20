@@ -42,8 +42,7 @@ malloc() priority:
 */
 
 
-/* 7168 words = 28 KB static CAS worker stack (reclaimed +12 KB after removing
- * legacy KhiCAS deep UI frames; giac_yyparse uses ~2.4 KB with YYINITDEPTH=200). */
+/* 7168 words = 28 KB static CAS worker stack (giac_yyparse uses ~2.4 KB with YYINITDEPTH=200). */
 #define CAS_STACK_SIZE      (7 * 1024)
 
 

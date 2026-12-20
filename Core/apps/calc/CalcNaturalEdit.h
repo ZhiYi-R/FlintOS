@@ -10,12 +10,11 @@
 /*
  * HP Prime-style 2D structured natural math editor for FlintOS Calc.
  *
- * Self-contained fixed-pool Row/Item tree (~8 KiB, zero dynamic heap
- * allocation) with:
+ * Fixed-pool Row/Item tree (~8 KiB) with:
  *   - 2D templates with dashed placeholder slots (fractions, powers, roots,
  *     n-th roots, definite/indefinite integrals, derivatives, sums, products,
  *     limits, base-b logarithms, auto-stretching parens/abs, and 2D matrices)
- *   - 2D horizontal & vertical cursor navigation with smart backspace unwrapping
+ *   - 2D horizontal & vertical cursor navigation with structural backspace unwrapping
  *   - Precedence-safe Giac serialization (toGiacString) & reverse parser
  *     (fromString) for history copy/paste round-trips
  *   - Adaptive-height 4bpp rendering & 2D template picker icon helpers
@@ -216,7 +215,7 @@ private:
     bool rowIsSimpleAtom(int16_t row_id) const;
 };
 
-/* Draws a crisp 2D math icon inside (x, y, w, h) for the SHIFT+F1 template picker. */
+/* Draws a 2D template icon inside (x, y, w, h) for the SHIFT+F1 template picker. */
 void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
                              int x, int y, int w, int h, uint8_t fg);
 const char *calcNatTemplateName(NatTemplateId id, bool chinese = false);

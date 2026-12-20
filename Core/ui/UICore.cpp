@@ -1,6 +1,6 @@
 /**
- * @file System/UI/Core/UICore.cpp
- * @brief Modern 4bpp bilingual desktop UI (Apps, Files+Viewer, Term, Sys, Set, Info)
+ * @file Core/ui/UICore.cpp
+ * @brief Bilingual desktop UI (Apps, Files+Viewer, Term, Sys, Set, Info).
  */
 
 #include "SystemUI.h"
@@ -131,7 +131,7 @@ bool SystemCheckAutoPowerOff(void) {
     }
 }
 
-/* Cached FATFS disk stats for Sys dashboard */
+/* Cached filesystem disk stats for Sys dashboard */
 static uint32_t sys_disk_total_kb = 0U;
 static uint32_t sys_disk_used_kb = 0U;
 static bool sys_disk_valid = false;
@@ -185,9 +185,7 @@ static void performShutdown(void);
 static void clearDesktopModifiers(void);
 static void UI_keyScanner(void *arg);
 
-/* ============================================================================
- * Utility Helpers
- * ============================================================================ */
+// Utility Helpers
 
 static void drainKeyFifo(void) {
     flint::pal::input::drain();
@@ -331,9 +329,7 @@ static void launchCalc(void) {
     renderFullUI();
 }
 
-/* ============================================================================
- * Emergency OOM & Crash Screens (Zero Heap Allocations!)
- * ============================================================================ */
+// Emergency OOM & Crash Screens
 
 static void __puts_emerg(const char *s, int x0, int line, uint8_t fsize) {
     if (uidisp == NULL || s == NULL) return;
@@ -413,9 +409,7 @@ void UI_OOM(void) {
     __puts_emerg(flint::pal::keymap::reboot_hint(), x0, kCompact ? 4 : 5, body_f);
 }
 
-/* ============================================================================
- * Public Lifecycle Hooks
- * ============================================================================ */
+// Public Lifecycle Hooks
 
 void UI_Refrush(void) {
     renderFullUI();
@@ -434,9 +428,7 @@ void UI_Resume(void) {
     drainKeyFifo();
 }
 
-/* ============================================================================
- * Unified Chrome: Top Status Bar & Bottom Softkey Bar
- * ============================================================================ */
+// Chrome: Top Status Bar & Bottom Softkey Bar
 
 static const char *desktopTitle(int page) {
     switch (page) {
@@ -450,7 +442,7 @@ static const char *desktopTitle(int page) {
     }
 }
 
-/* Escape non-printable/unknown bytes for display only; FatFs keeps original bytes. */
+/* Escape non-printable/unknown bytes for display only; VFS keeps original bytes. */
 static const char *displayFilePath(const char *path, char (&out)[48]) {
     static const char hex[] = "0123456789ABCDEF";
     size_t len = 0;
@@ -639,12 +631,10 @@ static void drawSoftkeyBar(void) {
     uidisp->endFrame();
 }
 
-/* ============================================================================
- * Page 0: Apps (Modern Home Launcher)
- * ============================================================================ */
+// Page 0: Apps Launcher
 
 static void drawMicroIcon(int cx, int cy, int tile_idx, uint8_t col) {
-    /* Draw crisp 14x11 vector icon centered around (cx, cy) */
+    /* Draw 14x11 app icon centered at (cx, cy) */
     int x = cx - 7;
     int y = cy - 5;
     switch (tile_idx) {
@@ -822,9 +812,7 @@ void SystemDrawCalcHome(int key, bool cancelling) {
     uidisp->endFrame();
 }
 
-/* ============================================================================
- * Page 1: File Manager + Built-in Text Viewer
- * ============================================================================ */
+// Page 1: File Manager + Built-in Text Viewer
 
 static void freeDirEntries(void) {
     if (fm_entries != NULL) {
@@ -1356,9 +1344,7 @@ static void fmDeleteSelected(void) {
     renderFullUI();
 }
 
-/* ============================================================================
- * Page 2: Term (Interactive Console)
- * ============================================================================ */
+// Page 2: Term (Interactive Console)
 
 static void normalizeTermPath(const char *arg, char *out, size_t max_len) {
     if (out == NULL || max_len < 2U) return;
@@ -1666,9 +1652,7 @@ static void initConsole(void) {
     }
 }
 
-/* ============================================================================
- * Page 3: Sys (Live Hardware & Memory Dashboard)
- * ============================================================================ */
+// Page 3: Sys (Hardware & Memory Dashboard)
 
 static void drawMetricBlock(int y, const char *label, const char *val_str, uint32_t pct, int bar_h) {
     uidisp->setClip(0, y, LCD_PIX_W - 1, y + 15);
@@ -1839,9 +1823,7 @@ static void drawPageSys(void) {
     uidisp->endFrame();
 }
 
-/* ============================================================================
- * Page 4: Set (Unified Scrollable Settings List)
- * ============================================================================ */
+// Page 4: Set (Scrollable Settings List)
 
 static void setEnsureVisible(void) {
     if (set_sel < 0) set_sel = 0;
@@ -2047,9 +2029,7 @@ static void drawPageSet(void) {
     uidisp->endFrame();
 }
 
-/* ============================================================================
- * Page 5: Info (About & Key Reference)
- * ============================================================================ */
+// Page 5: Info (About & Key Reference)
 
 static void drawDeviceEmblem(int x, int y) {
     for (int row = 0; row < FLINTOS_EMBLEM_H; row++) {
@@ -2148,9 +2128,7 @@ static void drawPageInfo(void) {
     uidisp->endFrame();
 }
 
-/* ============================================================================
- * Master Render & Page Switching
- * ============================================================================ */
+// Master Render & Page Switching
 
 static void renderContent(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
@@ -2224,9 +2202,7 @@ static void switchPage(int newPage, bool redraw) {
     if (redraw) renderFullUI();
 }
 
-/* ============================================================================
- * Shutdown Flow with Flash Sync Retry/Error Handling
- * ============================================================================ */
+// Shutdown Flow with Flash Sync Retry/Error Handling
 
 static void performShutdown(void) {
     for (;;) {
@@ -2283,9 +2259,7 @@ static void performShutdown(void) {
     }
 }
 
-/* ============================================================================
- * Settings Input Handler
- * ============================================================================ */
+// Settings Input Handler
 
 static void handleSettingsAdjust(int dir) {
     switch (set_sel) {
@@ -2402,9 +2376,7 @@ static void handleSettingsAdjust(int dir) {
     }
 }
 
-/* ============================================================================
- * Key Dispatch
- * ============================================================================ */
+// Key Dispatch
 
 static void handleTermKey(uint32_t key) {
     if (console == NULL) return;
@@ -2777,9 +2749,7 @@ static void keyMsg(uint32_t key, int state) {
     }
 }
 
-/* ============================================================================
- * Boot Filesystem Check
- * ============================================================================ */
+// Boot Filesystem Check
 
 static uint32_t waitForFsKey(bool can_format) {
     drainKeyFifo();
@@ -2897,9 +2867,7 @@ static void checkFS(void) {
     }
 }
 
-/* ============================================================================
- * Main UI Task & FIFO Key Scanner with Smooth Key-Repeat
- * ============================================================================ */
+// Main UI Task & FIFO Key Scanner
 
 static bool isRepeatableKey(uint32_t key) {
     if (key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT ||

@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/vm_service.cpp
- * @brief vm_service module
+ * @file Ports/hp39gii/bootloader/boot/services/vm_service.cpp
+ * @brief Bootloader virtual memory manager FreeRTOS service task.
  */
 
 #include "services.h"

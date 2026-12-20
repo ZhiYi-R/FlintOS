@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Lang/UI_English.h
+ * @file Core/ui/UI_English.h
  * @brief English UI strings
  */
 

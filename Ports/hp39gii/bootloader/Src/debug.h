@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/debug.h
+ * @file Ports/hp39gii/bootloader/Src/debug.h
  * @brief Bootloader debug output
  */
 

@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/Hardware/registers/regs.h
- * @brief regs module
+ * @file Ports/hp39gii/bootloader/Hal/Hardware/registers/regs.h
+ * @brief Legacy STMP3770 register header wrapper.
  */
 
 /*

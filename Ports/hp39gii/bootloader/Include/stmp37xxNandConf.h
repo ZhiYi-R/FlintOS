@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Include/stmp37xxNandConf.h
- * @brief stmp37xxNandConf module
+ * @file Ports/hp39gii/bootloader/Include/stmp37xxNandConf.h
+ * @brief STMP37xx NAND boot-block builder declarations.
  */
 
 #ifndef __STMP37XX_NAND_CONF__

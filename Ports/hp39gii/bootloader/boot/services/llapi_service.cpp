@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/llapi_service.cpp
- * @brief llapi_service module
+ * @file Ports/hp39gii/bootloader/boot/services/llapi_service.cpp
+ * @brief Bootloader LLAPI FreeRTOS service task.
  */
 
 #include "services.h"

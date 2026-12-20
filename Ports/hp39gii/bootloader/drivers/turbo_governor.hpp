@@ -1,6 +1,6 @@
 /**
  * @file Ports/hp39gii/bootloader/drivers/turbo_governor.hpp
- * @brief STMP3770 datasheet-compliant Turbo DVFS governor (header-only, zero RTOS/HW deps).
+ * @brief STMP3770 Turbo DVFS governor.
  *
  * Operating points strictly respect STMP3770datasheet.pdf Tables 2-6 (p. 43-45),
  * Table 1100 (p. 847), Table 1111 (p. 866-867), and Table 1129 (p. 878-879):

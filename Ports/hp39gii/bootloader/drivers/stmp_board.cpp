@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_board.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_board.cpp
  * @brief STMP3770 board initialization, timing, and power/reset implementation.
  */
 

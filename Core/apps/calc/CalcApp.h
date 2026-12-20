@@ -9,13 +9,13 @@ extern "C" {
 #endif
 
 /* Return codes from RunNativeCalc() */
-#define CALC_EXIT_HOME       0  /* Returned cleanly to FlintOS Apps home */
+#define CALC_EXIT_HOME       0  /* Returned to Apps home */
 #define CALC_EXIT_SHUTDOWN   2  /* User pressed SHIFT+ON or Auto-Off inside Calc */
 
 /*
- * Runs the native modern 16-level grayscale CAS calculator & 2D function plotter
- * on UI_Display. Reuses FlintOS's shared static CAS stack via CalcEngine and
- * cleans up all Giac heap allocations before returning.
+ * Runs the native CAS calculator and 2D function plotter on UI_Display.
+ * Reuses the shared static CAS stack via CalcEngine and frees Giac heap
+ * allocations before returning.
  */
 int RunNativeCalc(UI_Display *disp);
 

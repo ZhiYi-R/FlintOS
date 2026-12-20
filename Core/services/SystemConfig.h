@@ -1,5 +1,5 @@
 /**
- * @file System/Core/SystemConfig.h
+ * @file Core/services/SystemConfig.h
  * @brief Persistent dual-slot system configuration
  */
 
@@ -43,7 +43,7 @@ extern "C" {
 typedef struct {
     int language;           /* UI language (LANG_ENGLISH / LANG_CHINESE) */
     char power_save;        /* Power save mode (' ' = off, 'S' = save, 'L' = low) */
-    bool enable_charge;     /* USB charging enable (locked false when CONFIG_ENABLE_USB_CHARGING==0) */
+    bool enable_charge;     /* USB charging enable (locked false when !flint::pal::caps().has_usb_charge) */
     bool charging;          /* Runtime charging state (not persisted) */
     bool enable_mem_swap;   /* Enable memory swap */
     bool mem_swap;          /* Runtime memory swap status */

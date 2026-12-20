@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Screens/SystemUI.h
+ * @file Core/ui/SystemUI.h
  * @brief System UI task lifecycle and LCD constants
  */
 

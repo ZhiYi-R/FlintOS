@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/key_service.cpp
- * @brief key_service module
+ * @file Ports/hp39gii/bootloader/boot/services/key_service.cpp
+ * @brief Bootloader keypad scan FreeRTOS service task.
  */
 
 #include "services.h"

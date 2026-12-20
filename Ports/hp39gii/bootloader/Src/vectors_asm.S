@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/vectors_asm.S
+ * @file Ports/hp39gii/bootloader/Src/vectors_asm.S
  * @brief ARM exception vector entry stubs and TCB context save/restore
  */
 

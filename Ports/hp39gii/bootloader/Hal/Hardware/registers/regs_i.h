@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/Hardware/registers/regs_i.h
- * @brief regs_i module
+ * @file Ports/hp39gii/bootloader/Hal/Hardware/registers/regs_i.h
+ * @brief STMP3770 register access helper macros.
  */
 
 /*

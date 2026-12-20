@@ -1,6 +1,6 @@
 /**
  * @file Include/llapi_code.h
- * @brief llapi_code module
+ * @brief LLAPI and fast SWI call numbers shared by Bootloader and System.
  */
 
 #ifndef __LLAPI_CODE_H__

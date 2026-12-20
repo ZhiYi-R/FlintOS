@@ -2,7 +2,6 @@
  *   0x02000000..0x02000FFF (4 KB)  : giac::tab16 (ALLOC16=256 * 16B)
  *   0x02001000..0x02003FFF (12 KB) : giac::tab24 (ALLOC24=512 * 24B)
  *   0x02004000..0x02006FFF (12 KB) : giac::tab32 (ALLOC32=384 * 32B)
- * (Legacy 4 KB screen_1bpp reclaimed after removing legacy KhiCAS UI.)
  */
 MEMORY
 {

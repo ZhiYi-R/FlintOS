@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/timer_up.h
- * @brief timer_up module
+ * @file Ports/hp39gii/bootloader/Hal/timer_up.h
+ * @brief Bootloader hardware timer declarations.
  */
 
 #ifndef __TIMER_H__

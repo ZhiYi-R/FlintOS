@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Config/FreeRTOSConfig.h
+ * @file Ports/hp39gii/bootloader/Config/FreeRTOSConfig.h
  * @brief FreeRTOS kernel configuration
  */
 

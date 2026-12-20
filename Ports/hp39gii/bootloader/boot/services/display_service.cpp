@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/display_service.cpp
- * @brief display_service module
+ * @file Ports/hp39gii/bootloader/boot/services/display_service.cpp
+ * @brief Bootloader Display FreeRTOS service task.
  */
 
 #include "services.h"

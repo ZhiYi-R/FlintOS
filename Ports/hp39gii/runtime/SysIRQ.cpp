@@ -1,5 +1,5 @@
 /**
- * @file System/Core/SysIRQ.cpp
+ * @file Ports/hp39gii/runtime/SysIRQ.cpp
  * @brief System IRQ and SWI handling
  */
 

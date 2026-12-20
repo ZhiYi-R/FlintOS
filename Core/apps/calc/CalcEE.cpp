@@ -91,9 +91,7 @@ int calcEeFilter(uint8_t cat, const char *query, uint16_t *out_indices, int max_
     return count;
 }
 
-/* ============================================================================
- * Engineering SI Suffix & Imaginary 'j' Input Preprocessor
- * ============================================================================ */
+// Engineering SI Suffix & Imaginary 'j' Input Preprocessor
 
 static bool isIdentChar(char c) {
     return isalnum((unsigned char)c) || c == '_';
@@ -219,9 +217,7 @@ bool calcEePreprocessInput(const char *raw, char *out, size_t cap) {
     return pos > 0U;
 }
 
-/* ============================================================================
- * Expression Substitution Helpers
- * ============================================================================ */
+// Expression Substitution Helpers
 
 static bool isBlankStr(const char *s) {
     if (s == NULL) return true;
@@ -393,9 +389,7 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
     return true;
 }
 
-/* ============================================================================
- * Engineering SI Output Formatter & E24 Standard Value Hint
- * ============================================================================ */
+// Engineering SI Output Formatter & E24 Standard Value Hint
 
 static const double kE24Mantissas[24] = {
     1.0, 1.1, 1.2, 1.3, 1.5, 1.6, 1.8, 2.0,
@@ -607,9 +601,7 @@ void calcEeFormatResult(const EeFormulaEntry *entry,
     }
 }
 
-/* ============================================================================
- * Plot Expression Builder (Bode Mag/Phase, Step Response, Bandpass, Sa, Butter)
- * ============================================================================ */
+// Plot Expression Builder (Bode Mag/Phase, Step Response, Bandpass, Sa, Butter)
 
 static bool parsePositiveNumeric(const char *pre_val, double *out_val) {
     double v = 0.0;

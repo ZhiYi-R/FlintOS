@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/FTL_up.cpp
+ * @file Ports/hp39gii/bootloader/Hal/FTL_up.cpp
  * @brief Flash Translation Layer implementation and Dhara NAND callbacks.
  */
 

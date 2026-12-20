@@ -441,9 +441,7 @@ struct DirState {
 
 }  // namespace
 
-/* ============================================================================
- * flint::pal implementation
- * ============================================================================ */
+// flint::pal implementation
 
 namespace flint::pal {
 
@@ -906,9 +904,7 @@ void poll_events() {
 
 }  // namespace flint::pal
 
-/* ============================================================================
- * Host runner helpers called by main_sdl2.cpp
- * ============================================================================ */
+// Host runner helpers called by main_sdl2.cpp
 
 namespace flint::sdl2 {
 

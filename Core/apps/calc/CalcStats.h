@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 // Numeric, read-only summaries of the calculator's existing L1..L9 slots.
-// No heap, compatibility shims for the CAS, or mutable objects in the reply.
+// Plain value struct populated without heap allocation.
 struct CalcStatsColumn {
     double mean, population, sample, low, high;
 };

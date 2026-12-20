@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/usb_descriptors.cpp
+ * @file Ports/hp39gii/bootloader/Hal/usb_descriptors.cpp
  * @brief TinyUSB device and configuration descriptors
  */
 

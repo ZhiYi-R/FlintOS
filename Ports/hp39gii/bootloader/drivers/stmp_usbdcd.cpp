@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_usbdcd.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_usbdcd.cpp
  * @brief USB DCD driver
  */
 

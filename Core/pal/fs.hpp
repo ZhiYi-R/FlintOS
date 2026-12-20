@@ -1,6 +1,6 @@
 /**
  * @file Core/pal/fs.hpp
- * @brief Platform virtual filesystem interface (opaque handles, zero FatFs leaks)
+ * @brief Platform virtual filesystem interface using opaque file handles.
  */
 #pragma once
 

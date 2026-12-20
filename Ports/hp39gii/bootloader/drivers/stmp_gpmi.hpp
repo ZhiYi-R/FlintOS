@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_gpmi.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_gpmi.hpp
  * @brief STMP3770 GPMI NAND flash controller driver.
  */
 #pragma once

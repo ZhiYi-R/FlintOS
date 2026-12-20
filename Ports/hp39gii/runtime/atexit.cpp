@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/atexit.cpp
+ * @file Ports/hp39gii/runtime/atexit.cpp
  * @brief Minimal __dso_handle and no-op __cxa_atexit stub for bare-metal C++
  */
 

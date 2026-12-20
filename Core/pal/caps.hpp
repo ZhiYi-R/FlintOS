@@ -1,6 +1,6 @@
 /**
  * @file Core/pal/caps.hpp
- * @brief Compile-time platform capability & display descriptor (consteval / if constexpr)
+ * @brief Compile-time platform capability and display descriptor.
  */
 #pragma once
 

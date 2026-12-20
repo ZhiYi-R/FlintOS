@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/drivers/stmp_clkctrl.cpp
- * @brief STMP3770 clock-control driver implementation (432 MHz OC + 3-floor DVFS/BO).
+ * @file Ports/hp39gii/bootloader/drivers/stmp_clkctrl.cpp
+ * @brief STMP3770 clock-control driver implementation (up to 320 MHz + 3-tier DVFS/brownout).
  */
 
 #include <limits.h>

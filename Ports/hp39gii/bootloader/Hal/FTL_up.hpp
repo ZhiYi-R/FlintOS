@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/FTL_up.hpp
+ * @file Ports/hp39gii/bootloader/Hal/FTL_up.hpp
  * @brief Flash Translation Layer over Dhara and Mtd.
  */
 #pragma once

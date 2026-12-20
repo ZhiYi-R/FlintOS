@@ -1,5 +1,5 @@
 /**
- * @file System/Core/init.cpp
+ * @file Ports/hp39gii/runtime/init.cpp
  * @brief System initialization and boot
  */
 

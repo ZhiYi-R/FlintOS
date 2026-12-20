@@ -1,5 +1,5 @@
 /**
- * @file System/Core/getentropy.cpp
+ * @file Ports/hp39gii/runtime/getentropy.cpp
  * @brief Hardware-seeded entropy source for random number generation
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/core/boot_manager.S
+ * @file Ports/hp39gii/bootloader/boot/core/boot_manager.S
  * @brief ARM926EJ-S exception vector table and early Bootloader startup
  */
 

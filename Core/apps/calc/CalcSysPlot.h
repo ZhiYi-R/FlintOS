@@ -5,11 +5,10 @@
 #include <stdint.h>
 
 /*
- * Control & RF System Plotter Engine for FlintOS Calc (integrated into Plot).
- * Pure C++, zero Giac latency, zero persistent SRAM (session allocated on demand):
+ * Control and RF transfer-function plotter (session state allocated on demand):
  *   - Rational s-domain transfer function parser (supports SI suffixes 10k/10n, pi, powers)
  *   - Aberth-Ehrlich simultaneous polynomial root finder (up to 8th order)
- *   - True log-frequency Bode plot (Magnitude dB + unwrapped Phase deg + exact PM/GM)
+ *   - Log-frequency Bode plot (Magnitude dB + unwrapped Phase deg + PM/GM)
  *   - Root Locus plot (open-loop poles/zeros, continuous branch tracking, K sweep, K_crit)
  *   - Nyquist plot (w>0 and conjugate mirror, (-1, 0) critical point, unit circle framing)
  */

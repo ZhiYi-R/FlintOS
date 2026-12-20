@@ -1,5 +1,5 @@
 /**
- * @file System/Drivers/keyboard_gii39.h
+ * @file Ports/hp39gii/runtime/keyboard_gii39.h
  * @brief HP 39GII keyboard matrix definitions
  */
 

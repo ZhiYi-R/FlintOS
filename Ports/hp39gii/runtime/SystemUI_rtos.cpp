@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Screens/SystemUI.cpp
+ * @file Ports/hp39gii/runtime/SystemUI_rtos.cpp
  * @brief UI task creation and cooperative suspend/resume handshake
  */
 

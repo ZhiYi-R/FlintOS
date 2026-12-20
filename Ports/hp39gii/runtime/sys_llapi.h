@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/sys_llapi.h
+ * @file Ports/hp39gii/runtime/sys_llapi.h
  * @brief Low-level hardware API (SWI-based syscalls)
  */
 

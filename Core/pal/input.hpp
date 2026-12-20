@@ -1,6 +1,6 @@
 /**
  * @file Core/pal/input.hpp
- * @brief Hardware-independent logical key codes and input polling interface
+ * @brief Logical key codes and input polling interface.
  */
 #pragma once
 
@@ -100,7 +100,7 @@ void drain();
 }  // namespace pal
 }  // namespace flint
 
-/* Logical KEY_* constants (independent of any physical matrix encoding). */
+/* Logical KEY_* constants. */
 constexpr uint32_t KEY_F1             = static_cast<uint32_t>(flint::pal::Key::F1);
 constexpr uint32_t KEY_F2             = static_cast<uint32_t>(flint::pal::Key::F2);
 constexpr uint32_t KEY_F3             = static_cast<uint32_t>(flint::pal::Key::F3);

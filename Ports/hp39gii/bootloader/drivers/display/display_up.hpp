@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/display/display_up.hpp
+ * @file Ports/hp39gii/bootloader/drivers/display/display_up.hpp
  * @brief Display graphics and operation-queue service over Lcdif.
  */
 #pragma once

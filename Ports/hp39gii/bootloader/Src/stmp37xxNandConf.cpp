@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Src/stmp37xxNandConf.cpp
- * @brief stmp37xxNandConf module
+ * @file Ports/hp39gii/bootloader/Src/stmp37xxNandConf.cpp
+ * @brief STMP37xx NAND timing and chip geometry configuration tables.
  */
 
 

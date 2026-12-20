@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/usb_service.cpp
- * @brief usb_service module
+ * @file Ports/hp39gii/bootloader/boot/services/usb_service.cpp
+ * @brief Bootloader TinyUSB FreeRTOS service task.
  */
 
 #include "services.h"

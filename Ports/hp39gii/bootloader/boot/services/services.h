@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/boot/services/services.h
- * @brief services module
+ * @file Ports/hp39gii/bootloader/boot/services/services.h
+ * @brief Bootloader FreeRTOS service entry declarations.
  */
 
 #ifndef SERVICES_H

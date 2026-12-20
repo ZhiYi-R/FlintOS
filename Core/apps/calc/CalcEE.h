@@ -5,8 +5,7 @@
 #include <stdint.h>
 
 /*
- * Comprehensive Electrical Engineering Formula & Solver Suite for FlintOS Calc.
- * Pure C++ / .rodata-backed (0 B persistent RAM):
+ * Electrical engineering formula database and solver (.rodata-backed):
  *   - 7 domains: Circuits, Signals & Systems, Analog, RF/Microwave, Control, DSP, Power/Digital/Tools
  *   - Engineering SI suffix & imaginary 'j' input preprocessor (10k, 4.7u, 50+20j)
  *   - Forward evaluation and single-blank reverse symbolic/numeric solver builder
@@ -110,7 +109,7 @@ void calcEeFormatEngScalar(double val, char *out, size_t cap);
 /* Finds nearest E24 standard value for positive `val`. Returns false if val <= 0 or non-finite. */
 bool calcEeNearestE24(double val, double *e24_val_out, double *err_pct_out);
 
-/* Builds Plot f1 (and optional f2) expressions + smart X window for plot-capable EE entries. */
+/* Builds Plot f1 (and optional f2) expressions and default X window for plot-capable EE entries. */
 bool calcEeBuildPlotExprs(const EeFormulaEntry *entry,
                           const char *const *field_vals,
                           char *f1_out, size_t f1_cap,

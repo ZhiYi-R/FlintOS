@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/keyboard_up.h
- * @brief keyboard_up module
+ * @file Ports/hp39gii/bootloader/Hal/keyboard_up.h
+ * @brief HP 39GII key codes and keypad service declarations.
  */
 
 #ifndef __KEYBOARD_UP_H__

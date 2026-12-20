@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/boot/core/boot_manager.h
+ * @file Ports/hp39gii/bootloader/boot/core/boot_manager.h
  * @brief Boot manager core
  */
 

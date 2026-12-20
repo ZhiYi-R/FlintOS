@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_clkctrl.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_clkctrl.hpp
  * @brief STMP3770 clock-control driver with 3-floor DVFS/brownout arbitration.
  */
 #pragma once

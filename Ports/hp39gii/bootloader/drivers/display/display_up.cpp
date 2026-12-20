@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/drivers/display/display_up.cpp
- * @brief Zero-malloc Display graphics and operation-queue implementation.
+ * @file Ports/hp39gii/bootloader/drivers/display/display_up.cpp
+ * @brief Display graphics and operation-queue implementation.
  */
 
 #include "FreeRTOS.h"

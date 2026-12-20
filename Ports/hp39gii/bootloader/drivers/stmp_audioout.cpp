@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_audioout.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_audioout.cpp
  * @brief Audio output driver implementation.
  */
 

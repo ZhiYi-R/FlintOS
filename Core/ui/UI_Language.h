@@ -1,5 +1,5 @@
 /**
- * @file System/UI/Lang/UI_Language.h
+ * @file Core/ui/UI_Language.h
  * @brief Runtime bilingual string selector (English / Simplified Chinese)
  */
 

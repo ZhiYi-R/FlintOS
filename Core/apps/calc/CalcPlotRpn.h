@@ -22,9 +22,7 @@
 #define CALC_PLOT_ARM_O2 FLINT_HOT_ARM_NOINLINE
 #define CALC_PLOT_OPT_O2 FLINT_HOT_ARM
 
-/* ============================================================================
- * Pure-C++ Double RPN Compiler, Equation Parser & 2D Implicit Rasterizer
- * ============================================================================ */
+// Double RPN Compiler, Equation Parser & 2D Implicit Rasterizer
 
 enum RpnOp : uint8_t {
     OP_CONST = 1,

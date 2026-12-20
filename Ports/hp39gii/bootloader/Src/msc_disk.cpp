@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/msc_disk.cpp
+ * @file Ports/hp39gii/bootloader/Src/msc_disk.cpp
  * @brief USB mass storage disk implementation
  */
 

@@ -1,6 +1,6 @@
 /**
- * @file Bootloader/Hal/Hardware/registers/hw_irq.h
- * @brief hw_irq module
+ * @file Ports/hp39gii/bootloader/Hal/Hardware/registers/hw_irq.h
+ * @brief STMP3770 ICOLL interrupt vector numbers.
  */
 
 /*

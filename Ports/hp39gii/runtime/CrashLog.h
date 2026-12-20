@@ -1,5 +1,5 @@
 /**
- * @file System/Crash/CrashLog.h
+ * @file Ports/hp39gii/runtime/CrashLog.h
  * @brief Crash logging and handler declarations
  */
 

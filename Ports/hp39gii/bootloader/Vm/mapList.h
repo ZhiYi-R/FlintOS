@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/mapList.h
+ * @file Ports/hp39gii/bootloader/Vm/mapList.h
  * @brief Memory map list management
  */
 

@@ -29,9 +29,7 @@ const SysTfPreset *calcSysPresetGet(int idx) {
     return &kPresets[idx];
 }
 
-/* ============================================================================
- * Complex Helpers & In-Place Polynomial Arithmetic (Zero Large Stack Frames)
- * ============================================================================ */
+// Complex Helpers & In-Place Polynomial Arithmetic
 
 static inline SysCplx cAdd(SysCplx a, SysCplx b) { return { a.re + b.re, a.im + b.im }; }
 static inline SysCplx cSub(SysCplx a, SysCplx b) { return { a.re - b.re, a.im - b.im }; }
@@ -141,9 +139,7 @@ static void polyEvalAndDeriv(const SysPoly &p, SysCplx z, SysCplx &val, SysCplx 
     }
 }
 
-/* ============================================================================
- * Heap-Arena Recursive-Descent Rational Transfer Function Parser (<120B stack!)
- * ============================================================================ */
+// Rational Transfer Function Parser
 
 static bool isIdentCh(char c) { return isalnum((unsigned char)c) || c == '_'; }
 
@@ -539,9 +535,7 @@ bool calcSysEvalTf(const SysTf &tf, SysCplx s, SysCplx *out) {
     return isfinite(out->re) && isfinite(out->im);
 }
 
-/* ============================================================================
- * Aberth-Ehrlich Polynomial Root Finder (Cubic Convergence, Compact Stack)
- * ============================================================================ */
+// Aberth-Ehrlich Polynomial Root Finder
 
 int calcSysPolyRoots(const SysPoly &p_in, SysCplx *roots, const SysCplx *warm_start) {
     if (roots == NULL) return 0;
@@ -651,9 +645,7 @@ int calcSysPolyRoots(const SysPoly &p_in, SysCplx *roots, const SysCplx *warm_st
     return n_zero + n;
 }
 
-/* ============================================================================
- * True Log-Frequency Bode Engine + Exact PM / GM Stability Margins
- * ============================================================================ */
+// Log-Frequency Bode Engine & Stability Margins
 
 static void autoBodeRange(const SysTf &tf, double &lmin, double &lmax) {
     SysCplx roots[SYS_MAX_DEG];
@@ -856,9 +848,7 @@ void calcSysComputeBode(const SysTf &tf, double log_w_min, double log_w_max, Sys
     }
 }
 
-/* ============================================================================
- * Root Locus Engine (Heap Scratch -> Minimal Stack Frame)
- * ============================================================================ */
+// Root Locus Engine
 
 static void matchBranches(const SysCplx *prev, const SysCplx *curr, int n, SysCplx *ordered) {
     bool used[SYS_MAX_DEG] = {};
@@ -1025,9 +1015,7 @@ void calcSysComputeRlocus(const SysTf &tf, double pixel_aspect, SysRlocusData *o
     out->y_max =  0.5 * span_y;
 }
 
-/* ============================================================================
- * Nyquist Contour Engine (1:1 Framing Including (-1, 0) Critical Point)
- * ============================================================================ */
+// Nyquist Contour Engine
 
 void calcSysComputeNyquist(const SysTf &tf, double pixel_aspect, SysNyquistData *out) {
     if (out == NULL || !tf.valid) return;

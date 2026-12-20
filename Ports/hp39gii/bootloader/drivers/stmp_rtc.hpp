@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_rtc.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_rtc.hpp
  * @brief STMP3770 RTC driver.
  */
 #pragma once

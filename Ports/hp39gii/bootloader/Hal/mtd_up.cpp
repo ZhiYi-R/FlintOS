@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Hal/mtd_up.cpp
+ * @file Ports/hp39gii/bootloader/Hal/mtd_up.cpp
  * @brief MTD NAND service layer implementation.
  */
 

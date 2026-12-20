@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Src/utilities.cpp
+ * @file Ports/hp39gii/bootloader/Src/utilities.cpp
  * @brief Bootloader utility functions
  */
 

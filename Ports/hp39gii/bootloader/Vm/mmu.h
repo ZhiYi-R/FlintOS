@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/mmu.h
+ * @file Ports/hp39gii/bootloader/Vm/mmu.h
  * @brief MMU setup and page table management
  */
 

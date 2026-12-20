@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_gpmi.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_gpmi.cpp
  * @brief GPMI NAND flash controller driver.
  */
 

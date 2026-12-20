@@ -82,9 +82,7 @@ static bool rowIsSingleChar(const CalcNaturalEditor *ed, int16_t row_id, char ex
 
 } // namespace
 
-/* ============================================================================
- * Pool Management & Tree Primitives
- * ============================================================================ */
+// Pool Management & Tree Primitives
 
 void CalcNaturalEditor::init() {
     clear();
@@ -322,9 +320,7 @@ void CalcNaturalEditor::unwrapSlotIntoParent(int16_t item_id, int slot) {
     layout_dirty = true;
 }
 
-/* ============================================================================
- * Editing Operations
- * ============================================================================ */
+// Editing Operations
 
 bool CalcNaturalEditor::insertChar(char ch) {
     if (cur_row < 0 || ch == '\0') return false;
@@ -407,7 +403,7 @@ bool CalcNaturalEditor::grabLeftOperandInto(int16_t dst_row) {
     int16_t last = cur_after;
     int16_t dst_tail = rows[dst_row].tail;
 
-    /* If we grabbed a single plain parenthesized group (a+b), unwrap outer parens cleanly */
+    /* If we grabbed a single plain parenthesized group (a+b), unwrap outer parens */
     if (first == last && items[first].kind == NAT_PAREN && items[first].data == 0) {
         int16_t inner = items[first].slots[0];
         spliceRowAfter(inner, dst_row, dst_tail);
@@ -549,7 +545,7 @@ bool CalcNaturalEditor::closeParen(uint8_t style) {
         }
         r = items[p].parent_row;
     }
-    /* No enclosing matching paren: ignore cleanly */
+    /* No enclosing matching paren: ignore */
     return false;
 }
 
@@ -855,9 +851,7 @@ bool CalcNaturalEditor::insertMatrixCol() {
     return false;
 }
 
-/* ============================================================================
- * Smart Backspace & 2D Cursor Navigation
- * ============================================================================ */
+// Backspace & 2D Cursor Navigation
 
 bool CalcNaturalEditor::backspace() {
     if (cur_row < 0) return false;
@@ -1144,7 +1138,7 @@ bool CalcNaturalEditor::moveDown() {
         else if (pk == NAT_LOGB && slot == 1) dst = items[p].slots[0];
         else if (pk == NAT_LIMIT && slot == 2) dst = items[p].slots[1];
         else if (pk == NAT_SUP && slot == 0) {
-            /* Drop cleanly back onto the baseline right after the superscript */
+            /* Drop back onto the baseline right after the superscript */
             cur_row = items[p].parent_row;
             cur_after = p;
             layout_dirty = true;
@@ -1210,9 +1204,7 @@ bool CalcNaturalEditor::jumpToFirstEmptySlot() {
     return findEmptySlotInRow(root_row);
 }
 
-/* ============================================================================
- * Giac Expression Serialization (precedence-safe & token-boundary-safe)
- * ============================================================================ */
+// Giac Expression Serialization (precedence-safe & token-boundary-safe)
 
 bool CalcNaturalEditor::rowIsSimpleAtom(int16_t row_id) const {
     if (row_id < 0) return false;
@@ -1457,9 +1449,7 @@ bool CalcNaturalEditor::toGiacString(char *out, size_t cap) const {
     return serializeRow(root_row, out, cap, &pos, 0);
 }
 
-/* ============================================================================
- * 2D Measurement, Placement, and 4bpp Rendering
- * ============================================================================ */
+// 2D Measurement, Placement, and 4bpp Rendering
 
 namespace {
 
@@ -2363,7 +2353,7 @@ void CalcNaturalEditor::render(UI_Display *disp, int bx, int by, int bw, int bh,
     }
     disp->resetClip();
 
-    /* Subtle scroll chevrons on the frame when panned */
+    /* Scroll chevrons on the frame when panned */
     if (scroll_x > 0) {
         int my = by + bh / 2;
         disp->draw_point((uint32_t)(bx + 1), (uint32_t)my, UI_COL_MUTED);
@@ -2390,9 +2380,7 @@ void CalcNaturalEditor::render(UI_Display *disp, int bx, int by, int bw, int bh,
     }
 }
 
-/* ============================================================================
- * Reverse Parser: Giac Expression String -> 2D Natural Tree
- * ============================================================================ */
+// Reverse Parser: Giac Expression String -> 2D Natural Tree
 
 namespace {
 
@@ -2826,9 +2814,7 @@ bool CalcNaturalEditor::fromString(const char *expr) {
     return ok;
 }
 
-/* ============================================================================
- * Visual 2D Template Picker Icons (HP Prime SHIFT+F1 4x3 Grid)
- * ============================================================================ */
+// 2D Template Picker Icons
 
 const char *calcNatTemplateName(NatTemplateId id, bool chinese) {
     static const char *const kNames[NAT_TMPL_COUNT] = {

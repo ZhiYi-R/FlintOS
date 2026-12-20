@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Llapi/llapi.h
+ * @file Ports/hp39gii/bootloader/Llapi/llapi.h
  * @brief Low-level API SWI handler implementation
  */
 

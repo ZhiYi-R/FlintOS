@@ -21,7 +21,7 @@ struct Trace {
     bool valid;
 };
 
-// Shared key semantics and soft-key labels for the List and Python views.
+// Shared key semantics and soft-key labels for the List stats view.
 // The caller owns F5 (another dataset / run again) and F6 (return).
 inline StatsPage select(unsigned key,StatsPage p,bool paired) {
     if (key==KEY_F1)

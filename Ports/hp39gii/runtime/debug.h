@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/debug.h
+ * @file Ports/hp39gii/runtime/debug.h
  * @brief System crash and debug output macros
  */
 

@@ -1,5 +1,5 @@
 /**
- * @file System/Utils/newlib_stub.cpp
+ * @file Ports/hp39gii/runtime/newlib_stub.cpp
  * @brief Newlib-nano allocator locks, 2-segment _sbrk_r, and syscall stubs
  */
 

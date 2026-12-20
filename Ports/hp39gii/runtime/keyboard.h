@@ -1,5 +1,5 @@
 /**
- * @file System/Drivers/keyboard.h
+ * @file Ports/hp39gii/runtime/keyboard.h
  * @brief Keyboard matrix definitions
  */
 

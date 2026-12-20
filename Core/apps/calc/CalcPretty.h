@@ -6,7 +6,7 @@
 #include "UICore.h"
 
 /*
- * Lightweight 2D natural math pretty-printer for FlintOS native Calc.
+ * 2D natural math pretty-printer for FlintOS Calc.
  * Parses a Giac expression/result string into a bounded 192-node AST
  * (one on-demand arena, up to four small cached layouts) and renders stacked
  * fractions, superscripts, subscripts, square & n-th roots, integrals,

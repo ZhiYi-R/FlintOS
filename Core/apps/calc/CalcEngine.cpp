@@ -268,9 +268,7 @@ bool calcEvalSimpleNumeric(const char *expr, bool deg_mode, double *out_val) {
     return evalSimpleNumericExpr(expr, deg_mode, out_val);
 }
 
-/* ============================================================================
- * CalcEngine Implementation
- * ============================================================================ */
+
 
 CalcEngine::CalcEngine()
     : m_task_handle(NULL),
@@ -1413,7 +1411,7 @@ CalcGridError CalcEngine::saveVarsToDisk(bool grid_commit) {
         if (!slot) ++saved;
     }
     if (error == GRID_OK) {
-        // Last safe cancellation point: a FatFs sync already in flight must
+        // Last safe cancellation point: a filesystem sync already in flight must
         // finish and report its actual outcome, not a fictitious rollback.
         if (grid_commit && (m_aborted || m_stop_requested || giac::ctrl_c || giac::interrupted))
             error = GRID_CANCELLED;
@@ -1733,7 +1731,7 @@ static __attribute__((noinline)) MatrixPreview matrixCandidate(
     }
     if (!convert) return MatrixPreview::NoChange;
     if (approximate) return MatrixPreview::Ready;
-    // Mixed matrices may contain both a radical and a legacy sin/large
+    // Mixed matrices may contain both a radical and a sin/large
     // ratio. Convert only previously approved fallback cells, once each.
     if (fallback[0] || fallback[1]) {
         const unsigned cols=n/rows;

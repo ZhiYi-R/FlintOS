@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_power.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_power.cpp
  * @brief STMP3770 power, adaptive DVFS, brownout protection, and charger implementation.
  */
 

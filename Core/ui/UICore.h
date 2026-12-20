@@ -1,6 +1,6 @@
 /**
- * @file System/UI/Core/UICore.h
- * @brief 4bpp grayscale framebuffer renderer (with 12x12 AA & 16x16 CJK), modal, and terminal
+ * @file Core/ui/UICore.h
+ * @brief Gray4bpp / Mono1bpp framebuffer renderer (with 12x12 AA and 16x16 CJK), modal, and terminal.
  */
 
 #pragma once
@@ -1214,12 +1214,9 @@ public:
 
         disp->beginFrame();
         if (!compact) {
-            /* Subtle 2px drop shadow */
             disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
         }
-        /* Main dialog card */
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
-        /* Dark header strip */
         disp->draw_rect(mx + 1, my + 1, mw - 2, hdr_h, -1, UI_COL_INK);
         if (title != NULL) {
             const bool zt = UI_Display::hasNonAscii(title);

@@ -3,10 +3,9 @@
 #include "CalcEngine.h"
 #include <string.h>
 
-// Store two NUL-terminated strings back-to-back. Scalar alternates keep
-// their original 63-byte-per-field policy. opt34 used the remaining card
-// for a live matrix; opt35 reads that view from the Eval mailbox instead.
-// The old packing limit is still exercised in the host ABI regression.
+// Store two NUL-terminated strings back-to-back within CALC_OUT_MAX.
+// Scalar alternates reserve 63 bytes per field; live matrices are read from
+// the Eval mailbox.
 struct CalcHistoryText {
     static_assert(2 * CALC_CONVERSION_MAX <= CALC_OUT_MAX, "overlapping representations");
     char result[CALC_OUT_MAX];

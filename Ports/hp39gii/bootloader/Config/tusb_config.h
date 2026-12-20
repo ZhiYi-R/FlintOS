@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Config/tusb_config.h
+ * @file Ports/hp39gii/bootloader/Config/tusb_config.h
  * @brief TinyUSB stack configuration
  */
 

@@ -75,7 +75,7 @@ static void calcPlotAutoYRange(CalcPlotData &data, float *vals) {
         hi += pad;
     }
 
-    // Clipping a range wholly outside ±1e6 used to invert the viewport.
+    // Only clamp ranges that overlap [-1e6, 1e6] so out-of-range viewports stay ordered.
     if (lo < 1e6f && hi > -1e6f) {
         if (lo < -1e6f) lo = -1e6f;
         if (hi > 1e6f) hi = 1e6f;

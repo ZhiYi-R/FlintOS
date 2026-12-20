@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_lradc.cpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_lradc.cpp
  * @brief STMP3770 LRADC driver implementation.
  */
 

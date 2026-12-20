@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/Vm/vmMgr.h
+ * @file Ports/hp39gii/bootloader/Vm/vmMgr.h
  * @brief Virtual memory manager
  */
 

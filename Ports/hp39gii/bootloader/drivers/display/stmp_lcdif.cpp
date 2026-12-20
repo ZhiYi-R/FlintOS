@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/display/stmp_lcdif.cpp
+ * @file Ports/hp39gii/bootloader/drivers/display/stmp_lcdif.cpp
  * @brief STMP3770 LCDIF display controller driver implementation.
  */
 

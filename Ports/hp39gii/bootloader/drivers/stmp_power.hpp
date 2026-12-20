@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/stmp_power.hpp
+ * @file Ports/hp39gii/bootloader/drivers/stmp_power.hpp
  * @brief STMP3770 power, Turbo DVFS governor, brownout protection, and charger driver.
  */
 #pragma once

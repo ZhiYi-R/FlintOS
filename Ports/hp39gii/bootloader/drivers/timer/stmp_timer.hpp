@@ -1,5 +1,5 @@
 /**
- * @file Bootloader/drivers/timer/stmp_timer.hpp
+ * @file Ports/hp39gii/bootloader/drivers/timer/stmp_timer.hpp
  * @brief STMP3770 TIMROT timer driver.
  */
 #pragma once

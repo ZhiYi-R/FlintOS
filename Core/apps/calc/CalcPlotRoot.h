@@ -24,7 +24,7 @@ bool findCalcRoot(Evaluate evaluate, double x_min, double x_max, double near_x,
     double best = 0;
     auto consider = [&](const CalcRootPoint &point) {
         const double distance = std::fabs(point.x - near_x);
-        // The previous left-to-right traversal preferred the left root on ties.
+        // Break distance ties in favor of the smaller x.
         if (!found || distance < best || (distance == best && point.x < root.x)) {
             root = point;
             best = distance;
