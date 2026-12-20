@@ -66,6 +66,9 @@ struct PrimeCalcView {
     int last_popup_list_y0 = 0;
     int last_popup_row_step = 24;
     int popup_pressed_id = -1;
+    bool has_rendered = false;
+    int last_ed_h = 0;
+    bool had_toast = false;
 };
 
 inline bool isZh() noexcept {

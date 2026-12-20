@@ -9,7 +9,8 @@
 
 #include "ff.h"
 #include "font_ascii.h"
-#include "loader_usb.hpp"
+#include "s3c2416_regs.hpp"
+#include "s3c2416_usb.hpp"
 #include "s3c2416_board.hpp"
 #include "s3c2416_keypad.hpp"
 #include "s3c2416_lcd.hpp"
@@ -39,7 +40,9 @@ constexpr uint32_t kCmdRamLoad      = 0x10U;
 constexpr uint32_t kCmdBoot         = 0x11U;
 constexpr uint32_t kCmdNandReadVirt = 0x20U;
 constexpr uint32_t kCmdReboot       = 0x30U;
-constexpr uint32_t kCmdPowerOff     = 0x31U;
+constexpr uint32_t kCmdPowerOff         = 0x31U;
+constexpr uint32_t kCmdRebootBootloader = 0x32U;
+constexpr uint32_t kStayInBlMagic       = 0x464C424CUL;  // "FLBL"
 
 constexpr uint32_t kStatusOk       = 0U;
 constexpr uint32_t kStatusBadCmd   = 1U;
@@ -237,8 +240,8 @@ void render_ui(bool with_progress, uint32_t done = 0U, uint32_t total = 0U) {
 
     const char *usb_state = !board::usb_vbus_present()
                                 ? "No VBUS"
-                                : (loader_usb::is_configured()
-                                       ? (loader_usb::is_high_speed() ? "HS Ready (512B)" : "FS Ready (64B)")
+                                : (usb::is_configured()
+                                       ? (usb::is_high_speed() ? "HS Ready (512B)" : "FS Ready (64B)")
                                        : "Enumerating...");
     snprintf(line, sizeof(line), "USB  : %s", usb_state);
     fb_draw_text(18, 67, line, false, kColInk, kColPanel);
@@ -309,7 +312,7 @@ uint32_t probe_rom_size(const char *path) {
 uint32_t collect_flags() {
     uint32_t flags = 0U;
     if (s_nand_ok) flags |= kFlagNandOk;
-    if (loader_usb::is_high_speed()) flags |= kFlagUsbHs;
+    if (usb::is_high_speed()) flags |= kFlagUsbHs;
     if (s_fat_ok) flags |= kFlagFatOk;
     if (s_flintos_size > 0U) flags |= kFlagHasFlintos;
     if (s_stock_size > 0U) flags |= kFlagHasStock;
@@ -318,7 +321,7 @@ uint32_t collect_flags() {
 
 void send_resp(uint32_t status, uint32_t val0 = 0U, uint32_t val1 = 0U) {
     const Fls2Resp resp{kFls2Magic, status, val0, val1};
-    (void)loader_usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&resp), sizeof(resp));
+    (void)usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&resp), sizeof(resp));
 }
 
 void ram_load_progress(uint32_t done, uint32_t total, void *) {
@@ -388,7 +391,7 @@ bool boot_from_fat(const char *path, const char *label) {
     f_close(&fil);
 
     uart::puts("[S2] Jumping to FAT ROM...\n");
-    loader_usb::shutdown();
+    usb::shutdown();
     set_status("Booting...");
     render_ui(false);
     loader_jump_to_os(entry);
@@ -424,7 +427,7 @@ void handle_fls2_command(const Fls2Req &req) {
         info.last_load_size = s_last_load_size;
         info.last_load_crc32 = s_last_load_crc32;
         send_resp(kStatusOk, sizeof(info), 0U);
-        (void)loader_usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&info), sizeof(info));
+        (void)usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&info), sizeof(info));
         return;
     }
 
@@ -441,7 +444,7 @@ void handle_fls2_command(const Fls2Req &req) {
         render_ui(true, 0U, total_size);
 
         uint8_t *dst = reinterpret_cast<uint8_t *>(load_addr);
-        if (!loader_usb::read_bulk_exact(dst, total_size, ram_load_progress, nullptr)) {
+        if (!usb::read_bulk_exact(dst, total_size, ram_load_progress, nullptr)) {
             set_status("USB transfer aborted");
             render_ui(false);
             return;
@@ -478,8 +481,8 @@ void handle_fls2_command(const Fls2Req &req) {
         }
 
         send_resp(kStatusOk, entry, s_last_load_crc32);
-        loader_usb::flush_tx(100U);
-        loader_usb::shutdown();
+        usb::flush_tx(100U);
+        usb::shutdown();
         set_status("Booting...");
         render_ui(false);
         uart::puts("[S2] Jumping to RAM-loaded OS...\n");
@@ -499,21 +502,25 @@ void handle_fls2_command(const Fls2Req &req) {
         }
         const uint32_t crc = crc32_update(0U, s_nand_xfer_buf, len);
         send_resp(kStatusOk, crc, len);
-        (void)loader_usb::write_bulk_exact(s_nand_xfer_buf, len);
+        (void)usb::write_bulk_exact(s_nand_xfer_buf, len);
         return;
     }
 
     case kCmdReboot:
         send_resp(kStatusOk, 0U, 0U);
-        loader_usb::flush_tx(100U);
-        loader_usb::shutdown();
+        usb::flush_tx(100U);
+        usb::shutdown();
         board::reboot();
 
     case kCmdPowerOff:
         send_resp(kStatusOk, 0U, 0U);
-        loader_usb::flush_tx(100U);
-        loader_usb::shutdown();
+        usb::flush_tx(100U);
+        usb::shutdown();
         board::power_off();
+
+    case kCmdRebootBootloader:
+        send_resp(kStatusOk, 1U, 0U);
+        return;
 
     default:
         send_resp(kStatusBadCmd, req.cmd, 0U);
@@ -536,10 +543,10 @@ void process_key(const flint::pal::KeyEvent &ev) {
         }
         break;
     case K::Home:
-        loader_usb::shutdown();
+        usb::shutdown();
         board::reboot();
     case K::Backspace:
-        loader_usb::shutdown();
+        usb::shutdown();
         board::power_off();
     default:
         break;
@@ -576,19 +583,22 @@ extern "C" void loader_main(void) {
         (void)boot_from_fat("0:/STOCK_OS.ROM", "Loading STOCK_OS.ROM...");
     }
 
+    const bool stay_in_bl = (regs::INFORM3 == kStayInBlMagic);
+    regs::INFORM3 = 0U;
+
     const bool vbus = board::usb_vbus_present();
-    if (!vbus && !menu_held && s_flintos_size > 0U) {
+    if (!vbus && !menu_held && !stay_in_bl && s_flintos_size > 0U) {
         (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...");
     }
 
     if (vbus) {
-        loader_usb::init();
+        usb::init(usb::Mode::Stage2Loader);
     }
     board::set_led_rgb(true, false, false);
     render_ui(false);
 
     // If VBUS is connected and FLINTOS.ROM exists without menu key held, wait 1.5s for USB host.
-    bool auto_boot_armed = vbus && !menu_held && (s_flintos_size > 0U);
+    bool auto_boot_armed = vbus && !menu_held && !stay_in_bl && (s_flintos_size > 0U);
     uint32_t idle_ticks = 0U;
     bool prev_cfg = false;
     bool prev_hs = false;
@@ -601,16 +611,16 @@ extern "C" void loader_main(void) {
         const bool cur_vbus = board::usb_vbus_present();
         if (cur_vbus != prev_vbus) {
             prev_vbus = cur_vbus;
-            if (cur_vbus) loader_usb::init();
-            else          loader_usb::shutdown();
+            if (cur_vbus) usb::init(usb::Mode::Stage2Loader);
+            else          usb::shutdown();
             req_off = 0U;
             render_ui(false);
         }
 
         if (cur_vbus) {
-            loader_usb::poll_events();
-            const bool cfg = loader_usb::is_configured();
-            const bool hs = loader_usb::is_high_speed();
+            usb::poll_events();
+            const bool cfg = usb::is_configured();
+            const bool hs = usb::is_high_speed();
             if (cfg != prev_cfg || hs != prev_hs) {
                 prev_cfg = cfg;
                 prev_hs = hs;
@@ -622,7 +632,7 @@ extern "C" void loader_main(void) {
             }
 
             if (cfg) {
-                const uint32_t n = loader_usb::try_read_bulk(req_buf + req_off, sizeof(req_buf) - req_off);
+                const uint32_t n = usb::try_read_bulk(req_buf + req_off, sizeof(req_buf) - req_off);
                 if (n > 0U) {
                     auto_boot_armed = false;
                     req_off += n;

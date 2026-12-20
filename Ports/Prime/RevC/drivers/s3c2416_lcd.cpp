@@ -110,6 +110,20 @@ void ili9322_init() {
     spi_write(0x17, 0x62);
 }
 
+uint32_t compute_clkval() {
+    const uint32_t hclk = board::hclk_hz();
+    // S3C2416 FIMD: VCLK = HCLK / (CLKVAL_F + 1).
+    // ILI9322 8-bit Serial RGB max DCLK is 24.54 MHz; ceiling-divide against
+    // 24.0 MHz so VCLK never exceeds the panel limit (at HCLK=100 MHz: div=5,
+    // CLKVAL_F=4 -> VCLK=20.0 MHz, ~48.9 Hz).
+    constexpr uint32_t kMaxSafeVclkHz = 24000000U;
+    uint32_t div = (hclk + kMaxSafeVclkHz - 1U) / kMaxSafeVclkHz;
+    if (div < 2U) div = 2U;
+    uint32_t clkval = div - 1U;
+    if (clkval > 0x3FU) clkval = 0x3FU;
+    return clkval;
+}
+
 }  // namespace
 
 void init() {
@@ -124,11 +138,7 @@ void init() {
     // Disable output while reconfiguring timing.
     regs::VIDCON0 &= ~0x03UL;
 
-    const uint32_t hclk = board::hclk_hz();
-    constexpr uint32_t kTargetFps = 55U;
-    constexpr uint32_t kTicksPerFrame = 408720U;
-    uint32_t clkdiv = ((hclk << 3) / (kTicksPerFrame * kTargetFps) + 7U) >> 3;
-    if (clkdiv > 0x3FU) clkdiv = 0x3FU;
+    const uint32_t clkdiv = compute_clkval();
 
     regs::VIDCON0  = 0x5030UL | (clkdiv << 6);
     regs::VIDCON1  = 0x80UL;
@@ -194,11 +204,7 @@ void set_brightness(uint8_t pct) {
 }
 
 void recompute_clock() {
-    const uint32_t hclk = board::hclk_hz();
-    constexpr uint32_t kTargetFps = 55U;
-    constexpr uint32_t kTicksPerFrame = 408720U;
-    uint32_t clkdiv = ((hclk << 3) / (kTicksPerFrame * kTargetFps) + 7U) >> 3;
-    if (clkdiv > 0x3FU) clkdiv = 0x3FU;
+    const uint32_t clkdiv = compute_clkval();
     regs::VIDCON0 = 0x5030UL | (clkdiv << 6);
 }
 

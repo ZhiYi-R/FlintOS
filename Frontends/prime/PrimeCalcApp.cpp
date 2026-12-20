@@ -405,6 +405,39 @@ int measureHistHeight(CalcState *st, const CalcHistEntry &e) {
     return 34;
 }
 
+void drawCalcEditorBox(PrimeDisplay *disp, CalcState *st, int ed_y, int ed_h) {
+    // Active input editor box with 2px cobalt ring when focused.
+    const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
+    if (calcUseNaturalEditor(st)) {
+        disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, -1, kColWhite);
+        disp->setClip(6, ed_y + 2, kW - 7, ed_y + ed_h - 3);
+        flint::gfx::Canvas cv = make_canvas(disp);
+        st->nat.render(&cv, 5, ed_y + 1, kW - 10, ed_h - 2,
+                       ed_focus, st->cursor_visible && !st->engine.isBusy());
+        disp->resetClip();
+        if (ed_focus) {
+            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, -1);
+        } else {
+            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, -1);
+        }
+    } else {
+        if (ed_focus) {
+            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, kColWhite);
+        } else {
+            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, kColWhite);
+        }
+        const CalcEditor &ed = st->editor;
+        const int off = (ed.scroll < 0) ? 0 : ed.scroll;
+        disp->drawTextClipped(12, ed_y + (ed_h - 12) / 2 + 1, kW - 24, 12U, kColInk, -1, ed.buf + off);
+        if (ed_focus && st->cursor_visible) {
+            const int cx = 12 + (ed.cursor - off) * 6;
+            if (cx >= 10 && cx < kW - 12) {
+                disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColAccent);
+            }
+        }
+    }
+}
+
 void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
     CalcState *st = &view.st;
     disp->fillRect(0, kContentY, kW, kContentH, kColPaper);
@@ -567,36 +600,7 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
         }
     }
 
-    // Active input editor box with 2px cobalt ring when focused.
-    const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
-    if (calcUseNaturalEditor(st)) {
-        disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, -1, kColWhite);
-        disp->setClip(6, ed_y + 2, kW - 7, ed_y + ed_h - 3);
-        flint::gfx::Canvas cv = make_canvas(disp);
-        st->nat.render(&cv, 5, ed_y + 1, kW - 10, ed_h - 2,
-                       ed_focus, st->cursor_visible && !st->engine.isBusy());
-        disp->resetClip();
-        if (ed_focus) {
-            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, -1);
-        } else {
-            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, -1);
-        }
-    } else {
-        if (ed_focus) {
-            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, kColWhite);
-        } else {
-            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, kColWhite);
-        }
-        const CalcEditor &ed = st->editor;
-        const int off = (ed.scroll < 0) ? 0 : ed.scroll;
-        disp->drawTextClipped(12, ed_y + (ed_h - 12) / 2 + 1, kW - 24, 12U, kColInk, -1, ed.buf + off);
-        if (ed_focus && st->cursor_visible) {
-            const int cx = 12 + (ed.cursor - off) * 6;
-            if (cx >= 10 && cx < kW - 12) {
-                disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColAccent);
-            }
-        }
-    }
+    drawCalcEditorBox(disp, st, ed_y, ed_h);
 }
 
 void drawSymbMode(PrimeDisplay *disp, PrimeCalcView &view) {
@@ -736,7 +740,33 @@ void drawTableMode(PrimeDisplay *disp, PrimeCalcView &view) {
 
 void render(PrimeDisplay *disp, PrimeCalcView &view) {
     CalcState *st = &view.st;
+    const uint8_t dirty = st->dirty_mask;
     st->dirty_mask = 0U;
+    const bool toast_active =
+        (st->toast_until_ms != 0U &&
+         static_cast<int32_t>(flint::pal::os::ticks_ms() - st->toast_until_ms) < 0);
+
+    if (view.has_rendered && dirty != 0U && st->popup == POPUP_NONE &&
+        !toast_active && !view.had_toast) {
+        if ((dirty & ~(CALC_DIRTY_TOP | CALC_DIRTY_SOFT)) == 0U) {
+            if (dirty & CALC_DIRTY_TOP) drawTopBar(disp, view);
+            if (dirty & CALC_DIRTY_SOFT) drawCalcSoftkeys(disp, view);
+            disp->flush();
+            return;
+        }
+        if (st->mode == MODE_CALC &&
+            (dirty & ~(CALC_DIRTY_TOP | CALC_DIRTY_ED | CALC_DIRTY_SOFT)) == 0U) {
+            const int ed_h = calcEditorBoxH(st);
+            if (ed_h == view.last_ed_h && ed_h > 0) {
+                if (dirty & CALC_DIRTY_TOP) drawTopBar(disp, view);
+                if (dirty & CALC_DIRTY_ED) drawCalcEditorBox(disp, st, kSoftY - ed_h - 5, ed_h);
+                if (dirty & CALC_DIRTY_SOFT) drawCalcSoftkeys(disp, view);
+                disp->flush();
+                return;
+            }
+        }
+    }
+
     drawTopBar(disp, view);
     switch (st->mode) {
     case MODE_SYMB:    drawSymbMode(disp, view); break;
@@ -750,10 +780,12 @@ void render(PrimeDisplay *disp, PrimeCalcView &view) {
     }
     drawCalcSoftkeys(disp, view);
 
-    if (st->toast_until_ms != 0U &&
-        static_cast<int32_t>(flint::pal::os::ticks_ms() - st->toast_until_ms) < 0) {
+    if (toast_active) {
         disp->drawToast(st->toast_msg);
     }
+    view.has_rendered = true;
+    view.last_ed_h = (st->mode == MODE_CALC) ? calcEditorBoxH(st) : 0;
+    view.had_toast = toast_active;
     disp->flush();
 }
 

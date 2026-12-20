@@ -1,20 +1,20 @@
 /**
- * @file Ports/Prime/RevC/bootloader/loader_usb.cpp
+ * @file Ports/Prime/RevC/drivers/s3c2416_usb.cpp
  * @brief Polling S3C2416 HS-UDC (0x49800000) Bulk-only driver (VID 0xCAFE / PID 0x4003).
  *
  * Register sequence matches the hardware-verified HP Prime G1 init in newRPL
  * (target_prime1/usbdriver.c). Uses vendor-specific interface 0xFF/0xF1/0x01
- * with EP1 IN (0x81) and EP2 OUT (0x02), staying completely separate from the
- * HP 39GII CDC-ACM interface on the same VID:PID.
+ * for Stage-2 Loader and 0xFF/0xF1/0x02 for Stage-3 FlintOS, with EP1 IN (0x81)
+ * and EP2 OUT (0x02).
  */
-#include "loader_usb.hpp"
+#include "s3c2416_usb.hpp"
 
 #include "s3c2416_board.hpp"
 #include "s3c2416_regs.hpp"
 
 #include <string.h>
 
-namespace flint::prime_revc::loader_usb {
+namespace flint::prime_revc::usb {
 
 namespace {
 
@@ -31,7 +31,6 @@ constexpr uint32_t kSsrHsp    = 1UL << 4;
 constexpr uint32_t kEp0SrRsr = 1UL << 0;
 constexpr uint32_t kEp0SrTst = 1UL << 1;
 constexpr uint32_t kEp0SrSht = 1UL << 4;
-constexpr uint32_t kEp0SrLwo = 1UL << 6;
 
 constexpr uint32_t kEp0CrEss = 1UL << 1;
 
@@ -46,8 +45,8 @@ constexpr uint32_t kEcrFlush = 1UL << 6;
 
 constexpr uint32_t kEp0Mps = 64U;
 
-// USB standard descriptors (VID 0xCAFE, PID 0x4003, interface 0xFF/0xF1/0x01)
-const uint8_t kDeviceDesc[18] = {
+// USB standard descriptors (VID 0xCAFE, PID 0x4003)
+const uint8_t kDeviceDescStage2[18] = {
     18, 0x01,                   // bLength, DEVICE
     0x00, 0x02,                 // bcdUSB 2.00
     0x00, 0x00, 0x00,           // Class/SubClass/Protocol (defined at interface)
@@ -55,6 +54,18 @@ const uint8_t kDeviceDesc[18] = {
     0xFE, 0xCA,                 // idVendor  = 0xCAFE
     0x03, 0x40,                 // idProduct = 0x4003
     0x02, 0x01,                 // bcdDevice = 1.02
+    1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
+    1,                          // bNumConfigurations
+};
+
+const uint8_t kDeviceDescOs[18] = {
+    18, 0x01,                   // bLength, DEVICE
+    0x00, 0x02,                 // bcdUSB 2.00
+    0x00, 0x00, 0x00,           // Class/SubClass/Protocol (defined at interface)
+    kEp0Mps,                    // bMaxPacketSize0
+    0xFE, 0xCA,                 // idVendor  = 0xCAFE
+    0x03, 0x40,                 // idProduct = 0x4003
+    0x03, 0x01,                 // bcdDevice = 1.03
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
 };
@@ -68,30 +79,58 @@ const uint8_t kDeviceQualifier[10] = {
     0,
 };
 
-const uint8_t kConfigDescHs[32] = {
+const uint8_t kConfigDescHsStage2[32] = {
     9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
     9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
     7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,   // EP1 IN Bulk 512B
     7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,   // EP2 OUT Bulk 512B
 };
 
-const uint8_t kConfigDescFs[32] = {
+const uint8_t kConfigDescFsStage2[32] = {
     9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
     9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
     7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,   // EP1 IN Bulk 64B
     7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,   // EP2 OUT Bulk 64B
 };
 
-const uint8_t kOtherSpeedHs[32] = {
+const uint8_t kOtherSpeedHsStage2[32] = {
     9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
     9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
     7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,
     7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,
 };
 
-const uint8_t kOtherSpeedFs[32] = {
+const uint8_t kOtherSpeedFsStage2[32] = {
     9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
     9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
+    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,
+    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,
+};
+
+const uint8_t kConfigDescHsOs[32] = {
+    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
+    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,   // EP1 IN Bulk 512B
+    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,   // EP2 OUT Bulk 512B
+};
+
+const uint8_t kConfigDescFsOs[32] = {
+    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
+    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,   // EP1 IN Bulk 64B
+    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,   // EP2 OUT Bulk 64B
+};
+
+const uint8_t kOtherSpeedHsOs[32] = {
+    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
+    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,
+    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,
+};
+
+const uint8_t kOtherSpeedFsOs[32] = {
+    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
     7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,
     7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,
 };
@@ -104,20 +143,34 @@ const uint8_t kStrManuf[16] = {
     'F', 0, 'l', 0, 'i', 0, 'n', 0, 't', 0, 'O', 0, 'S', 0,
 };
 
-const uint8_t kStrProduct[42] = {
+const uint8_t kStrProductStage2[42] = {
     42, 0x03,
     'H', 0, 'P', 0, ' ', 0, 'P', 0, 'r', 0, 'i', 0, 'm', 0, 'e', 0,
     ' ', 0, 'R', 0, 'e', 0, 'v', 0, '.', 0, 'C', 0, ' ', 0, 'S', 0,
     't', 0, 'a', 0, 'g', 0, 'e', 0,
 };
 
-const uint8_t kStrSerial[30] = {
+const uint8_t kStrProductOs[36] = {
+    36, 0x03,
+    'H', 0, 'P', 0, ' ', 0, 'P', 0, 'r', 0, 'i', 0, 'm', 0, 'e', 0,
+    ' ', 0, 'R', 0, 'e', 0, 'v', 0, '.', 0, 'C', 0, ' ', 0, 'O', 0,
+    'S', 0,
+};
+
+const uint8_t kStrSerialStage2[30] = {
     30, 0x03,
     'F', 0, 'L', 0, 'I', 0, 'N', 0, 'T', 0, '-', 0, 'P', 0, 'R', 0,
     'I', 0, 'M', 0, 'E', 0, '-', 0, 'S', 0, '2', 0,
 };
 
+const uint8_t kStrSerialOs[30] = {
+    30, 0x03,
+    'F', 0, 'L', 0, 'I', 0, 'N', 0, 'T', 0, '-', 0, 'P', 0, 'R', 0,
+    'I', 0, 'M', 0, 'E', 0, '-', 0, 'O', 0, 'S', 0,
+};
+
 // State
+Mode s_mode = Mode::Stage2Loader;
 bool s_initialized = false;
 bool s_configured = false;
 bool s_high_speed = false;
@@ -142,13 +195,6 @@ void flush_ep0_fifo(uint32_t halfwords) {
         (void)sink;
     }
     regs::USB2_EP0SR = kEp0SrRsr;
-}
-
-void flush_ep2_fifo(uint32_t halfwords) {
-    while (halfwords-- > 0U) {
-        volatile uint32_t sink = regs::USB2_EP2BR;
-        (void)sink;
-    }
 }
 
 void update_ep_mps() {
@@ -295,27 +341,46 @@ void handle_ep0() {
         return;
     }
 
+    const bool os_mode = (s_mode == Mode::Stage3Os);
+
     switch (request) {
     case 0x06: {  // GET_DESCRIPTOR
         update_speed();
         const uint8_t desc_type = static_cast<uint8_t>(value >> 8);
         const uint8_t desc_idx  = static_cast<uint8_t>(value & 0xFFU);
         if (desc_type == 0x01) {
-            ep0_start_tx(kDeviceDesc, sizeof(kDeviceDesc), length);
+            if (os_mode) ep0_start_tx(kDeviceDescOs, sizeof(kDeviceDescOs), length);
+            else         ep0_start_tx(kDeviceDescStage2, sizeof(kDeviceDescStage2), length);
         } else if (desc_type == 0x02) {
-            if (s_high_speed) ep0_start_tx(kConfigDescHs, sizeof(kConfigDescHs), length);
-            else              ep0_start_tx(kConfigDescFs, sizeof(kConfigDescFs), length);
+            if (s_high_speed) {
+                if (os_mode) ep0_start_tx(kConfigDescHsOs, sizeof(kConfigDescHsOs), length);
+                else         ep0_start_tx(kConfigDescHsStage2, sizeof(kConfigDescHsStage2), length);
+            } else {
+                if (os_mode) ep0_start_tx(kConfigDescFsOs, sizeof(kConfigDescFsOs), length);
+                else         ep0_start_tx(kConfigDescFsStage2, sizeof(kConfigDescFsStage2), length);
+            }
         } else if (desc_type == 0x06) {
             ep0_start_tx(kDeviceQualifier, sizeof(kDeviceQualifier), length);
         } else if (desc_type == 0x07) {
-            if (s_high_speed) ep0_start_tx(kOtherSpeedFs, sizeof(kOtherSpeedFs), length);
-            else              ep0_start_tx(kOtherSpeedHs, sizeof(kOtherSpeedHs), length);
+            if (s_high_speed) {
+                if (os_mode) ep0_start_tx(kOtherSpeedFsOs, sizeof(kOtherSpeedFsOs), length);
+                else         ep0_start_tx(kOtherSpeedFsStage2, sizeof(kOtherSpeedFsStage2), length);
+            } else {
+                if (os_mode) ep0_start_tx(kOtherSpeedHsOs, sizeof(kOtherSpeedHsOs), length);
+                else         ep0_start_tx(kOtherSpeedHsStage2, sizeof(kOtherSpeedHsStage2), length);
+            }
         } else if (desc_type == 0x03) {
             if (desc_idx == 0)      ep0_start_tx(kLangIdDesc, sizeof(kLangIdDesc), length);
             else if (desc_idx == 1) ep0_start_tx(kStrManuf, sizeof(kStrManuf), length);
-            else if (desc_idx == 2) ep0_start_tx(kStrProduct, sizeof(kStrProduct), length);
-            else if (desc_idx == 3) ep0_start_tx(kStrSerial, sizeof(kStrSerial), length);
-            else                    ep0_stall();
+            else if (desc_idx == 2) {
+                if (os_mode) ep0_start_tx(kStrProductOs, sizeof(kStrProductOs), length);
+                else         ep0_start_tx(kStrProductStage2, sizeof(kStrProductStage2), length);
+            } else if (desc_idx == 3) {
+                if (os_mode) ep0_start_tx(kStrSerialOs, sizeof(kStrSerialOs), length);
+                else         ep0_start_tx(kStrSerialStage2, sizeof(kStrSerialStage2), length);
+            } else {
+                ep0_stall();
+            }
         } else {
             ep0_stall();
         }
@@ -458,7 +523,8 @@ bool wait_ep1_ready() {
 
 }  // namespace
 
-void init() {
+void init(Mode mode) {
+    s_mode = mode;
     s_configured = false;
     s_high_speed = false;
     s_ep_mps = 64U;
@@ -516,10 +582,14 @@ void shutdown() {
     board::delay_us(15000);
 }
 
+bool is_initialized() { return s_initialized; }
+
 void poll_events() {
     if (!s_initialized) return;
 
     const uint32_t ssr = regs::USB2_SSR;
+    if (ssr == 0xFFFFFFFFUL) return;
+
     if ((ssr & kSsrHfRes) != 0U) {
         regs::USB2_SSR = kSsrHfRes;
         s_configured = false;
@@ -543,14 +613,17 @@ void poll_events() {
         regs::USB2_SSR = (ssr & 0xFC80U);
     }
 
-    const uint32_t eir = regs::USB2_EIR & 0x1FFU;
-    if ((eir & 0x01U) != 0U) {
-        handle_ep0();
-        regs::USB2_EIR = 0x01U;
-    }
-    if ((eir & 0x02U) != 0U) {
-        handle_ep1();
-        regs::USB2_EIR = 0x02U;
+    for (int iter = 0; iter < 8; ++iter) {
+        const uint32_t eir = regs::USB2_EIR & 0x1FFU;
+        if ((eir & 0x03U) == 0U) break;
+        if ((eir & 0x01U) != 0U) {
+            handle_ep0();
+            regs::USB2_EIR = 0x01U;
+        }
+        if ((eir & 0x02U) != 0U) {
+            handle_ep1();
+            regs::USB2_EIR = 0x02U;
+        }
     }
 }
 
@@ -648,4 +721,4 @@ void flush_tx(uint32_t timeout_ms) {
     board::delay_us(20000);
 }
 
-}  // namespace flint::prime_revc::loader_usb
+}  // namespace flint::prime_revc::usb

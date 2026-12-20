@@ -69,6 +69,7 @@ USBDEVFS_BULK = _ioc(3, ord("U"), 2, ctypes.sizeof(UsbDevFsBulkTransfer))
 USBDEVFS_CLAIMINTERFACE = _ioc(2, ord("U"), 15, ctypes.sizeof(ctypes.c_uint))
 USBDEVFS_RELEASEINTERFACE = _ioc(2, ord("U"), 16, ctypes.sizeof(ctypes.c_uint))
 USBDEVFS_IOCTL = _ioc(3, ord("U"), 18, ctypes.sizeof(UsbDevFsIoctl))
+USBDEVFS_RESET = _ioc(0, ord("U"), 20, 0)
 USBDEVFS_DISCONNECT = _ioc(0, ord("U"), 22, 0)
 
 MAX_BULK_IOCTL = 16384  # 16 KiB per usbdevfs ioctl
@@ -86,6 +87,9 @@ STAGE2_PID = 0x4003
 STAGE2_CLASS = 0xFF
 STAGE2_SUBCLASS = 0xF1
 STAGE2_PROTO = 0x01
+OS_CLASS = 0xFF
+OS_SUBCLASS = 0xF1
+OS_PROTO = 0x02
 
 BOT_EP_OUT = 0x02
 BOT_EP_IN = 0x81
@@ -117,6 +121,8 @@ FLS2_CMD_BOOT = 0x11
 FLS2_CMD_NAND_READ_VIRT = 0x20
 FLS2_CMD_REBOOT = 0x30
 FLS2_CMD_POWEROFF = 0x31
+FLS2_CMD_REBOOT_BL = 0x32
+FLS2_FLAG_OS_MODE = 1 << 8
 FLS2_NAND_CHUNK_MAX = 131072
 
 
@@ -239,6 +245,9 @@ class UsbDevFs:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    def reset_bus(self) -> None:
+        fcntl.ioctl(self.fd, USBDEVFS_RESET, 0)
+
     def bulk_write(self, ep: int, data: bytes | bytearray | memoryview, timeout_ms: int = 5000) -> int:
         view = memoryview(data)
         total = 0
@@ -246,7 +255,10 @@ class UsbDevFs:
             chunk = bytes(view[total : total + MAX_BULK_IOCTL])
             buf = ctypes.create_string_buffer(chunk, len(chunk))
             bt = UsbDevFsBulkTransfer(ep=ep, len=len(chunk), timeout=timeout_ms, data=ctypes.addressof(buf))
-            n = fcntl.ioctl(self.fd, USBDEVFS_BULK, bt)
+            try:
+                n = fcntl.ioctl(self.fd, USBDEVFS_BULK, bt)
+            except OSError as e:
+                raise OSError(e.errno, f"{e.strerror} (ep=0x{ep:02x}, len={len(chunk)})") from e
             if n < 0:
                 raise OSError(f"bulk_write ep=0x{ep:02x} failed: {n}")
             total += n
@@ -260,7 +272,10 @@ class UsbDevFs:
             want = min(length - len(out), MAX_BULK_IOCTL)
             buf = ctypes.create_string_buffer(want)
             bt = UsbDevFsBulkTransfer(ep=ep, len=want, timeout=timeout_ms, data=ctypes.addressof(buf))
-            n = fcntl.ioctl(self.fd, USBDEVFS_BULK, bt)
+            try:
+                n = fcntl.ioctl(self.fd, USBDEVFS_BULK, bt)
+            except OSError as e:
+                raise OSError(e.errno, f"{e.strerror} (ep=0x{ep:02x}, len={want})") from e
             if n < 0:
                 raise OSError(f"bulk_read ep=0x{ep:02x} failed: {n}")
             if n == 0:
@@ -614,15 +629,109 @@ class Fls2Client:
         return status, val0, val1
 
 
-def open_stage2() -> UsbDevFs:
-    dev_path, ifno, _ = find_usb_device(
-        STAGE2_VID, STAGE2_PID, want_if_tuple=(STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO)
-    )
+def try_open_usb(vid: int, pid: int, if_tuple: tuple[int, int, int]) -> UsbDevFs | None:
+    try:
+        dev_path, ifno, _ = find_usb_device(vid, pid, want_if_tuple=if_tuple)
+    except RuntimeError:
+        return None
     return UsbDevFs(dev_path, ifno=ifno, detach_kernel=False)
 
 
+def open_stage2() -> UsbDevFs:
+    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
+    if usb is None:
+        raise RuntimeError(
+            f"USB device {STAGE2_VID:04x}:{STAGE2_PID:04x} "
+            f"interface {STAGE2_CLASS:02x}/{STAGE2_SUBCLASS:02x}/{STAGE2_PROTO:02x} not found."
+        )
+    return usb
+
+
+def open_fls2_any() -> tuple[UsbDevFs, bool]:
+    """Return (usb, is_stage3_os), preferring Stage-2 Loader over Stage-3 OS."""
+    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
+    if usb is not None:
+        return usb, False
+    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (OS_CLASS, OS_SUBCLASS, OS_PROTO))
+    if usb is not None:
+        return usb, True
+    raise RuntimeError(
+        f"No FlintOS HP Prime Rev.C USB device ({STAGE2_VID:04x}:{STAGE2_PID:04x} "
+        f"FF/F1/01 or FF/F1/02) found."
+    )
+
+
+def request_os_reboot_to_bl(usb: UsbDevFs) -> None:
+    try:
+        st, _, _ = Fls2Client(usb).req(FLS2_CMD_REBOOT_BL, timeout_ms=3000)
+        if st != 0:
+            raise RuntimeError(f"CMD_REBOOT_BL rejected: status={st}")
+    except OSError:
+        # Device may reset USB immediately after sending the response.
+        pass
+
+
+def ensure_stage2(timeout_s: float = 20.0) -> UsbDevFs:
+    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
+    if usb is not None:
+        return usb
+    os_usb = try_open_usb(STAGE2_VID, STAGE2_PID, (OS_CLASS, OS_SUBCLASS, OS_PROTO))
+    if os_usb is None:
+        raise RuntimeError(
+            f"No FlintOS HP Prime Rev.C USB device ({STAGE2_VID:04x}:{STAGE2_PID:04x} "
+            f"FF/F1/01 or FF/F1/02) found."
+        )
+    print("Rebooting running FlintOS into Stage-2 Loader...")
+    with os_usb:
+        request_os_reboot_to_bl(os_usb)
+    time.sleep(0.4)
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
+        if usb is not None:
+            time.sleep(0.3)
+            try:
+                st, _, _ = Fls2Client(usb).req(FLS2_CMD_PING, timeout_ms=2000)
+                if st == 0:
+                    return usb
+            except (OSError, RuntimeError):
+                pass
+            usb.close()
+        time.sleep(0.2)
+    raise RuntimeError(f"Timed out waiting for Stage-2 Loader (cafe:4003 FF/F1/01) after {timeout_s:.0f}s.")
+
+
+def cmd_reset_usb(_: argparse.Namespace) -> int:
+    usb, is_os = open_fls2_any()
+    if_tuple = (OS_CLASS, OS_SUBCLASS, OS_PROTO) if is_os else (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO)
+    with usb:
+        usb.reset_bus()
+    time.sleep(0.5)
+    deadline = time.monotonic() + 10.0
+    while time.monotonic() < deadline:
+        reopened = try_open_usb(STAGE2_VID, STAGE2_PID, if_tuple)
+        if reopened is not None:
+            reopened.close()
+            print("USB bus reset complete; device re-enumerated.")
+            return 0
+        time.sleep(0.2)
+    raise RuntimeError("Timed out waiting for device re-enumeration after USB bus reset.")
+
+
+def cmd_bootloader(_: argparse.Namespace) -> int:
+    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
+    if usb is not None:
+        usb.close()
+        print("Stage-2 Loader is already active (cafe:4003 FF/F1/01).")
+        return 0
+    with ensure_stage2():
+        print("Stage-2 Loader ready (cafe:4003 FF/F1/01).")
+    return 0
+
+
 def cmd_info(_: argparse.Namespace) -> int:
-    with open_stage2() as usb:
+    usb, is_os = open_fls2_any()
+    with usb:
         cli = Fls2Client(usb)
         st, ver, flags = cli.req(FLS2_CMD_PING)
         if st != 0:
@@ -638,6 +747,8 @@ def cmd_info(_: argparse.Namespace) -> int:
             fat_sec, batt_mv, i_flags, flintos_sz,
             stock_sz, last_addr, last_sz, last_crc,
         ) = vals
+        mode_name = "Stage-3 FlintOS" if (is_os or (i_flags & FLS2_FLAG_OS_MODE)) else "Stage-2 Loader"
+        print(f"Mode     : {mode_name}")
         print(f"Protocol : FLS2 v{ver >> 16}.{ver & 0xFFFF} (info v{i_ver >> 16}.{i_ver & 0xFFFF})")
         print(f"USB speed: {'High-Speed (480 Mbps)' if (i_flags & 2) else 'Full-Speed (12 Mbps)'}")
         print(f"Clocks   : ARM={arm_hz // 1000000} MHz HCLK={hclk_hz // 1000000} MHz PCLK={pclk_hz // 1000000} MHz")
@@ -660,7 +771,7 @@ def cmd_boot(args: argparse.Namespace) -> int:
     print(f"OS ROM  : {rom_path} ({len(data)} bytes, crc32=0x{host_crc:08X})")
     print(f"Preamble: entry=0x{pre['entry']:08X} load=0x{pre['load_addr']:08X}")
 
-    with open_stage2() as usb:
+    with ensure_stage2() as usb:
         cli = Fls2Client(usb)
         st, _, _ = cli.req(FLS2_CMD_RAM_LOAD, pre["load_addr"], len(data))
         if st != 0:
@@ -709,7 +820,7 @@ def cmd_dump_nand(args: argparse.Namespace) -> int:
     if offset < 0 or total <= 0:
         raise RuntimeError("offset must be >= 0 and size must be > 0")
 
-    with open_stage2() as usb, open(out_path, "wb") as f:
+    with ensure_stage2() as usb, open(out_path, "wb") as f:
         cli = Fls2Client(usb)
         done = 0
         t0 = time.monotonic()
@@ -739,7 +850,8 @@ def cmd_dump_nand(args: argparse.Namespace) -> int:
 
 
 def cmd_reboot(_: argparse.Namespace) -> int:
-    with open_stage2() as usb:
+    usb, _ = open_fls2_any()
+    with usb:
         st, _, _ = Fls2Client(usb).req(FLS2_CMD_REBOOT)
         if st != 0:
             raise RuntimeError(f"CMD_REBOOT failed: status={st}")
@@ -748,7 +860,8 @@ def cmd_reboot(_: argparse.Namespace) -> int:
 
 
 def cmd_poweroff(_: argparse.Namespace) -> int:
-    with open_stage2() as usb:
+    usb, _ = open_fls2_any()
+    with usb:
         st, _, _ = Fls2Client(usb).req(FLS2_CMD_POWEROFF)
         if st != 0:
             raise RuntimeError(f"CMD_POWEROFF failed: status={st}")
@@ -1087,8 +1200,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-reboot", action="store_true", help="Skip 0x0000BEC1 reboot after flashing")
     sp.set_defaults(func=cmd_rec_restore)
 
-    sp = sub.add_parser("info", help="Query Stage-2 Loader info (cafe:4003 FLS2)")
+    sp = sub.add_parser("info", help="Query Stage-2 Loader or Stage-3 FlintOS info (cafe:4003 FLS2)")
     sp.set_defaults(func=cmd_info)
+
+    sp = sub.add_parser("bootloader", aliases=["bl"], help="Reboot running FlintOS into Stage-2 Loader")
+    sp.set_defaults(func=cmd_bootloader)
+
+    sp = sub.add_parser("reset-usb", help="Issue USBDEVFS_RESET to recover stuck cafe:4003 endpoint state")
+    sp.set_defaults(func=cmd_reset_usb)
 
     sp = sub.add_parser("boot", help="Load full Stage-3 FLINTOS.ROM into DDR RAM and boot")
     sp.add_argument("rom", help="Path to FLINTOS.ROM")

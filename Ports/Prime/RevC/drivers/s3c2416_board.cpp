@@ -7,6 +7,7 @@
 #include "s3c2416_nand.hpp"
 #include "s3c2416_regs.hpp"
 #include "s3c2416_timer.hpp"
+#include "s3c2416_usb.hpp"
 
 namespace flint::prime_revc::board {
 
@@ -52,6 +53,20 @@ void set_led_rgb(bool blue, bool green, bool red) {
 }
 
 void set_cpu_level(uint8_t level) {
+    // Keep HCLK fixed at 100 MHz and PCLK at 50 MHz so DDR timings stay safe.
+    constexpr uint32_t kTargetMpll = (400UL << 14) | (3UL << 5) | 2UL;
+    constexpr uint32_t kBusDivMask = (3UL << 4) | (1UL << 2) | 3UL;
+    constexpr uint32_t kBusDivVal  = (1UL << 4) | (1UL << 2) | 1UL;
+    const uint32_t armdiv = (level >= 2U) ? 0U : ((level == 1U) ? 1U : 3U);
+    const uint32_t target_div0 = (armdiv << 9) | kBusDivVal;
+
+    // Fast path: when MPLL and HCLK/PCLK dividers are already locked, only ARMDIV changes,
+    // so timers and FIMD keep running without pausing or glitching the LCD.
+    if (regs::MPLLCON == kTargetMpll && (regs::CLKDIV0 & kBusDivMask) == kBusDivVal) {
+        regs::CLKDIV0 = target_div0;
+        return;
+    }
+
     // Pause LCD output at end of frame while updating PLL/CLKDIV so the panel doesn't glitch.
     const bool lcd_was_on = (regs::VIDCON0 & 0x03UL) != 0U;
     if (lcd_was_on) {
@@ -60,18 +75,15 @@ void set_cpu_level(uint8_t level) {
         while ((regs::VIDCON0 & 0x01UL) != 0U && --guard > 0U) {}
     }
 
-    // Keep HCLK fixed at 100 MHz and PCLK at 50 MHz so DDR timings stay safe.
-    constexpr uint32_t kTargetMpll = (400UL << 14) | (3UL << 5) | 2UL;
-    const uint32_t armdiv = (level >= 2U) ? 0U : ((level == 1U) ? 1U : 3U);
     if (regs::MPLLCON != kTargetMpll) {
         regs::MPLLCON = kTargetMpll;
-        regs::CLKDIV0 = (armdiv << 9) | (1UL << 4) | (1UL << 2) | 1UL;
+        regs::CLKDIV0 = target_div0;
         regs::EPLLCON_K = 0U;
         regs::EPLLCON = 0x200102UL;
         regs::CLKDIV1 = (regs::CLKDIV1 & ~0x30UL) | 0x10UL;
         regs::CLKSRC |= 0x40UL;
     } else {
-        regs::CLKDIV0 = (armdiv << 9) | (1UL << 4) | (1UL << 2) | 1UL;
+        regs::CLKDIV0 = target_div0;
     }
 
     timer::recompute_clock();
@@ -167,6 +179,7 @@ uint32_t battery_mv() {
 }
 
 [[noreturn]] void reboot() {
+    usb::shutdown();
     (void)nand::sync();
     lcd::set_backlight(false);
     regs::SWRST = regs::kSwResetKey;
@@ -181,6 +194,7 @@ uint32_t battery_mv() {
         "msr cpsr_c, %0\n"
         : "=r"(cpsr) : : "memory");
 
+    usb::shutdown();
     (void)nand::sync();
     lcd::set_backlight(false);
     regs::VIDCON0 &= ~0x03UL;

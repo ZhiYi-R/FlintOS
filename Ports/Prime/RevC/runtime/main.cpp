@@ -7,6 +7,7 @@
 
 #include "PrimeUI.h"
 #include "pal/fs.hpp"
+#include "prime_usb_ctl.hpp"
 #include "s3c2416_board.hpp"
 #include "s3c2416_irq.hpp"
 #include "s3c2416_keypad.hpp"
@@ -71,6 +72,7 @@ extern "C" int main(void) {
     xTaskCreateStatic(input_task, "input", 512, nullptr, tskIDLE_PRIORITY + 3,
                       s_input_stack, &s_input_tcb);
 
+    usb_ctl::start();
     board::set_led_rgb(false, true, false);
     vTaskStartScheduler();
 

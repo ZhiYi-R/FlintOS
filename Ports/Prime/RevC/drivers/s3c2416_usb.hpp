@@ -1,17 +1,23 @@
 /**
- * @file Ports/Prime/RevC/bootloader/loader_usb.hpp
- * @brief Polling S3C2416 USB 2.0 HS-UDC driver for HP Prime Rev.C Stage-2 Loader.
+ * @file Ports/Prime/RevC/drivers/s3c2416_usb.hpp
+ * @brief Polling S3C2416 USB 2.0 HS-UDC driver shared by Stage-2 Loader and Stage-3 FlintOS.
  */
 #pragma once
 
 #include <stdint.h>
 
-namespace flint::prime_revc::loader_usb {
+namespace flint::prime_revc::usb {
+
+enum class Mode : uint8_t {
+    Stage2Loader = 1,
+    Stage3Os     = 2,
+};
 
 using ProgressCb = void (*)(uint32_t done, uint32_t total, void *ctx);
 
-void init();
+void init(Mode mode = Mode::Stage2Loader);
 void shutdown();
+bool is_initialized();
 void poll_events();
 
 bool is_configured();
@@ -30,4 +36,4 @@ bool write_bulk_exact(const uint8_t *src, uint32_t total_len);
 // Wait briefly for the last EP1 IN packet to be ACKed by the host.
 void flush_tx(uint32_t timeout_ms = 50U);
 
-}  // namespace flint::prime_revc::loader_usb
+}  // namespace flint::prime_revc::usb

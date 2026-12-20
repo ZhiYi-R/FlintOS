@@ -282,7 +282,7 @@ loader_arm_srcs = [
 loader_thumb_srcs = [
     "Ports/Prime/RevC/bootloader/loader_preamble.cpp",
     "Ports/Prime/RevC/bootloader/loader_support.cpp",
-    "Ports/Prime/RevC/bootloader/loader_usb.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_usb.cpp",
     "Ports/Prime/RevC/bootloader/loader_main.cpp",
     "Ports/Prime/RevC/drivers/s3c2416_lcd.cpp",
     "Ports/Prime/RevC/drivers/s3c2416_nand.cpp",

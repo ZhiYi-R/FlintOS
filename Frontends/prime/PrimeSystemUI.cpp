@@ -1662,7 +1662,8 @@ void UI_Task(void *) {
     g_sys.set_viewport(vp);
     config_init();
     g_sys.apply_boot_config();
-    g_sys.sync_1hz_baseline(flint::pal::power::rtc_get_sec());
+    uint32_t last_sec = flint::pal::power::rtc_get_sec();
+    g_sys.sync_1hz_baseline(last_sec);
 
     if (g_sys.should_auto_start_calc(false)) {
         launchApp(SideEffect::LaunchCalc);
@@ -1710,9 +1711,18 @@ void UI_Task(void *) {
             g_dirty |= flint::sys::kDirtyContent;
         }
 
-        const auto tres = g_sys.tick_1hz(now_ms, flint::pal::power::rtc_get_sec());
-        g_dirty |= tres.dirty;
-        if (tres.effect != SideEffect::None) launchApp(tres.effect);
+        const uint32_t cur_sec = flint::pal::power::rtc_get_sec();
+        if (cur_sec != last_sec) {
+            last_sec = cur_sec;
+            bool woke = false;
+            const auto tres = g_sys.tick_1hz(now_ms, cur_sec, &woke);
+            if (woke) {
+                flint::pal::input::drain();
+                flint::pal::touch::drain();
+            }
+            g_dirty |= tres.dirty;
+            if (tres.effect != SideEffect::None) launchApp(tres.effect);
+        }
 
         if (flint::pal::power::should_quit()) break;
 
