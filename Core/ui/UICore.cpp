@@ -37,8 +37,13 @@ enum UIPage {
     PAGE_COUNT = 6
 };
 
+static constexpr bool kCompact = flint::pal::display::kCompact;
+static constexpr bool kIsMono1 = (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp);
+static constexpr uint8_t kDarkSubCol = kIsMono1 ? UI_COL_WHITE : UI_COL_BORDER;
+static constexpr auto kContrast = flint::pal::display::kSpec.contrast;
+
 static constexpr uint32_t FM_PATH_MAX          = 2048U;
-static constexpr uint32_t FM_VISIBLE_ROWS      = 5U;
+static constexpr uint32_t FM_VISIBLE_ROWS      = kCompact ? 4U : 5U;
 static constexpr uint32_t FM_MAX_ENTRIES       = 256U;
 static constexpr uint32_t FM_NAME_ARENA_BYTES  = 4096U;
 static constexpr uint32_t VIEWER_MAX_BYTES     = 4096U;
@@ -56,7 +61,7 @@ enum SettingRow {
     SET_USB_CHARGE,
     SET_ITEM_COUNT
 };
-static constexpr int SET_VISIBLE_ROWS = 5;
+static constexpr int SET_VISIBLE_ROWS = kCompact ? 4 : 5;
 
 UI_Display *uidisp = NULL;
 SimpShell *console = NULL;
@@ -95,9 +100,9 @@ bool SystemCheckAutoPowerOff(void) {
     if constexpr (!flint::pal::caps().has_battery) {
         return false;
     } else {
-        uint32_t mv = flint::pal::power::battery_mv();
-        /* Low-battery protection: 400..950 mV sustained for 15 s on battery */
-        if (mv >= 400U && mv <= 950U) {
+        const auto batt = flint::pal::power::battery_status();
+        /* Low-battery protection: board-reported low_battery sustained for 15 s */
+        if (batt.low_battery) {
             if (++g_low_batt_secs >= 15U) {
                 return true;
             }
@@ -105,9 +110,9 @@ bool SystemCheckAutoPowerOff(void) {
             g_low_batt_secs = 0U;
         }
 
-        /* Idle auto-power-off (only when running on battery, not USB) */
+        /* Idle auto-power-off (only when running on battery, not external power) */
         uint32_t mins = static_cast<uint32_t>(config_get_auto_off_min());
-        if (mins > 0U && mv >= 400U) {
+        if (mins > 0U && !batt.external_power) {
             uint32_t idle_ms = flint::pal::os::ticks_ms() - g_last_activity_ms;
             if (idle_ms >= mins * 60000U) {
                 return true;
@@ -283,24 +288,11 @@ static int ciStrCmp(const char *a, const char *b) {
     return tolower(static_cast<unsigned char>(*a)) - tolower(static_cast<unsigned char>(*b));
 }
 
-int exf_getfree(uint8_t *drv, uint32_t *total, uint32_t *free_kb) {
-    (void)drv;
-    if (total != NULL) *total = 0U;
-    if (free_kb != NULL) *free_kb = 0U;
-    flint::pal::fs::SpaceInfo info{};
-    flint::pal::fs::Status res = flint::pal::fs::get_space(info);
-    if (res == flint::pal::fs::Status::Ok) {
-        if (total != NULL) *total = info.total_kb;
-        if (free_kb != NULL) *free_kb = info.free_kb;
-    }
-    return static_cast<int>(res);
-}
-
 static void sysRefreshDisk(void) {
-    uint32_t total = 0U, free_kb = 0U;
-    if (exf_getfree(NULL, &total, &free_kb) == static_cast<int>(flint::pal::fs::Status::Ok)) {
-        sys_disk_total_kb = total;
-        sys_disk_used_kb = (total >= free_kb) ? (total - free_kb) : 0U;
+    flint::pal::fs::SpaceInfo info{};
+    if (flint::pal::fs::get_space(info) == flint::pal::fs::Status::Ok) {
+        sys_disk_total_kb = info.total_kb;
+        sys_disk_used_kb = (info.total_kb >= info.free_kb) ? (info.total_kb - info.free_kb) : 0U;
         sys_disk_valid = true;
     } else {
         sys_disk_total_kb = 0U;
@@ -336,10 +328,12 @@ static void launchCalc(void) {
 
 static void __puts_emerg(const char *s, int x0, int line, uint8_t fsize) {
     if (uidisp == NULL || s == NULL) return;
-    int adv = (fsize == 16U) ? 8 : 6;
-    int max_chars = (fsize == 16U) ? 26 : 36;
+    const int adv = (fsize == 16U) ? 8 : 6;
+    const int line_h = kCompact ? 9 : 16;
+    const int y0 = kCompact ? 6 : 16;
+    const int max_chars = (LCD_PIX_W - x0 - 4) / adv;
     for (int i = 0; i < max_chars && s[i] != '\0'; i++) {
-        uidisp->draw_char_ascii(x0 + i * adv, 16 + line * 16, s[i], fsize, 255, 0);
+        uidisp->draw_char_ascii(x0 + i * adv, y0 + line * line_h, s[i], fsize, UI_COL_WHITE, UI_COL_BLACK);
     }
 }
 
@@ -357,12 +351,16 @@ void UI_CrashScreen(const char *desc, const char *task, uint32_t pc, uint32_t lr
     if (uidisp == NULL) {
         return;
     }
+    const int pad = kCompact ? 2 : 8;
+    const int x0 = kCompact ? 6 : 16;
+    const uint8_t hdr_f = kCompact ? 8 : 16;
+    const uint8_t body_f = kCompact ? 8 : 12;
     uidisp->emergencyBuffer();
-    uidisp->draw_box(0, 0, 255, 126, 192, 192);
-    uidisp->draw_box(8, 8, 247, 118, 0, 0);
-    __puts_emerg("!!System Crash!!", 16, 0, 16);
+    uidisp->draw_box(0, 0, LCD_PIX_W - 1, LCD_PIX_H - 1, UI_COL_BORDER, UI_COL_BORDER);
+    uidisp->draw_box(pad, pad, LCD_PIX_W - 1 - pad, LCD_PIX_H - 1 - pad, UI_COL_BLACK, UI_COL_BLACK);
+    __puts_emerg("!!System Crash!!", x0, 0, hdr_f);
     if (desc != NULL && desc[0] != '\0') {
-        __puts_emerg(desc, 16, 2, 12);
+        __puts_emerg(desc, x0, kCompact ? 1 : 2, body_f);
     }
     if (task != NULL && task[0] != '\0') {
         char tbuf[32];
@@ -373,27 +371,37 @@ void UI_CrashScreen(const char *desc, const char *task, uint32_t pc, uint32_t lr
             i++;
         }
         tbuf[5U + i] = '\0';
-        __puts_emerg(tbuf, 16, 3, 12);
+        __puts_emerg(tbuf, x0, kCompact ? 2 : 3, body_f);
     }
     char rbuf[32];
     fmt_hex_line(rbuf, "PC:", pc, " LR:", lr);
-    __puts_emerg(rbuf, 16, 4, 12);
-    __puts_emerg("[ON]+[F6] > Reboot", 16, 5, 12);
+    __puts_emerg(rbuf, x0, kCompact ? 3 : 4, body_f);
+    __puts_emerg(flint::pal::keymap::reboot_hint(), x0, kCompact ? 4 : 5, body_f);
 }
 
 void UI_OOM(void) {
     if (uidisp == NULL) {
         return;
     }
+    const int pad = kCompact ? 2 : 8;
+    const int x0 = kCompact ? 6 : 24;
+    const uint8_t hdr_f = kCompact ? 8 : 16;
+    const uint8_t body_f = kCompact ? 8 : 12;
     uidisp->emergencyBuffer();
-    uidisp->draw_box(0, 0, 255, 126, 192, 192);
-    uidisp->draw_box(8, 8, 247, 118, 0, 0);
-    uidisp->draw_box(214, 16, 228, 80, 128, 128);
-    uidisp->draw_box(214, 96, 228, 108, 128, 128);
-    __puts_emerg("!!Out of Memory!!", 24, 0, 16);
-    __puts_emerg("Enable Mem Swap or use", 24, 2, 12);
-    __puts_emerg("memory compression.", 24, 3, 12);
-    __puts_emerg("[ON]+[F6] > Reboot", 24, 5, 12);
+    uidisp->draw_box(0, 0, LCD_PIX_W - 1, LCD_PIX_H - 1, UI_COL_BORDER, UI_COL_BORDER);
+    uidisp->draw_box(pad, pad, LCD_PIX_W - 1 - pad, LCD_PIX_H - 1 - pad, UI_COL_BLACK, UI_COL_BLACK);
+    if constexpr (!kCompact) {
+        uidisp->draw_box(LCD_PIX_W - 42, 16, LCD_PIX_W - 28, 80, UI_COL_MUTED, UI_COL_MUTED);
+        uidisp->draw_box(LCD_PIX_W - 42, 96, LCD_PIX_W - 28, 108, UI_COL_MUTED, UI_COL_MUTED);
+    }
+    __puts_emerg("!!Out of Memory!!", x0, 0, hdr_f);
+    if constexpr (flint::pal::caps().has_swap) {
+        __puts_emerg("Enable Mem Swap or use", x0, kCompact ? 2 : 2, body_f);
+        __puts_emerg("memory compression.", x0, kCompact ? 3 : 3, body_f);
+    } else {
+        __puts_emerg("Free memory & restart.", x0, kCompact ? 2 : 2, body_f);
+    }
+    __puts_emerg(flint::pal::keymap::reboot_hint(), x0, kCompact ? 4 : 5, body_f);
 }
 
 /* ============================================================================
@@ -484,29 +492,30 @@ static void drawTopBar(void) {
     uidisp->setClip(0, UI_TOPBAR_Y, LCD_PIX_W - 1, UI_TOPBAR_Y + UI_TOPBAR_H - 1);
     uidisp->draw_box(0, UI_TOPBAR_Y, LCD_PIX_W - 1, UI_TOPBAR_Y + UI_TOPBAR_H - 1, -1, UI_COL_INK);
 
-    /* Right-to-left status cluster (font 8, y = 3 centered inside 0..13) */
-    int rx = LCD_PIX_W - 5;
+    /* Right-to-left status cluster */
+    const int ty8 = kCompact ? UI_TOPBAR_Y : (UI_TOPBAR_Y + 3);
+    int rx = LCD_PIX_W - (kCompact ? 2 : 5);
 
     char hm[8];
     getTimeStrHM(hm, sizeof(hm));
     int hm_w = uidisp->measure_text_px(hm, 8);
     rx -= hm_w;
-    uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_WHITE, -1, hm);
+    uidisp->draw_text_raw(rx, ty8, 8, UI_COL_WHITE, -1, hm);
 
     if constexpr (flint::pal::caps().has_battery) {
-        rx -= 6;
-        uint32_t mv = flint::pal::power::battery_mv();
+        rx -= (kCompact ? 4 : 6);
+        const auto batt = flint::pal::power::battery_status();
         char bat[12];
-        if (mv < 400U) {
+        if (batt.external_power) {
             snprintf(bat, sizeof(bat), "USB");
         } else {
             snprintf(bat, sizeof(bat), "%lu.%luV",
-                     static_cast<unsigned long>(mv / 1000U),
-                     static_cast<unsigned long>((mv % 1000U) / 100U));
+                     static_cast<unsigned long>(batt.mv / 1000U),
+                     static_cast<unsigned long>((batt.mv % 1000U) / 100U));
         }
         int bat_w = uidisp->measure_text_px(bat, 8);
         rx -= bat_w;
-        uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_PILL_BG, -1, bat);
+        uidisp->draw_text_raw(rx, ty8, 8, kIsMono1 ? UI_COL_WHITE : UI_COL_PILL_BG, -1, bat);
     }
 
     if constexpr (flint::pal::caps().has_swap) {
@@ -516,7 +525,7 @@ static void drawTopBar(void) {
             rx -= 5;
             int swp_w = uidisp->measure_text_px("SWP", 8);
             rx -= swp_w;
-            uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_BORDER, -1, "SWP");
+            uidisp->draw_text_raw(rx, ty8, 8, kDarkSubCol, -1, "SWP");
         }
     }
 
@@ -526,24 +535,31 @@ static void drawTopBar(void) {
             rx -= 5;
             char ps_s[2] = { ps, '\0' };
             rx -= 6;
-            uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_WHITE, -1, ps_s);
+            uidisp->draw_text_raw(rx, ty8, 8, UI_COL_WHITE, -1, ps_s);
         }
     }
 
     /* Left title clipped cleanly before status cluster */
-    int max_title_w = rx - 10;
-    if (max_title_w > 16) {
+    const int title_x = kCompact ? 2 : 5;
+    int max_title_w = rx - (kCompact ? 4 : 10);
+    if (max_title_w > 12) {
         char escaped[48];
-        int ty = ui_is_zh() && curPage != PAGE_FILES ? (UI_TOPBAR_Y + 1) : UI_TOPBAR_Y;
-        uidisp->draw_text_clipped(5, ty, max_title_w, 12, UI_COL_WHITE, -1,
-                                  activeTopTitle(escaped));
-        if (curPage == PAGE_APPS) {
-            int x = 5 + uidisp->measure_text_px(UI_TAB_APPS, 12) + 12;
-            const char *target = desktopTitle(lastDesktopPage);
-            int label_x = x + uidisp->measure_text_px("VIEWS", 8) + 5;
-            if (label_x + uidisp->measure_text_px(target, 12) <= rx - 5) {
-                uidisp->draw_text_raw(x, UI_TOPBAR_Y + 3, 8, UI_COL_BORDER, -1, "VIEWS");
-                uidisp->draw_text_raw(label_x, ty, 12, UI_COL_WHITE, -1, target);
+        const char *title = activeTopTitle(escaped);
+        if constexpr (kCompact) {
+            const uint8_t tf = UI_Display::hasNonAscii(title) ? 12 : 8;
+            uidisp->draw_text_clipped(title_x, UI_TOPBAR_Y, max_title_w, tf, UI_COL_WHITE, -1, title);
+        } else {
+            int ty = ui_is_zh() && curPage != PAGE_FILES ? (UI_TOPBAR_Y + 1) : UI_TOPBAR_Y;
+            uidisp->draw_text_clipped(title_x, ty, max_title_w, 12, UI_COL_WHITE, -1, title);
+            if (curPage == PAGE_APPS) {
+                const char *vkey = flint::pal::keymap::labels().views;
+                int x = 5 + uidisp->measure_text_px(UI_TAB_APPS, 12) + 12;
+                const char *target = desktopTitle(lastDesktopPage);
+                int label_x = x + uidisp->measure_text_px(vkey, 8) + 5;
+                if (label_x + uidisp->measure_text_px(target, 12) <= rx - 5) {
+                    uidisp->draw_text_raw(x, UI_TOPBAR_Y + 3, 8, kDarkSubCol, -1, vkey);
+                    uidisp->draw_text_raw(label_x, ty, 12, UI_COL_WHITE, -1, target);
+                }
             }
         }
     }
@@ -600,8 +616,13 @@ static void drawSoftkeyBar(void) {
 
         if (labels[i] != NULL && labels[i][0] != '\0') {
             uint8_t fg = is_active ? UI_COL_WHITE : UI_COL_TEXT;
-            int ty = UI_Display::hasNonAscii(labels[i]) ? (UI_SOFTKEY_Y + 2) : (UI_SOFTKEY_Y + 1);
-            uidisp->draw_text_centered(x0 + 1, ty, w - 2, 12, fg, -1, labels[i]);
+            if constexpr (kCompact) {
+                const bool z = UI_Display::hasNonAscii(labels[i]);
+                uidisp->draw_text_centered(x0 + 1, UI_SOFTKEY_Y + 1, w - 2, z ? 12 : 8, fg, -1, labels[i]);
+            } else {
+                int ty = UI_Display::hasNonAscii(labels[i]) ? (UI_SOFTKEY_Y + 2) : (UI_SOFTKEY_Y + 1);
+                uidisp->draw_text_centered(x0 + 1, ty, w - 2, 12, fg, -1, labels[i]);
+            }
         }
     }
 
@@ -675,7 +696,16 @@ static void drawAppTile(int y, bool surface) {
         }
     }
     const char *title = surface ? UI_APP_3D : UI_APP_CALC;
-    const char *sub = surface ? UI_APPS_SUB_3D : UI_APPS_SUB_CAS;
+    char sub_buf[24];
+    const char *sub = UI_APPS_SUB_3D;
+    if (!surface) {
+        if (!ui_is_zh()) {
+            snprintf(sub_buf, sizeof(sub_buf), UI_APPS_SUB_CAS_EN, flint::pal::keymap::labels().apps);
+            sub = sub_buf;
+        } else {
+            sub = UI_APPS_SUB_CAS_CN;
+        }
+    }
     const bool zh_sub = UI_Display::hasNonAscii(sub);
     uidisp->draw_text_raw(54, y + (UI_Display::hasNonAscii(title) ? 6 : 6), 12, fg, -1, title);
     uidisp->draw_text_clipped(54, y + (zh_sub ? 22 : 23), 70, zh_sub ? 12 : 8,
@@ -685,6 +715,34 @@ static void drawAppTile(int y, bool surface) {
 static void drawPageApps(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
+    if constexpr (kCompact) {
+        const char *labels[6] = {
+            UI_APP_CALC, UI_TAB_FILES, UI_TAB_TERM,
+            UI_APP_3D,   UI_TAB_SYS,   UI_TAB_SET
+        };
+        const int cols = 3;
+        const int rows = 2;
+        const int pad = 2;
+        const int tw = (LCD_PIX_W - pad * (cols + 1)) / cols;
+        const int th = (UI_CONTENT_H - pad * (rows + 1)) / rows;
+        for (int i = 0; i < 6; ++i) {
+            const int r = i / cols;
+            const int c = i % cols;
+            const int tx = pad + c * (tw + pad);
+            const int ty = UI_CONTENT_Y + pad + r * (th + pad);
+            const bool focused = (home_sel == i);
+            const uint8_t fg = focused ? UI_COL_WHITE : UI_COL_TEXT;
+            uidisp->draw_round_rect(tx, ty, tw, th, UI_COL_INK, focused ? UI_COL_INK : UI_COL_SURFACE);
+            const bool z = UI_Display::hasNonAscii(labels[i]);
+            const uint8_t lf = z ? 12 : 8;
+            const int ly = ty + ((th - lf) > 0 ? (th - lf) / 2 : 0);
+            uidisp->setClip(tx + 1, ty + 1, tx + tw - 2, ty + th - 2);
+            uidisp->draw_text_centered(tx + 2, ly, tw - 4, lf, fg, -1, labels[i]);
+            uidisp->resetClip();
+        }
+        uidisp->endFrame();
+        return;
+    }
     drawAppTile(20, false);
     drawAppTile(65, true);
 
@@ -733,21 +791,25 @@ void SystemDrawCalcHome(int key, bool cancelling) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
     moveHomeFocus(key);
     uidisp->beginFrame();
-    uidisp->draw_rect(0, 0, 256, 14, -1, UI_COL_INK);
-    const char *top_msg = cancelling ? UI_CALC_CANCELLING : UI_CALC_RUNNING;
-    const char *bot_msg = cancelling ? UI_CALC_WAIT : UI_CALC_CANCEL_HINT;
-    if (UI_Display::hasNonAscii(top_msg)) {
-        uidisp->draw_text_clipped(5, 1, 246, 12, UI_COL_WHITE, -1, top_msg);
-    } else {
-        uidisp->draw_text_raw(5, 3, 8, UI_COL_WHITE, -1, top_msg);
+    uidisp->draw_rect(0, UI_TOPBAR_Y, LCD_PIX_W, UI_TOPBAR_H, -1, UI_COL_INK);
+    char top_buf[64];
+    char bot_buf[64];
+    const char *top_msg = UI_CALC_CANCELLING;
+    const char *bot_msg = UI_CALC_WAIT;
+    if (!cancelling) {
+        snprintf(top_buf, sizeof(top_buf), UI_CALC_RUNNING, flint::pal::keymap::labels().apps);
+        snprintf(bot_buf, sizeof(bot_buf), UI_CALC_CANCEL_HINT, flint::pal::keymap::labels().on);
+        top_msg = top_buf;
+        bot_msg = bot_buf;
     }
+    const bool zt = UI_Display::hasNonAscii(top_msg) && !kCompact;
+    uidisp->draw_text_clipped(kCompact ? 2 : 5, zt ? (UI_TOPBAR_Y + 1) : (kCompact ? UI_TOPBAR_Y : (UI_TOPBAR_Y + 3)),
+                              LCD_PIX_W - (kCompact ? 4 : 10), zt ? 12 : 8, UI_COL_WHITE, -1, top_msg);
     drawPageApps();
-    uidisp->draw_rect(0, 112, 256, 15, -1, UI_COL_SURFACE);
-    if (UI_Display::hasNonAscii(bot_msg)) {
-        uidisp->draw_text_centered(0, 114, 256, 12, UI_COL_INK, -1, bot_msg);
-    } else {
-        uidisp->draw_text_centered(0, 116, 256, 8, UI_COL_INK, -1, bot_msg);
-    }
+    uidisp->draw_rect(0, UI_SOFTKEY_Y, LCD_PIX_W, UI_SOFTKEY_H, -1, UI_COL_SURFACE);
+    const bool zb = UI_Display::hasNonAscii(bot_msg) && !kCompact;
+    uidisp->draw_text_centered(0, zb ? (UI_SOFTKEY_Y + 2) : (kCompact ? (UI_SOFTKEY_Y + 1) : (UI_SOFTKEY_Y + 4)),
+                               LCD_PIX_W, zb ? 12 : 8, UI_COL_INK, -1, bot_msg);
     uidisp->endFrame();
 }
 
@@ -987,12 +1049,14 @@ static void drawPageViewer(void) {
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
     if (viewer_error != NULL) {
-        uidisp->draw_text_centered(8, UI_CONTENT_Y + 40, LCD_PIX_W - 16, 12, UI_COL_MUTED, -1, viewer_error);
+        const uint8_t ef = kCompact ? 8 : 12;
+        uidisp->draw_text_centered(4, UI_CONTENT_Y + (UI_CONTENT_H - ef) / 2, LCD_PIX_W - 8, ef, UI_COL_MUTED, -1, viewer_error);
         uidisp->endFrame();
         return;
     }
     if (viewer_line_count == 0U || viewer_buf == NULL || viewer_line_ofs == NULL) {
-        uidisp->draw_text_centered(8, UI_CONTENT_Y + 40, LCD_PIX_W - 16, 12, UI_COL_MUTED, -1, UI_VIEWER_EMPTY);
+        const uint8_t ef = kCompact ? 8 : 12;
+        uidisp->draw_text_centered(4, UI_CONTENT_Y + (UI_CONTENT_H - ef) / 2, LCD_PIX_W - 8, ef, UI_COL_MUTED, -1, UI_VIEWER_EMPTY);
         uidisp->endFrame();
         return;
     }
@@ -1055,91 +1119,104 @@ static void drawPageFiles(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
-    /* Compact breadcrumb bar: y = 14..28 (height 15px) */
-    uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + 13, -1, UI_COL_SURFACE);
-    uidisp->draw_hline(0, LCD_PIX_W - 1, UI_CONTENT_Y + 14, UI_COL_BORDER);
+    /* Compact breadcrumb bar */
+    const int hdr_h = kCompact ? 9 : 15;
+    const int row_h = kCompact ? 9 : 16;
+    const uint8_t row_f = kCompact ? 8 : 12;
+    uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + hdr_h - 2, -1, UI_COL_SURFACE);
+    uidisp->draw_hline(0, LCD_PIX_W - 1, UI_CONTENT_Y + hdr_h - 1, UI_COL_BORDER);
 
     char count_buf[24];
     snprintf(count_buf, sizeof(count_buf), "%lu %s", static_cast<unsigned long>(fm_count), UI_FILES_ITEMS);
     const bool zh_count = UI_Display::hasNonAscii(count_buf);
-    const uint8_t count_font = zh_count ? 12 : 8;
+    const uint8_t count_font = (zh_count && !kCompact) ? 12 : 8;
     int cw = uidisp->measure_text_px(count_buf, count_font);
-    uidisp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + 13);
-    uidisp->draw_text_raw(LCD_PIX_W - 5 - cw, UI_CONTENT_Y + (zh_count ? 1 : 3), count_font, UI_COL_MUTED, -1, count_buf);
-    int max_path_w = LCD_PIX_W - 14 - cw;
-    if (max_path_w > 24) {
+    uidisp->setClip(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + hdr_h - 2);
+    uidisp->draw_text_raw(LCD_PIX_W - (kCompact ? 2 : 5) - cw,
+                          UI_CONTENT_Y + (kCompact ? 0 : (zh_count ? 1 : 3)),
+                          count_font, UI_COL_MUTED, -1, count_buf);
+    int max_path_w = LCD_PIX_W - (kCompact ? 6 : 14) - cw;
+    if (max_path_w > 20) {
         if (fm_count > 0U && fm_notice != NULL) {
-            uidisp->draw_text_clipped(5, UI_CONTENT_Y + 1, max_path_w, 12, UI_COL_TEXT, -1, fm_notice);
+            uidisp->draw_text_clipped(kCompact ? 2 : 5, UI_CONTENT_Y + (kCompact ? 0 : 1),
+                                      max_path_w, row_f, UI_COL_TEXT, -1, fm_notice);
         } else {
             char escaped[48];
             const char *pstr = displayFilePath(fm_path_buf != NULL ? fm_path_buf : "/", escaped);
             const bool zh_path = UI_Display::hasNonAscii(pstr);
-            uidisp->draw_text_clipped(5, UI_CONTENT_Y + (zh_path ? 1 : 3), max_path_w,
-                                      zh_path ? 12 : 8, UI_COL_TEXT, -1, pstr);
+            const uint8_t pf = (zh_path && !kCompact) ? 12 : 8;
+            uidisp->draw_text_clipped(kCompact ? 2 : 5,
+                                      UI_CONTENT_Y + (kCompact ? 0 : (zh_path ? 1 : 3)),
+                                      max_path_w, pf, UI_COL_TEXT, -1, pstr);
         }
     }
     uidisp->resetClip();
 
     if (!flint::pal::fs::is_mounted()) {
-        uidisp->draw_text_centered(8, UI_CONTENT_Y + 50, LCD_PIX_W - 16, 12, UI_COL_MUTED, -1, UI_FILES_NO_FS);
+        uidisp->draw_text_centered(4, UI_CONTENT_Y + hdr_h + (UI_CONTENT_H - hdr_h - row_f) / 2,
+                                   LCD_PIX_W - 8, row_f, UI_COL_MUTED, -1, UI_FILES_NO_FS);
         uidisp->endFrame();
         return;
     }
 
     if (fm_count == 0U || fm_entries == NULL) {
         const char *message = (fm_notice != NULL) ? fm_notice : UI_FILES_EMPTY;
-        uidisp->draw_text_centered(8, UI_CONTENT_Y + 50, LCD_PIX_W - 16, 12, UI_COL_MUTED, -1, message);
+        uidisp->draw_text_centered(4, UI_CONTENT_Y + hdr_h + (UI_CONTENT_H - hdr_h - row_f) / 2,
+                                   LCD_PIX_W - 8, row_f, UI_COL_MUTED, -1, message);
         uidisp->endFrame();
         return;
     }
 
     bool has_sb = (fm_count > FM_VISIBLE_ROWS);
-    int row_right = has_sb ? (LCD_PIX_W - 8) : (LCD_PIX_W - 2);
-    const int list_y0 = UI_CONTENT_Y + 15; /* y = 29 */
+    int row_right = has_sb ? (LCD_PIX_W - (kCompact ? 5 : 8)) : (LCD_PIX_W - 2);
+    const int list_y0 = UI_CONTENT_Y + hdr_h;
 
     for (uint32_t r = 0U; r < FM_VISIBLE_ROWS; r++) {
         uint32_t idx = fm_scroll + r;
         if (idx >= fm_count) break;
-        int ry = list_y0 + static_cast<int>(r * 16U);
+        int ry = list_y0 + static_cast<int>(r * static_cast<uint32_t>(row_h));
         bool selected = (idx == fm_sel);
 
         if (selected) {
-            uidisp->draw_round_rect(2, ry, row_right - 2, 15, UI_COL_INK, UI_COL_FOCUS_BG);
+            uidisp->draw_round_rect(kCompact ? 1 : 2, ry, row_right - (kCompact ? 1 : 2), row_h - 1, UI_COL_INK, UI_COL_FOCUS_BG);
         } else {
             uint8_t bg = (r & 1U) ? UI_COL_ALT_ROW : UI_COL_WHITE;
-            uidisp->draw_box(0, static_cast<uint32_t>(ry), static_cast<uint32_t>(row_right), static_cast<uint32_t>(ry + 15), -1, bg);
+            uidisp->draw_box(0, static_cast<uint32_t>(ry), static_cast<uint32_t>(row_right), static_cast<uint32_t>(ry + row_h - 1), -1, bg);
         }
 
         uint8_t fg = selected ? UI_COL_WHITE : UI_COL_TEXT;
-        uint8_t muted = selected ? UI_COL_PILL_BG : UI_COL_MUTED;
+        uint8_t muted = selected ? (kIsMono1 ? UI_COL_WHITE : UI_COL_PILL_BG) : UI_COL_MUTED;
+        const int ty_off = kCompact ? 0 : 4;
 
         const FmEntry &e = fm_entries[idx];
         if (e.is_dir) {
-            uidisp->draw_text_raw(6, ry + 4, 8, muted, -1, "[D]");
+            uidisp->draw_text_raw(kCompact ? 2 : 6, ry + ty_off, 8, muted, -1, kCompact ? "D" : "[D]");
         }
 
-        int name_right = row_right - 5;
+        int name_right = row_right - (kCompact ? 2 : 5);
         if (!e.is_dir) {
             char sz_buf[16];
             formatHumanSize(e.size, sz_buf, sizeof(sz_buf));
             int sw = uidisp->measure_text_px(sz_buf, 8);
-            uidisp->draw_text_raw(row_right - 5 - sw, ry + 4, 8, muted, -1, sz_buf);
-            name_right = row_right - 10 - sw;
+            uidisp->draw_text_raw(row_right - (kCompact ? 2 : 5) - sw, ry + ty_off, 8, muted, -1, sz_buf);
+            name_right = row_right - (kCompact ? 5 : 10) - sw;
         }
 
-        int name_x = 26;
+        int name_x = kCompact ? 10 : 26;
         int max_nw = name_right - name_x;
         if (max_nw > 12 && e.name != NULL) {
-            uidisp->setClip(name_x, ry, name_right, ry + 15);
+            uidisp->setClip(name_x, ry, name_right, ry + row_h - 1);
             char escaped[48];
-            uidisp->draw_text_clipped(name_x, ry + 1, max_nw, 12, fg, -1,
+            uidisp->draw_text_clipped(name_x, ry + (kCompact ? 0 : 1), max_nw, row_f, fg, -1,
                                       displayFilePath(e.name, escaped));
             uidisp->resetClip();
         }
     }
 
     if (has_sb) {
-        uidisp->draw_scrollbar(LCD_PIX_W - 5, list_y0 + 1, 78, fm_count, FM_VISIBLE_ROWS, fm_scroll);
+        uidisp->draw_scrollbar(LCD_PIX_W - (kCompact ? 4 : 5), list_y0 + 1,
+                               static_cast<int>(FM_VISIBLE_ROWS) * row_h - 2,
+                               fm_count, FM_VISIBLE_ROWS, fm_scroll);
     }
 
     uidisp->endFrame();
@@ -1243,7 +1320,10 @@ static void fmDeleteSelected(void) {
 
     const char *title = entry.is_dir ? UI_DEL_DIR_TITLE : UI_DEL_FILE_TITLE;
     char escaped[48];
-    UI_Modal::drawCard(uidisp, title, displayFilePath(entry.name, escaped), UI_DEL_CONFIRM_HINT);
+    char hint_buf[48];
+    snprintf(hint_buf, sizeof(hint_buf), UI_DEL_CONFIRM_HINT,
+             flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
+    UI_Modal::drawCard(uidisp, title, displayFilePath(entry.name, escaped), hint_buf);
     if (waitModalKey() != KEY_ENTER) {
         fm_path_buf[path_len] = '\0';
         renderFullUI();
@@ -1371,10 +1451,12 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
             sh->puts("ZRAM: N/A\n");
         }
         if constexpr (flint::pal::caps().has_swap) {
-            sh->printf("Heap: %luK+%luK swap:%s\n",
-                       static_cast<unsigned long>(mem.onchip_heap_bytes / 1024U),
-                       static_cast<unsigned long>(mem.swap_heap_bytes / 1024U),
-                       mem.swap_enabled ? "on" : "off");
+            char hbuf[24];
+            if (flint::pal::sysinfo::format_heap_detail(hbuf, sizeof(hbuf)) > 0U) {
+                sh->printf("Heap: %s swap:%s\n", hbuf, mem.swap_enabled ? "on" : "off");
+            } else {
+                sh->printf("Swap: %s\n", mem.swap_enabled ? "on" : "off");
+            }
         } else {
             sh->printf("Platform: %s\n", flint::pal::caps().platform_name);
         }
@@ -1424,11 +1506,11 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
         if constexpr (!flint::pal::caps().has_battery) {
             snprintf(batt_s, sizeof(batt_s), "N/A");
         } else {
-            uint32_t mv = flint::pal::power::battery_mv();
-            if (mv < 400U) {
+            const auto batt = flint::pal::power::battery_status();
+            if (batt.external_power) {
                 snprintf(batt_s, sizeof(batt_s), "USB");
             } else {
-                snprintf(batt_s, sizeof(batt_s), "%lu mV", static_cast<unsigned long>(mv));
+                snprintf(batt_s, sizeof(batt_s), "%lu mV", static_cast<unsigned long>(batt.mv));
             }
         }
         sh->printf("Temp: %s  Batt: %s\n", temp_s, batt_s);
@@ -1437,11 +1519,12 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
         if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
         } else {
-            uint32_t tot = 0U, fre = 0U;
-            if (exf_getfree(NULL, &tot, &fre) == static_cast<int>(flint::pal::fs::Status::Ok)) {
-                uint32_t used = (tot >= fre) ? (tot - fre) : 0U;
+            flint::pal::fs::SpaceInfo info{};
+            if (flint::pal::fs::get_space(info) == flint::pal::fs::Status::Ok) {
+                uint32_t used = (info.total_kb >= info.free_kb) ? (info.total_kb - info.free_kb) : 0U;
                 sh->printf("Used: %lu/%lu KB (%lu free)\n",
-                           static_cast<unsigned long>(used), static_cast<unsigned long>(tot), static_cast<unsigned long>(fre));
+                           static_cast<unsigned long>(used), static_cast<unsigned long>(info.total_kb),
+                           static_cast<unsigned long>(info.free_kb));
             } else {
                 sh->puts("df failed\n");
             }
@@ -1602,6 +1685,48 @@ static void drawPageSys(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
+    if constexpr (kCompact) {
+        char line[48];
+        int ly = UI_CONTENT_Y + 2;
+        if (mem.heap_total_bytes > 0U) {
+            snprintf(line, sizeof(line), "RAM %lu/%luK",
+                     static_cast<unsigned long>(mem.heap_used_bytes / 1024U),
+                     static_cast<unsigned long>(mem.heap_total_bytes / 1024U));
+        } else {
+            snprintf(line, sizeof(line), "RAM %luK",
+                     static_cast<unsigned long>(mem.heap_used_bytes / 1024U));
+        }
+        uidisp->draw_text_clipped(3, ly, LCD_PIX_W - 6, 8, UI_COL_TEXT, -1, line);
+        ly += 11;
+        if (sys_disk_valid && sys_disk_total_kb > 0U) {
+            snprintf(line, sizeof(line), "Disk %lu/%luM",
+                     static_cast<unsigned long>(sys_disk_used_kb / 1024U),
+                     static_cast<unsigned long>(sys_disk_total_kb / 1024U));
+        } else {
+            snprintf(line, sizeof(line), "Disk N/A");
+        }
+        uidisp->draw_text_clipped(3, ly, LCD_PIX_W - 6, 8, UI_COL_TEXT, -1, line);
+        ly += 11;
+        uint32_t mhz = flint::pal::power::cpu_freq_mhz();
+        if (mhz > 0U) {
+            snprintf(line, sizeof(line), "CPU %luMHz", static_cast<unsigned long>(mhz));
+        } else {
+            snprintf(line, sizeof(line), "%s", flint::pal::caps().platform_name);
+        }
+        uidisp->draw_text_clipped(3, ly, LCD_PIX_W - 6, 8, UI_COL_MUTED, -1, line);
+        ly += 11;
+        if constexpr (flint::pal::caps().has_battery) {
+            const auto batt = flint::pal::power::battery_status();
+            if (batt.external_power) snprintf(line, sizeof(line), "Pwr USB");
+            else snprintf(line, sizeof(line), "Bat %lumV", static_cast<unsigned long>(batt.mv));
+        } else {
+            snprintf(line, sizeof(line), "Pwr Ext");
+        }
+        uidisp->draw_text_clipped(3, ly, LCD_PIX_W - 6, 8, UI_COL_MUTED, -1, line);
+        uidisp->endFrame();
+        return;
+    }
+
     /* 1. RAM */
     char vbuf[36];
     uint32_t ram_pct = 0U;
@@ -1679,20 +1804,23 @@ static void drawPageSys(void) {
     if constexpr (!flint::pal::caps().has_battery) {
         snprintf(batt_str, sizeof(batt_str), "%s", uiCapNA());
     } else {
-        uint32_t mv = flint::pal::power::battery_mv();
-        if (mv < 400U) {
+        const auto batt = flint::pal::power::battery_status();
+        if (batt.external_power) {
             snprintf(batt_str, sizeof(batt_str), "USB");
         } else {
-            snprintf(batt_str, sizeof(batt_str), "%lu mV", static_cast<unsigned long>(mv));
+            snprintf(batt_str, sizeof(batt_str), "%lu mV", static_cast<unsigned long>(batt.mv));
         }
     }
     char hw2[64];
     if constexpr (flint::pal::caps().has_swap) {
-        uint32_t onchip_k = mem.onchip_heap_bytes / 1024U;
-        uint32_t swap_k = mem.swap_heap_bytes / 1024U;
-        snprintf(hw2, sizeof(hw2), "%s: %s | %s: %luK+%luK",
-                 UI_SYS_BATT, batt_str, UI_SYS_HEAP,
-                 static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
+        char hbuf[24];
+        if (flint::pal::sysinfo::format_heap_detail(hbuf, sizeof(hbuf)) > 0U) {
+            snprintf(hw2, sizeof(hw2), "%s: %s | %s: %s",
+                     UI_SYS_BATT, batt_str, UI_SYS_HEAP, hbuf);
+        } else {
+            snprintf(hw2, sizeof(hw2), "%s: %s | %s: %s",
+                     UI_SYS_BATT, batt_str, UI_SYS_HEAP, uiCapNA());
+        }
     } else {
         snprintf(hw2, sizeof(hw2), "%s: %s | %s: %s",
                  UI_SYS_BATT, batt_str, UI_SYS_HEAP, uiCapNA());
@@ -1733,35 +1861,42 @@ static void drawPageSet(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
-    const int row_w = 244;
-    const int rx_end = 4 + row_w - 6; /* right-align anchor = 242 */
+    const int row_x = kCompact ? 2 : 4;
+    const int row_w = LCD_PIX_W - (kCompact ? 8 : 12);
+    const int row_h = kCompact ? 11 : 18;
+    const int list_y0 = kCompact ? (UI_CONTENT_Y + 1) : 18;
+    const uint8_t row_f = kCompact ? 8 : 12;
+    const int text_dy = kCompact ? 1 : 2;
+    const int rx_end = row_x + row_w - (kCompact ? 3 : 6);
+    const int lbl_max_w = kCompact ? (row_w / 2 - 2) : 128;
+    const int val_clip_x = kCompact ? (row_x + row_w / 2 - 4) : 126;
 
     for (int r = 0; r < SET_VISIBLE_ROWS; r++) {
         int idx = set_scroll + r;
         if (idx >= SET_ITEM_COUNT) break;
 
-        int ry = 18 + r * 18;
+        int ry = list_y0 + r * row_h;
         bool focused = (idx == set_sel);
 
         if (focused) {
-            uidisp->draw_round_rect(4, ry, row_w, 17, UI_COL_INK, UI_COL_FOCUS_BG);
+            uidisp->draw_round_rect(row_x, ry, row_w, row_h - 1, UI_COL_INK, UI_COL_FOCUS_BG);
         } else if (r + 1 < SET_VISIBLE_ROWS) {
-            uidisp->draw_hline(8, 4 + row_w - 4, ry + 17, UI_COL_SURFACE);
+            uidisp->draw_hline(row_x + 4, row_x + row_w - 4, ry + row_h - 1, kIsMono1 ? UI_COL_BORDER : UI_COL_SURFACE);
         }
 
         uint8_t fg = focused ? UI_COL_WHITE : UI_COL_TEXT;
-        uint8_t muted = focused ? UI_COL_PILL_BG : UI_COL_MUTED;
+        uint8_t muted = focused ? (kIsMono1 ? UI_COL_WHITE : UI_COL_PILL_BG) : UI_COL_MUTED;
 
-        uidisp->setClip(8, ry, 140, ry + 16);
-        uidisp->draw_text_clipped(10, ry + 2, 128, 12, fg, -1, row_labels[idx]);
+        uidisp->setClip(row_x + 2, ry, val_clip_x + 14, ry + row_h - 2);
+        uidisp->draw_text_clipped(row_x + (kCompact ? 3 : 6), ry + text_dy, lbl_max_w, row_f, fg, -1, row_labels[idx]);
         uidisp->resetClip();
 
-        uidisp->setClip(126, ry, 4 + row_w - 2, ry + 16);
+        uidisp->setClip(val_clip_x, ry, row_x + row_w - 2, ry + row_h - 2);
         switch (idx) {
         case SET_LANGUAGE: {
             const char *lv = UI_LANG_NAME;
-            int vw = uidisp->measure_text_px(lv, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, lv);
+            int vw = uidisp->measure_text_px(lv, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, fg, -1, lv);
             break;
         }
         case SET_POWER: {
@@ -1773,8 +1908,8 @@ static void drawPageSet(void) {
                          ((ps == 'L') ? UI_SET_PWR_LOW : UI_SET_PWR_MAX);
                 col = fg;
             }
-            int vw = uidisp->measure_text_px(ps_val, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, ps_val);
+            int vw = uidisp->measure_text_px(ps_val, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, ps_val);
             break;
         }
         case SET_CONTRAST: {
@@ -1786,8 +1921,8 @@ static void drawPageSet(void) {
             } else {
                 snprintf(cbuf, sizeof(cbuf), "%s", uiCapNA());
             }
-            int vw = uidisp->measure_text_px(cbuf, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, cbuf);
+            int vw = uidisp->measure_text_px(cbuf, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, cbuf);
             break;
         }
         case SET_AUTO_OFF: {
@@ -1804,15 +1939,15 @@ static void drawPageSet(void) {
             } else {
                 snprintf(abuf, sizeof(abuf), "%s", uiCapNA());
             }
-            int vw = uidisp->measure_text_px(abuf, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, abuf);
+            int vw = uidisp->measure_text_px(abuf, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, abuf);
             break;
         }
         case SET_MEM_SWAP: {
             if constexpr (!flint::pal::caps().has_swap) {
                 const char *na = uiCapNA();
-                int vw = uidisp->measure_text_px(na, 12);
-                uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, muted, -1, na);
+                int vw = uidisp->measure_text_px(na, row_f);
+                uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, muted, -1, na);
                 break;
             } else {
                 flint::pal::sysinfo::MemStats mem{};
@@ -1827,8 +1962,8 @@ static void drawPageSet(void) {
                 }
                 if (show_reboot) {
                     const char *rb = UI_SET_SWAP_REBOOT;
-                    int rw = uidisp->measure_text_px(rb, 12);
-                    uidisp->draw_text_raw(rx_end - 26 - rw, ry + 2, 12, muted, -1, rb);
+                    int rw = uidisp->measure_text_px(rb, row_f);
+                    uidisp->draw_text_raw(rx_end - 26 - rw, ry + text_dy, row_f, muted, -1, rb);
                 }
                 break;
             }
@@ -1836,8 +1971,8 @@ static void drawPageSet(void) {
         case SET_AUTO_START: {
             int am = config_get_auto_start();
             const char *am_val = (am == AUTO_START_CALC) ? UI_APP_CALC : UI_SET_PWR_OFF;
-            int vw = uidisp->measure_text_px(am_val, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, am_val);
+            int vw = uidisp->measure_text_px(am_val, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, fg, -1, am_val);
             break;
         }
         case SET_CLOCK: {
@@ -1852,14 +1987,14 @@ static void drawPageSet(void) {
             for (int f = 0; f < 3; f++) {
                 bool ed = (clock_edit_mode && focused && clock_edit_field == f);
                 if (ed) {
-                    uidisp->draw_round_rect(cx, ry + 2, 14, 13, UI_COL_WHITE, UI_COL_WHITE);
-                    uidisp->draw_text_raw(cx + 1, ry + 2, 12, UI_COL_INK, -1, parts[f]);
+                    uidisp->draw_round_rect(cx, ry + text_dy, 14, row_f + 1, UI_COL_WHITE, UI_COL_WHITE);
+                    uidisp->draw_text_raw(cx + 1, ry + text_dy, row_f, UI_COL_INK, -1, parts[f]);
                 } else {
-                    uidisp->draw_text_raw(cx + 1, ry + 2, 12, fg, -1, parts[f]);
+                    uidisp->draw_text_raw(cx + 1, ry + text_dy, row_f, fg, -1, parts[f]);
                 }
                 cx += 14;
                 if (f < 2) {
-                    uidisp->draw_text_raw(cx, ry + 2, 12, muted, -1, ":");
+                    uidisp->draw_text_raw(cx, ry + text_dy, row_f, muted, -1, ":");
                     cx += 6;
                 }
             }
@@ -1873,17 +2008,21 @@ static void drawPageSet(void) {
                 if constexpr (!flint::pal::caps().has_battery) {
                     ltxt = uiCapNA();
                 }
-                const bool zh_l = UI_Display::hasNonAscii(ltxt);
+                const bool zh_l = UI_Display::hasNonAscii(ltxt) && !kCompact;
                 const uint8_t lf = zh_l ? 12 : 8;
                 int lw = uidisp->measure_text_px(ltxt, lf);
-                int pw = lw + 8;
-                int px = rx_end - pw;
-                if (focused) {
-                    uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_INK);
-                    uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_BORDER, -1, ltxt);
+                if constexpr (kCompact) {
+                    uidisp->draw_text_raw(rx_end - lw, ry + text_dy, 8, muted, -1, ltxt);
                 } else {
-                    uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_SURFACE);
-                    uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_MUTED, -1, ltxt);
+                    int pw = lw + 8;
+                    int px = rx_end - pw;
+                    if (focused) {
+                        uidisp->draw_round_rect(px, ry + 2, pw, 13, kDarkSubCol, UI_COL_INK);
+                        uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, kDarkSubCol, -1, ltxt);
+                    } else {
+                        uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_SURFACE);
+                        uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_MUTED, -1, ltxt);
+                    }
                 }
             }
             break;
@@ -1894,7 +2033,8 @@ static void drawPageSet(void) {
         uidisp->resetClip();
     }
 
-    uidisp->draw_scrollbar(LCD_PIX_W - 5, 18, 90, SET_ITEM_COUNT, SET_VISIBLE_ROWS, static_cast<uint32_t>(set_scroll));
+    uidisp->draw_scrollbar(LCD_PIX_W - (kCompact ? 4 : 5), list_y0, SET_VISIBLE_ROWS * row_h,
+                           SET_ITEM_COUNT, SET_VISIBLE_ROWS, static_cast<uint32_t>(set_scroll));
     uidisp->endFrame();
 }
 
@@ -1937,6 +2077,29 @@ static void drawPageInfo(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
+    const char *proj = zh ? flint::pal::caps().info_subtitle_zh : flint::pal::caps().info_subtitle_en;
+    if (proj == NULL) proj = UI_INFO_PROJECT;
+
+    if constexpr (kCompact) {
+        const auto &hints = flint::pal::keymap::shortcut_hints();
+        const size_t hint_count = flint::pal::keymap::shortcut_hint_count();
+        char hdr[48];
+        snprintf(hdr, sizeof(hdr), "FlintOS %s", BUILD_STAMP);
+        uidisp->draw_text_clipped(2, UI_CONTENT_Y + 1, LCD_PIX_W - 4, 8, UI_COL_INK, -1, hdr);
+        uidisp->draw_text_clipped(2, UI_CONTENT_Y + 10, LCD_PIX_W - 4, 8, UI_COL_MUTED, -1,
+                                  UI_Display::hasNonAscii(proj) ? flint::pal::caps().platform_name : proj);
+        uidisp->draw_hline(2, LCD_PIX_W - 3, UI_CONTENT_Y + 19, UI_COL_BORDER);
+        for (size_t i = 0; i < hint_count && i < 3U; ++i) {
+            char row[48];
+            snprintf(row, sizeof(row), "%s:%s %s:%s",
+                     hints[i].k1, hints[i].d1_en, hints[i].k2, hints[i].d2_en);
+            uidisp->draw_text_clipped(2, UI_CONTENT_Y + 21 + static_cast<int>(i) * 8,
+                                      LCD_PIX_W - 4, 8, UI_COL_TEXT, -1, row);
+        }
+        uidisp->endFrame();
+        return;
+    }
+
     const int emb_y = zh ? 16 : 18;
     drawDeviceEmblem(12, emb_y);
     uidisp->draw_vline(48, emb_y, emb_y + 29, UI_COL_BORDER);
@@ -1944,8 +2107,6 @@ static void drawPageInfo(void) {
     uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "FlintOS");
     uidisp->draw_text_clipped(104, zh ? 18 : 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
     uidisp->draw_text_clipped(56, zh ? 27 : 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
-    const char *proj = zh ? flint::pal::caps().info_subtitle_zh : flint::pal::caps().info_subtitle_en;
-    if (proj == NULL) proj = UI_INFO_PROJECT;
     const bool zh_proj = UI_Display::hasNonAscii(proj);
     uidisp->setClip(56, zh ? 34 : 38, 250, zh ? 47 : 52);
     uidisp->draw_text_clipped(56, zh ? 35 : (zh_proj ? 39 : 40), 194, zh_proj ? 12 : 8, UI_COL_TEXT, -1, proj);
@@ -2063,10 +2224,18 @@ static void performShutdown(void) {
         if (uidisp != NULL && uidisp->hasBuffer()) {
             uidisp->beginFrame();
             uidisp->clear(UI_COL_WHITE);
-            uidisp->draw_round_rect(42, 26, 176, 78, -1, UI_COL_BORDER);
-            uidisp->draw_round_rect(40, 24, 176, 78, UI_COL_INK, UI_COL_WHITE);
-            drawPowerSymbol(128, 47);
-            uidisp->draw_text_centered(46, 68, 164, 12, UI_COL_INK, -1, UI_SHUTDOWN_MSG);
+            const int cw = kCompact ? (LCD_PIX_W - 16) : 176;
+            const int ch = kCompact ? (LCD_PIX_H - 16) : 78;
+            const int cx = (LCD_PIX_W - cw) / 2;
+            const int cy = (LCD_PIX_H - ch) / 2;
+            if (!kCompact) {
+                uidisp->draw_round_rect(cx + 2, cy + 2, cw, ch, -1, UI_COL_BORDER);
+            }
+            uidisp->draw_round_rect(cx, cy, cw, ch, UI_COL_INK, UI_COL_WHITE);
+            drawPowerSymbol(LCD_PIX_W / 2, kCompact ? (cy + ch / 2 - 6) : (cy + 23));
+            const uint8_t sf = kCompact ? 8 : 12;
+            uidisp->draw_text_centered(cx + 4, kCompact ? (cy + ch - 12) : (cy + 44),
+                                       cw - 8, sf, UI_COL_INK, -1, UI_SHUTDOWN_MSG);
             uidisp->endFrame();
         }
 
@@ -2081,7 +2250,10 @@ static void performShutdown(void) {
             return;
         }
 
-        UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, UI_SYNC_FAIL_MSG, UI_RETRY_CANCEL);
+        char retry_hint[48];
+        snprintf(retry_hint, sizeof(retry_hint), UI_RETRY_CANCEL,
+                 flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
+        UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, UI_SYNC_FAIL_MSG, retry_hint);
         uint32_t k = waitModalKey();
         if (k != KEY_ENTER) {
             shift = 0;
@@ -2128,9 +2300,7 @@ static void handleSettingsAdjust(int dir) {
             break;
         } else {
             int cur = config_get_contrast();
-            int next = cur + (dir >= 0 ? 5 : -5);
-            if (next < 20) next = 20;
-            if (next > 110) next = 110;
+            int next = kContrast.clamp(cur + (dir >= 0 ? kContrast.step : -kContrast.step));
             config_set_contrast(next);
             flint::pal::display::set_contrast(static_cast<uint32_t>(next));
             drawPageSet();
@@ -2200,12 +2370,6 @@ static void handleSettingsAdjust(int dir) {
                 config_set_enable_charge(false);
                 flint::pal::power::set_usb_charge(false);
             } else {
-                if constexpr (flint::pal::caps().has_power_save) {
-                    if (config_get_power_save() != 'L') {
-                        config_set_power_save('L');
-                        flint::pal::power::set_power_policy(flint::pal::power::PowerPolicy::Eco);
-                    }
-                }
                 config_set_enable_charge(true);
                 flint::pal::power::set_usb_charge(true);
             }
@@ -2650,21 +2814,32 @@ static void checkFS(void) {
             uidisp->beginFrame();
             uidisp->clear(UI_COL_WHITE);
             uidisp->draw_box(0, 0, LCD_PIX_W - 1, UI_TOPBAR_H - 1, -1, UI_COL_INK);
-            uidisp->draw_text_raw(5, ui_is_zh() ? 1 : 0, 12, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
+            const uint8_t fs_f = kCompact ? 8 : 12;
+            const int card_x = kCompact ? 4 : 8;
+            const int card_y = UI_TOPBAR_H + (kCompact ? 3 : 8);
+            const int card_w = LCD_PIX_W - card_x * 2;
+            const int card_h = LCD_PIX_H - card_y - (kCompact ? 3 : 11);
+            uidisp->draw_text_raw(kCompact ? 2 : 5, kCompact ? UI_TOPBAR_Y : (ui_is_zh() ? 1 : 0),
+                                  fs_f, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
 
-            uidisp->draw_round_rect(8, 22, LCD_PIX_W - 16, 94, UI_COL_BORDER, UI_COL_SURFACE);
+            uidisp->draw_round_rect(card_x, card_y, card_w, card_h, UI_COL_BORDER, UI_COL_SURFACE);
             if (can_format) {
-                uidisp->draw_text_raw(16, 30, 12, UI_COL_INK, -1, UI_FS_UNINIT);
-                uidisp->draw_text_raw(16, 46, 12, UI_COL_TEXT, -1, UI_FS_PRESS_FMT);
+                uidisp->draw_text_clipped(card_x + (kCompact ? 4 : 8), card_y + (kCompact ? 4 : 8),
+                                          card_w - 8, fs_f, UI_COL_INK, -1, UI_FS_UNINIT);
+                uidisp->draw_text_clipped(card_x + (kCompact ? 4 : 8), card_y + (kCompact ? 14 : 24),
+                                          card_w - 8, fs_f, UI_COL_TEXT, -1, UI_FS_PRESS_FMT);
             } else {
-                uidisp->draw_printf(16, 38, 12, UI_COL_INK, -1, UI_FS_MOUNT_ERR, static_cast<int>(fres));
+                uidisp->draw_printf(card_x + (kCompact ? 4 : 8), card_y + (kCompact ? 10 : 16),
+                                    fs_f, UI_COL_INK, -1, UI_FS_MOUNT_ERR, static_cast<int>(fres));
             }
-            uidisp->draw_hline(14, LCD_PIX_W - 15, 90, UI_COL_BORDER);
-            const char *hint = UI_FS_RETRY_SKIP;
-            if (UI_Display::hasNonAscii(hint)) {
-                uidisp->draw_text_centered(12, 95, LCD_PIX_W - 24, 12, UI_COL_MUTED, -1, hint);
+            const int div_y = card_y + card_h - (kCompact ? 14 : 26);
+            uidisp->draw_hline(card_x + 4, card_x + card_w - 5, div_y, UI_COL_BORDER);
+            char hint[48];
+            snprintf(hint, sizeof(hint), UI_FS_RETRY_SKIP, flint::pal::keymap::labels().enter);
+            if (UI_Display::hasNonAscii(hint) && !kCompact) {
+                uidisp->draw_text_centered(card_x + 4, div_y + 5, card_w - 8, 12, UI_COL_MUTED, -1, hint);
             } else {
-                uidisp->draw_text_centered(12, 97, LCD_PIX_W - 24, 8, UI_COL_MUTED, -1, hint);
+                uidisp->draw_text_centered(card_x + 4, div_y + (kCompact ? 3 : 7), card_w - 8, 8, UI_COL_MUTED, -1, hint);
             }
             uidisp->endFrame();
         }
@@ -2683,9 +2858,13 @@ static void checkFS(void) {
             uidisp->beginFrame();
             uidisp->clear(UI_COL_WHITE);
             uidisp->draw_box(0, 0, LCD_PIX_W - 1, UI_TOPBAR_H - 1, -1, UI_COL_INK);
-            uidisp->draw_text_raw(5, ui_is_zh() ? 1 : 0, 12, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
-            uidisp->draw_round_rect(20, 34, LCD_PIX_W - 40, 56, UI_COL_BORDER, UI_COL_SURFACE);
-            uidisp->draw_text_centered(24, 56, LCD_PIX_W - 48, 12, UI_COL_INK, -1, UI_FS_FORMATTING);
+            uidisp->draw_text_raw(kCompact ? 2 : 5, kCompact ? UI_TOPBAR_Y : (ui_is_zh() ? 1 : 0),
+                                  kCompact ? 8 : 12, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
+            const int fh = kCompact ? 28 : 56;
+            const int fy = (LCD_PIX_H - fh) / 2;
+            uidisp->draw_round_rect(kCompact ? 8 : 20, fy, LCD_PIX_W - (kCompact ? 16 : 40), fh, UI_COL_BORDER, UI_COL_SURFACE);
+            uidisp->draw_text_centered(kCompact ? 10 : 24, fy + (fh - (kCompact ? 8 : 12)) / 2,
+                                       LCD_PIX_W - (kCompact ? 20 : 48), kCompact ? 8 : 12, UI_COL_INK, -1, UI_FS_FORMATTING);
             uidisp->endFrame();
         }
 
@@ -2768,11 +2947,11 @@ static void UI_keyScanner(void *arg) {
     uint32_t next_repeat_ms = 0U;
     uint32_t last_sec = flint::pal::power::rtc_get_sec();
     uint32_t last_hm = (last_sec / 60U) % 1440U;
-    uint32_t init_mv = 0U;
+    uint32_t last_batt_dv = 0U;
     if constexpr (flint::pal::caps().has_battery) {
-        init_mv = flint::pal::power::battery_mv();
+        const auto batt = flint::pal::power::battery_status();
+        last_batt_dv = batt.external_power ? 0U : (batt.mv / 100U);
     }
-    uint32_t last_batt_dv = (init_mv < 400U) ? 0U : (init_mv / 100U);
     uint32_t last_blink_ms = flint::pal::os::ticks_ms();
 
     for (;;) {
@@ -2840,11 +3019,11 @@ static void UI_keyScanner(void *arg) {
             }
 
             uint32_t cur_hm = (cur_sec / 60U) % 1440U;
-            uint32_t mv = 0U;
+            uint32_t cur_dv = 0U;
             if constexpr (flint::pal::caps().has_battery) {
-                mv = flint::pal::power::battery_mv();
+                const auto batt = flint::pal::power::battery_status();
+                cur_dv = batt.external_power ? 0U : (batt.mv / 100U);
             }
-            uint32_t cur_dv = (mv < 400U) ? 0U : (mv / 100U);
             bool top_dirty = (cur_hm != last_hm || cur_dv != last_batt_dv);
             if (top_dirty) {
                 last_hm = cur_hm;

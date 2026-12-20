@@ -247,6 +247,45 @@ static void test_mono1bpp_131x64_hp39gs() {
     // Fast-path 4bpp routines cleanly decline on Mono1bpp
     assert(!d.updateLabel8(0, 0, "a", "b"));
     assert(!d.drawEditorCell(0, 0, 'x', false));
+
+    // ContrastSpec compile-time bounds validation and clamping
+    static constexpr flint::pal::ContrastSpec kValidContrast{20, 110, 62, 5};
+    static_assert(kValidContrast.valid());
+    static_assert(kValidContrast.clamp(10) == 20);
+    static_assert(kValidContrast.clamp(62) == 62);
+    static_assert(kValidContrast.clamp(150) == 110);
+    static constexpr flint::pal::ContrastSpec kBadRange{110, 20, 62, 5};
+    static constexpr flint::pal::ContrastSpec kBadStep{20, 110, 62, 0};
+    static_assert(!kBadRange.valid());
+    static_assert(!kBadStep.valid());
+
+    // Focused+OFF toggle must render both black track and white outline/knob on Mono1bpp
+    d.clear(255);
+    d.draw_toggle(50, 20, false, true);
+    int toggle_black = 0;
+    int toggle_white = 0;
+    for (int y = 20; y < 31; ++y) {
+        for (int x = 50; x < 72; ++x) {
+            const uint8_t px = d.pixelAt(x, y);
+            if (px == 0U) ++toggle_black;
+            else if (px == 255U) ++toggle_white;
+        }
+    }
+    assert(toggle_black > 0 && toggle_white > 0);
+
+    // Scrollbar on Mono1bpp draws dotted rail + thumb (not completely blank or solid)
+    d.clear(255);
+    d.draw_scrollbar(125, 10, 30, 10, 3, 2);
+    int sb_black = 0;
+    int sb_white = 0;
+    for (int y = 10; y < 40; ++y) {
+        for (int x = 125; x < 128; ++x) {
+            const uint8_t px = d.pixelAt(x, y);
+            if (px == 0U) ++sb_black;
+            else if (px == 255U) ++sb_white;
+        }
+    }
+    assert(sb_black > 0 && sb_white > 0);
 }
 
 static void test_custom_keymap_hp39gs() {
@@ -287,6 +326,16 @@ static void test_custom_keymap_hp39gs() {
     const char *gs_term = kHp39gsKeymap.term_text(Key::Dot, ShiftState::Primary, AlphaState::None, &gs_consume);
     assert(gs_term != nullptr && std::strcmp(gs_term, "pi") == 0 && gs_consume);
     assert(std::strcmp(kHp39gsKeymap.shortcut_hints[0].k1, "APLET") == 0);
+
+    // Verify board-configurable UI labels, reboot hint, and runtime calc_help()
+    const auto &lbl = flint::pal::keymap::labels();
+    assert(lbl.home != nullptr && lbl.home[0] != '\0');
+    const char *rb = flint::pal::keymap::reboot_hint();
+    assert(rb != nullptr && rb[0] != '\0');
+    const auto &help_en = flint::pal::keymap::calc_help(0, false);
+    const auto &help_zh = flint::pal::keymap::calc_help(1, true);
+    assert(help_en[0] != nullptr && help_en[0][0] != '\0');
+    assert(help_zh[0] != nullptr && help_zh[0][0] != '\0');
 }
 
 int main() {

@@ -100,13 +100,3 @@ static inline const char *ui_tr(const char *en, const char *zh) {
 #define UI_FS_FMT_FAIL        ui_tr(UI_FS_FMT_FAIL_EN, UI_FS_FMT_FAIL_CN)
 
 #define UI_INFO_PROJECT       ui_tr(UI_INFO_PROJECT_EN, UI_INFO_PROJECT_CN)
-#define UI_INFO_K_HOME        ui_tr(UI_INFO_K_HOME_EN, UI_INFO_K_HOME_CN)
-#define UI_INFO_K_APPS        ui_tr(UI_INFO_K_APPS_EN, UI_INFO_K_APPS_CN)
-#define UI_INFO_K_VIEWS       ui_tr(UI_INFO_K_VIEWS_EN, UI_INFO_K_VIEWS_CN)
-#define UI_INFO_K_FKEYS       ui_tr(UI_INFO_K_FKEYS_EN, UI_INFO_K_FKEYS_CN)
-#define UI_INFO_K_OFF         ui_tr(UI_INFO_K_OFF_EN, UI_INFO_K_OFF_CN)
-#define UI_INFO_K_CONTRAST    ui_tr(UI_INFO_K_CONTRAST_EN, UI_INFO_K_CONTRAST_CN)
-#define UI_INFO_K_RECOVERY    ui_tr(UI_INFO_K_RECOVERY_EN, UI_INFO_K_RECOVERY_CN)
-#define UI_INFO_K_REBOOT      ui_tr(UI_INFO_K_REBOOT_EN, UI_INFO_K_REBOOT_CN)
-#define UI_INFO_K_MSC         ui_tr(UI_INFO_K_MSC_EN, UI_INFO_K_MSC_CN)
-#define UI_INFO_K_USB         ui_tr(UI_INFO_K_USB_EN, UI_INFO_K_USB_CN)

@@ -15,6 +15,7 @@
 #include "UI_Config.h"
 #include "cjk_font.h"
 
+#include "pal/compiler.hpp"
 #include "pal/display.hpp"
 extern const unsigned char VGA_Ascii_5x8[];
 extern const unsigned char orp_Ascii_6x12[];
@@ -213,9 +214,7 @@ private:
         }
     };
 
-#ifdef __arm__
-    __attribute__((target("arm"), optimize("O2")))
-#endif
+    FLINT_HOT_ARM
     int drawText6(int x, int y, int h, uint8_t fg, const char *s, int limit) {
         static constexpr TextMasks masks;
         const PixelWord *table = masks.rows[x & 1];
@@ -643,9 +642,7 @@ public:
         RasterBatch &operator=(const RasterBatch &) = delete;
         ~RasterBatch() { d.endFrame(); }
 
-#ifdef __arm__
-        __attribute__((target("arm"), optimize("O2", "no-tree-loop-distribute-patterns")))
-#endif
+        FLINT_HOT_ARM_NODIST
         void span(int x0, int x1, int y, uint8_t c) {
             if (!d.disp_buf || y < d.clip_y0 || y > d.clip_y1) return;
             if constexpr (kIsMono1) {
@@ -671,9 +668,7 @@ public:
             *end = static_cast<uint8_t>((*end & keepR) | (pair & ~keepR));
         }
 
-#ifdef __arm__
-        __attribute__((target("arm"), optimize("O2")))
-#endif
+        FLINT_HOT_ARM
         void edge(int x0, int y0, int x1, int y1, uint8_t c) {
             if (!d.disp_buf) return;
             if constexpr (kIsMono1) {
@@ -751,9 +746,7 @@ public:
                  borderColor, fillColor);
     }
 
-#ifdef __arm__
-    __attribute__((target("arm"), optimize("O2", "no-tree-loop-distribute-patterns")))
-#endif
+    FLINT_HOT_ARM_NODIST
     void fillBand(int x, int y, int w, int h, uint8_t c) {
         if (!disp_buf || w <= 0 || h <= 0) return;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -847,8 +840,13 @@ public:
                 knob_col = Spec.palette.ink;
             } else {
                 track_fill = Spec.palette.ink;
-                track_border = Spec.palette.border;
-                knob_col = Spec.palette.border;
+                if constexpr (kIsMono1) {
+                    track_border = Spec.palette.white;
+                    knob_col = Spec.palette.white;
+                } else {
+                    track_border = Spec.palette.border;
+                    knob_col = Spec.palette.border;
+                }
             }
         } else {
             if (on) {
@@ -872,7 +870,13 @@ public:
             return;
         }
         beginFrame();
-        vline_raw(x + 1, y, y + h - 1, Spec.palette.pill_bg);
+        if constexpr (kIsMono1) {
+            for (int yy = y; yy <= y + h - 1; yy += 2) {
+                buf_set(x + 1, yy, Spec.palette.border);
+            }
+        } else {
+            vline_raw(x + 1, y, y + h - 1, Spec.palette.pill_bg);
+        }
         int thumb_h = static_cast<int>((static_cast<uint64_t>(h) * static_cast<uint64_t>(visible)) / static_cast<uint64_t>(total));
         if (thumb_h < 6) thumb_h = 6;
         if (thumb_h > h) thumb_h = h;
@@ -898,9 +902,7 @@ public:
                    static_cast<int>(x0 + w - 1U), static_cast<int>(y0 + h - 1U));
     }
 
-#ifdef __arm__
-    __attribute__((target("arm"), optimize("O2")))
-#endif
+    FLINT_HOT_ARM
     bool updateLabel8(int x, int y, const char *before, const char *after) {
         if constexpr (kIsMono1) {
             (void)x; (void)y; (void)before; (void)after;
@@ -940,9 +942,7 @@ public:
         }
     }
 
-#ifdef __arm__
-    __attribute__((target("arm"), optimize("O2")))
-#endif
+    FLINT_HOT_ARM
     bool drawEditorCell(int x, int y, char ch, bool caret, int mark = 0) {
         if constexpr (kIsMono1) {
             (void)x; (void)y; (void)ch; (void)caret; (void)mark;
@@ -1205,35 +1205,51 @@ public:
         if (disp == NULL || !disp->hasBuffer()) return;
         const int dw = disp->width();
         const int dh = disp->height();
-        const int mw = (dw >= 256) ? 224 : ((dw > 16) ? (dw - 16) : dw);
+        const bool compact = (dh < 100);
+        const int mw = (dw >= 256) ? 224 : ((dw > 12) ? (dw - 12) : dw);
         const int mh = (dh >= 127) ? 72 : ((dh > 12) ? (dh - 12) : dh);
         const int mx = (dw - mw) / 2;
         const int my = (dh >= 127) ? 26 : ((dh - mh) / 2);
+        const int hdr_h = compact ? 11 : 16;
 
         disp->beginFrame();
-        /* Subtle 2px drop shadow */
-        disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        if (!compact) {
+            /* Subtle 2px drop shadow */
+            disp->draw_round_rect(mx + 2, my + 2, mw, mh, -1, UI_COL_BORDER);
+        }
         /* Main dialog card */
         disp->draw_round_rect(mx, my, mw, mh, UI_COL_INK, UI_COL_WHITE);
         /* Dark header strip */
-        disp->draw_rect(mx + 1, my + 1, mw - 2, 16, -1, UI_COL_INK);
+        disp->draw_rect(mx + 1, my + 1, mw - 2, hdr_h, -1, UI_COL_INK);
         if (title != NULL) {
-            disp->setClip(mx + 4, my + 1, mx + mw - 5, my + 16);
-            disp->draw_text_clipped(mx + 6, my + 2, mw - 12, 12, UI_COL_WHITE, -1, title);
+            const bool zt = UI_Display::hasNonAscii(title);
+            const uint8_t tf = (compact && !zt) ? 8 : 12;
+            disp->setClip(mx + 4, my + 1, mx + mw - 5, my + hdr_h);
+            disp->draw_text_clipped(mx + 6, my + 2, mw - 12, tf, UI_COL_WHITE, -1, title);
             disp->resetClip();
         }
         if (line1 != NULL) {
-            disp->setClip(mx + 4, my + 20, mx + mw - 5, my + 52);
-            disp->draw_text_centered(mx + 6, my + 28, mw - 12, 12, UI_COL_TEXT, -1, line1);
+            const bool zl = UI_Display::hasNonAscii(line1);
+            const uint8_t lf = (compact && !zl) ? 8 : 12;
+            const int body_y0 = my + hdr_h + 2;
+            const int body_y1 = (hint != NULL) ? (my + mh - (compact ? 14 : 20)) : (my + mh - 3);
+            const int ly = compact ? (body_y0 + ((body_y1 - body_y0 - lf) > 0 ? (body_y1 - body_y0 - lf) / 2 : 0))
+                                   : (my + 28);
+            disp->setClip(mx + 4, body_y0, mx + mw - 5, body_y1);
+            disp->draw_text_centered(mx + 6, ly, mw - 12, lf, UI_COL_TEXT, -1, line1);
             disp->resetClip();
         }
         if (hint != NULL) {
-            disp->draw_hline(mx + 6, mx + mw - 7, my + 51, UI_COL_PILL_BG);
-            disp->setClip(mx + 4, my + 52, mx + mw - 5, my + mh - 2);
-            if (UI_Display::hasNonAscii(hint)) {
+            const int div_y = compact ? (my + mh - 12) : (my + 51);
+            disp->draw_hline(mx + 6, mx + mw - 7, div_y,
+                             (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp)
+                                 ? UI_COL_BORDER : UI_COL_PILL_BG);
+            disp->setClip(mx + 4, div_y + 1, mx + mw - 5, my + mh - 2);
+            if (UI_Display::hasNonAscii(hint) && !compact) {
                 disp->draw_text_centered(mx + 4, my + 54, mw - 8, 12, UI_COL_MUTED, -1, hint);
             } else {
-                disp->draw_text_centered(mx + 4, my + 56, mw - 8, 8, UI_COL_MUTED, -1, hint);
+                disp->draw_text_centered(mx + 4, compact ? (div_y + 2) : (my + 56),
+                                         mw - 8, 8, UI_COL_MUTED, -1, hint);
             }
             disp->resetClip();
         }
@@ -1248,6 +1264,7 @@ static constexpr int SH_DISPW = LCD_PIX_W - 4;
 static constexpr int SH_DISPH = ((UI_CONTENT_H - 2) / SH_FONTS) * SH_FONTS;
 static constexpr int SH_CONSH = SH_DISPH / SH_FONTS; /* 12 on 256x127 */
 static constexpr int SH_CONSW = SH_DISPW / 6;        /* 42 on 256x127 */
+static_assert(SH_CONSH >= 1 && SH_CONSW >= 1, "SimpShell needs at least 1x1 cell");
 
 struct SimpShell {
     typedef void (*CmdCallback)(SimpShell *sh, const char *cmd);
