@@ -20,6 +20,7 @@ jobs:
       matrix:
         include:
           - port: hp39gii
+            slug: hp39gii
             release_files: |
               build/hp39gii/System/FlintOS-hp39gii.sys
               build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
@@ -28,6 +29,16 @@ jobs:
               build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
               build/hp39gii/System/FlintOS-hp39gii-sys.elf
               build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf
+          - port: Prime/RevC
+            slug: prime-revc
+            release_files: |
+              build/Prime/RevC/FLINTOS.ROM
+              build/Prime/RevC/PRIME_OS.ROM
+            artifact_files: |
+              build/Prime/RevC/FLINTOS.ROM
+              build/Prime/RevC/PRIME_OS.ROM
+              build/Prime/RevC/FlintOS-prime-revc.elf
+              build/Prime/RevC/FlintOS-prime-revc-loader.elf
 
     steps:
       - uses: actions/checkout@v7
@@ -97,14 +108,14 @@ jobs:
       - name: Upload build outputs
         uses: actions/upload-artifact@v7
         with:
-          name: FlintOS-${{ matrix.port }}-build-${{ github.run_number }}
+          name: FlintOS-${{ matrix.slug }}-build-${{ github.run_number }}
           if-no-files-found: error
           path: ${{ matrix.artifact_files }}
 
       - name: Upload release bundle
         uses: actions/upload-artifact@v7
         with:
-          name: release-${{ matrix.port }}
+          name: release-${{ matrix.slug }}
           retention-days: 1
           if-no-files-found: error
           path: ${{ matrix.release_files }}
@@ -135,10 +146,11 @@ jobs:
         with:
           enable-cache: true
 
-      - name: Build SDL2 standard and compact ports
+      - name: Build SDL2 standard, compact, and Prime ports
         run: |
           scons -j$(nproc) compile_commands=0 sdl2
           scons -j$(nproc) compile_commands=0 sdl2 sdl2_compact=1
+          scons -j$(nproc) compile_commands=0 sdl2 sdl2_prime=1
 
   release:
     needs: [firmware, sdl2]
