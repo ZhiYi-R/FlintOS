@@ -4,9 +4,9 @@
 import shutil
 import subprocess
 
-Import("host_env", "BUILD_DIR", "core_info", "compile_objs")
+Import("host_env", "BUILD_DIR", "SDL2_COMPACT", "core_info", "compile_objs")
 
-SDL2_OUT = f"{BUILD_DIR}/sdl2"
+SDL2_OUT = f"{BUILD_DIR}/sdl2-compact" if SDL2_COMPACT else f"{BUILD_DIR}/sdl2"
 SDL2_OBJ = f"{SDL2_OUT}/obj"
 SDL2_GEN_DIR = f"{SDL2_OUT}/gen"
 
@@ -98,7 +98,7 @@ if sdl2_requested:
     app_env = host_env.Clone()
     app_env.Replace(CPPPATH=SDL2_CPPPATH)
     app_env.Append(
-        CPPDEFINES=["HP39"],
+        CPPDEFINES=["HP39"] + (["FLINT_SDL2_COMPACT=1"] if SDL2_COMPACT else []),
         CCFLAGS=["-O2", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"],
         CXXFLAGS=[
             "-std=gnu++20",

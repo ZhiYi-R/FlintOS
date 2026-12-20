@@ -27,9 +27,15 @@ EnsurePythonVersion(3, 10)
 # ---------------------------------------------------------------------------
 vars = Variables(None, ARGUMENTS)
 vars.AddVariables(
+    ("port", "Target embedded board port under Ports/ (e.g. hp39gii)", "hp39gii"),
+    BoolVariable(
+        "sdl2_compact",
+        "Build SDL2 port in 131x64 1bpp compact mode (HP 39gs preview)",
+        False,
+    ),
     BoolVariable(
         "usb_charging",
-        "Enable experimental USB NiMH battery charging (NEVER enable with alkaline cells)",
+        "Enable experimental USB NiMH battery charging on HP 39GII (NEVER enable with alkaline cells)",
         False,
     ),
     ("build_stamp", "Build stamp shown in the system UI", "Development build"),
@@ -65,6 +71,8 @@ Targets / Aliases:
 """
 )
 BUILD_DIR = str(seed["build_dir"]).rstrip("/\\") or "build"
+TARGET_PORT = str(seed["port"]).strip() or "hp39gii"
+SDL2_COMPACT = bool(seed["sdl2_compact"])
 USB_CHARGING = bool(seed["usb_charging"])
 BUILD_STAMP = str(seed["build_stamp"])
 VERBOSE = bool(seed["V"])
@@ -155,7 +163,6 @@ arm_env = Environment(
     PROGSUFFIX="",
 )
 arm_env.Append(
-    CPPDEFINES=[f"CONFIG_ENABLE_USB_CHARGING={1 if USB_CHARGING else 0}"],
     CPPPATH=[Dir("#"), Dir("#/Include")],
 )
 arm_env["ARFLAGS"] = ["rcs"]
@@ -179,6 +186,8 @@ Export(
     "host_env",
     "BUILD_DIR",
     "BUILD_STAMP",
+    "TARGET_PORT",
+    "SDL2_COMPACT",
     "USB_CHARGING",
     "IS_WINDOWS",
     "VERBOSE",
@@ -199,7 +208,11 @@ Export("host_tools")
 core_info = SConscript("Core/SConscript")
 Export("core_info")
 
-hp39gii_out = SConscript("Ports/hp39gii/SConscript")
+port_sconscript = f"Ports/{TARGET_PORT}/SConscript"
+if not os.path.isfile(os.path.join(ROOT_DIR, port_sconscript)):
+    print(f"error: unknown port '{TARGET_PORT}' (missing {port_sconscript})", file=sys.stderr)
+    Exit(1)
+port_out = SConscript(port_sconscript)
 SConscript("Ports/sdl2/SConscript")
 test_out = SConscript("Tests/host/SConscript")
 
@@ -207,10 +220,9 @@ test_out = SConscript("Tests/host/SConscript")
 # Compilation database & aggregate aliases
 # ---------------------------------------------------------------------------
 default_targets = [
-    hp39gii_out["osloader_sb"],
-    hp39gii_out["rom_elf"],
-    hp39gii_out["flintos_sys"],
-    hp39gii_out["sys_elf"],
+    port_out[k]
+    for k in ("osloader_sb", "rom_elf", "flintos_sys", "sys_elf")
+    if k in port_out
 ]
 if not IS_WINDOWS:
     default_targets.extend([host_tools["elftosb"], host_tools["sbloader"], host_tools["edb"]])
@@ -223,11 +235,10 @@ if GEN_COMPDB:
 Default(default_targets)
 
 check_targets = [
-    hp39gii_out["reg_verify"],
-    hp39gii_out["check_mmu_asm"],
-    hp39gii_out["check_memory_layout"],
-    test_out["host_tests"],
-]
+    port_out[k]
+    for k in ("reg_verify", "check_mmu_asm", "check_memory_layout")
+    if k in port_out
+] + [test_out["host_tests"]]
 if not IS_WINDOWS:
     check_targets.append(host_tools["edb"])
 

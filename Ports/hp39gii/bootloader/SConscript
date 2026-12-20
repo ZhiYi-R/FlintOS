@@ -4,6 +4,7 @@
 Import(
     "arm_env",
     "BUILD_DIR",
+    "USB_CHARGING",
     "PYTHON3",
     "host_tools",
     "compile_objs",
@@ -57,7 +58,10 @@ LOADER_CXX_NO_RT = [
 
 boot_base = arm_env.Clone()
 boot_base.Replace(CPPPATH=LOADER_CPPPATH)
-boot_base.Append(CFLAGS=["-std=gnu11"])
+boot_base.Append(
+    CPPDEFINES=[f"CONFIG_ENABLE_USB_CHARGING={1 if USB_CHARGING else 0}"],
+    CFLAGS=["-std=gnu11"],
+)
 
 
 def make_boot_lib(name, srcs, mode_flag="-mthumb", opt="-Os", extra_cc=None, cxx20=False):

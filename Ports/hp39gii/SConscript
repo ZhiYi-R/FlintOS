@@ -3,7 +3,9 @@
 
 Import(
     "arm_env",
+    "host_env",
     "BUILD_DIR",
+    "USB_CHARGING",
     "PYTHON3",
     "host_tools",
     "core_info",
@@ -23,7 +25,15 @@ ARM_CPU_FLAGS = [
     "-mfloat-abi=soft",
 ]
 
-cjk_font_h = core_info["cjk_font_h"]
+HP39_GEN_DIR = f"{SYS_OUT}/gen"
+cjk_font_h = core_info["make_cjk_header"](
+    host_env,
+    f"#/{HP39_GEN_DIR}/cjk_font_data.h",
+    extra_sources=[
+        File("#/Ports/hp39gii/pal/pal_config.hpp"),
+        File("#/Ports/hp39gii/pal/pal_keymap.hpp"),
+    ],
+)
 timestamp_h = core_info["timestamp_h"]
 build_stamp_h = core_info["build_stamp_h"]
 
@@ -101,6 +111,7 @@ SYS_CPPPATH = (
         Dir("#/Ports/hp39gii/runtime/rtos"),
         Dir("#/External/FreeRTOS-Kernel/include"),
         Dir("#/External/FatFs/source"),
+        Dir(f"#/{HP39_GEN_DIR}"),
         Dir(f"#/{core_info['gen_dir']}"),
     ]
 )
@@ -108,7 +119,7 @@ SYS_CPPPATH = (
 calc_engine_env = arm_env.Clone()
 calc_engine_env.Replace(CPPPATH=SYS_CPPPATH)
 calc_engine_env.Append(
-    CPPDEFINES=GIAC_DEFINES,
+    CPPDEFINES=GIAC_DEFINES + [f"CONFIG_ENABLE_USB_CHARGING={1 if USB_CHARGING else 0}"],
     CCFLAGS=GIAC_CCFLAGS,
     CXXFLAGS=GIAC_CXXFLAGS,
 )
@@ -166,7 +177,7 @@ thumb_os_srcs = [s for s in all_sys_srcs if s not in ARM_OS_SET and s not in ARM
 sys_base = arm_env.Clone()
 sys_base.Replace(CPPPATH=SYS_CPPPATH)
 sys_base.Append(
-    CPPDEFINES=["HP39"],
+    CPPDEFINES=["HP39", f"CONFIG_ENABLE_USB_CHARGING={1 if USB_CHARGING else 0}"],
     CFLAGS=["-std=gnu11"],
     CCFLAGS=ARM_CPU_FLAGS
     + [

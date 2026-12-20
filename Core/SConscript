@@ -4,7 +4,7 @@
 from datetime import datetime, timezone
 import os
 
-Import("arm_env", "BUILD_DIR", "BUILD_STAMP", "UV_BIN")
+Import("host_env", "BUILD_DIR", "BUILD_STAMP", "UV_BIN")
 
 CORE_GEN_DIR = f"{BUILD_DIR}/Core/gen"
 
@@ -49,7 +49,7 @@ def make_cjk_header(env, target_path, extra_sources=None):
     )[0]
 
 
-cjk_font_h = make_cjk_header(arm_env, f"#/{CORE_GEN_DIR}/cjk_font_data.h")
+cjk_font_h = make_cjk_header(host_env, f"#/{CORE_GEN_DIR}/cjk_font_data.h")
 Alias("gen_cjk", cjk_font_h)
 
 
@@ -78,13 +78,13 @@ def _write_build_stamp_action(target, source, env):
     return 0
 
 
-timestamp_h = arm_env.Command(
+timestamp_h = host_env.Command(
     target=f"#/{CORE_GEN_DIR}/timestamp.h",
     source=[],
     action=Action(_write_timestamp_action, "  [GEN]     $TARGET"),
 )[0]
 
-build_stamp_h = arm_env.Command(
+build_stamp_h = host_env.Command(
     target=f"#/{CORE_GEN_DIR}/UI_build_stamp.h",
     source=[Value(BUILD_STAMP)],
     action=Action(_write_build_stamp_action, "  [GEN]     $TARGET"),
