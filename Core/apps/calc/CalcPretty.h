@@ -1,9 +1,9 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
-#include "SystemUI.h"
-#include "UICore.h"
+#include "gfx/Canvas.hpp"
 
 /*
  * 2D natural math pretty-printer for FlintOS Calc.
@@ -11,7 +11,7 @@
  * (one on-demand arena, up to four small cached layouts) and renders stacked
  * fractions, superscripts, subscripts, square & n-th roots, integrals,
  * summations, products, limits, derivatives, binomials, sets, vectors,
- * matrices, and Greek/math symbols onto UI_Display with pan & alignment.
+ * matrices, and Greek/math symbols onto flint::gfx::Canvas with pan & alignment.
  */
 struct CalcPrettyBounds {
     int width;
@@ -36,14 +36,14 @@ bool calcPrettyMeasure(const char *expr, bool small_root, CalcPrettyBounds *out_
 /* Renders `expr` inside clip box (vx, vy, vw, vh) with scroll offset (pan_x, pan_y),
  * horizontal alignment, root size (small_root), and foreground grayscale color (fg).
  * Note: resets disp clip rect before returning. */
-void calcPrettyRenderEx(UI_Display *disp, const char *expr,
+void calcPrettyRenderEx(flint::gfx::Canvas *disp, const char *expr,
                         int vx, int vy, int vw, int vh,
                         int pan_x, int pan_y,
-                        CalcPrettyAlign align, bool small_root, uint8_t fg,
+                        CalcPrettyAlign align, bool small_root, flint::gfx::Color fg,
                         CalcPrettyBounds *out_bounds);
 
-/* Convenience wrapper: centered, normal size, UI_COL_INK. */
-void calcPrettyRender(UI_Display *disp, const char *expr,
+/* Convenience wrapper: centered, normal size, Color::Ink. */
+void calcPrettyRender(flint::gfx::Canvas *disp, const char *expr,
                       int vx, int vy, int vw, int vh,
                       int pan_x, int pan_y,
                       CalcPrettyBounds *out_bounds);

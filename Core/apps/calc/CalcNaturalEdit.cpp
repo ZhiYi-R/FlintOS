@@ -1453,144 +1453,144 @@ bool CalcNaturalEditor::toGiacString(char *out, size_t cap) const {
 
 namespace {
 
-static void drawDashedBox(UI_Display *disp, int x, int y, int w, int h, bool active) {
+static void drawDashedBox(flint::gfx::Canvas *disp, int x, int y, int w, int h, bool active) {
     if (w < 4 || h < 4) return;
     if (active) {
-        disp->draw_rect(x + 1, y + 1, w - 2, h - 2, -1, UI_COL_ALT_ROW);
+        disp->drawRect(x + 1, y + 1, w - 2, h - 2, flint::gfx::Color::None, flint::gfx::Color::AltRow);
     }
-    uint8_t col = active ? UI_COL_MUTED : UI_COL_BORDER;
+    flint::gfx::Color col = active ? flint::gfx::Color::Muted : flint::gfx::Color::Border;
     int x1 = x + w - 1;
     int y1 = y + h - 1;
     for (int px = x; px <= x1; px += 2) {
-        disp->draw_point((uint32_t)px, (uint32_t)y, col);
-        disp->draw_point((uint32_t)px, (uint32_t)y1, col);
+        disp->drawPoint(px, y, col);
+        disp->drawPoint(px, y1, col);
     }
     for (int py = y; py <= y1; py += 2) {
-        disp->draw_point((uint32_t)x, (uint32_t)py, col);
-        disp->draw_point((uint32_t)x1, (uint32_t)py, col);
+        disp->drawPoint(x, py, col);
+        disp->drawPoint(x1, py, col);
     }
 }
 
-static void drawNatSymGlyph(UI_Display *disp, int x, int baseline, uint8_t sym, bool small, uint8_t col) {
+static void drawNatSymGlyph(flint::gfx::Canvas *disp, int x, int baseline, uint8_t sym, bool small, flint::gfx::Color col) {
     if (sym >= NAT_SYM_COUNT) return;
     if (sym == NAT_SYM_ASSIGN) {
         uint8_t fsz = small ? 8 : 12;
         int ty = baseline - (small ? 6 : 9);
-        disp->draw_char_ascii(x, ty, ':', fsz, col, -1);
-        disp->draw_char_ascii(x + 4, ty, '=', fsz, col, -1);
+        disp->drawCharAscii(x, ty, ':', fsz, col, flint::gfx::Color::None);
+        disp->drawCharAscii(x + 4, ty, '=', fsz, col, flint::gfx::Color::None);
         return;
     }
     const uint8_t *g = kNatSyms[sym].glyph;
     if (small) g = (sym == NAT_SYM_BETA) ? kSmallBeta : (g + (g[1] ? 1 : 2));
-    disp->draw_math_glyph(x, baseline - (small ? 6 : 8), g, kNatSyms[sym].width, small ? 8 : 10, col);
+    disp->drawMathGlyph(x, baseline - (small ? 6 : 8), g, kNatSyms[sym].width, small ? 8 : 10, col);
 }
 
-static void drawNatParen(UI_Display *disp, int x, int y, int h, uint8_t style, bool right, uint8_t col) {
+static void drawNatParen(flint::gfx::Canvas *disp, int x, int y, int h, uint8_t style, bool right, flint::gfx::Color col) {
     if (h < 5) h = 5;
     if (style == 1) { /* [ ] */
         if (!right) {
-            disp->draw_vline(x + 1, y, y + h - 1, col);
-            disp->draw_hline(x + 1, x + 3, y, col);
-            disp->draw_hline(x + 1, x + 3, y + h - 1, col);
+            disp->drawVLine(x + 1, y, y + h - 1, col);
+            disp->drawHLine(x + 1, x + 3, y, col);
+            disp->drawHLine(x + 1, x + 3, y + h - 1, col);
         } else {
-            disp->draw_vline(x + 2, y, y + h - 1, col);
-            disp->draw_hline(x, x + 2, y, col);
-            disp->draw_hline(x, x + 2, y + h - 1, col);
+            disp->drawVLine(x + 2, y, y + h - 1, col);
+            disp->drawHLine(x, x + 2, y, col);
+            disp->drawHLine(x, x + 2, y + h - 1, col);
         }
         return;
     }
     if (style == 2) { /* { } */
         int mid = y + h / 2;
         if (!right) {
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)y, col);
-            disp->draw_vline(x + 2, y + 1, mid - 1, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)mid, col);
-            disp->draw_vline(x + 2, mid + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 3), y, col);
+            disp->drawVLine(x + 2, y + 1, mid - 1, col);
+            disp->drawPoint((x + 1), mid, col);
+            disp->drawVLine(x + 2, mid + 1, y + h - 2, col);
+            disp->drawPoint((x + 3), (y + h - 1), col);
         } else {
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)y, col);
-            disp->draw_vline(x + 2, y + 1, mid - 1, col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)mid, col);
-            disp->draw_vline(x + 2, mid + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 1), y, col);
+            disp->drawVLine(x + 2, y + 1, mid - 1, col);
+            disp->drawPoint((x + 3), mid, col);
+            disp->drawVLine(x + 2, mid + 1, y + h - 2, col);
+            disp->drawPoint((x + 1), (y + h - 1), col);
         }
         return;
     }
     /* Curved ( ) */
     if (h <= 10) {
         if (!right) {
-            disp->draw_point((uint32_t)(x + 2), (uint32_t)y, col);
-            disp->draw_vline(x + 1, y + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 2), y, col);
+            disp->drawVLine(x + 1, y + 1, y + h - 2, col);
+            disp->drawPoint((x + 2), (y + h - 1), col);
         } else {
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)y, col);
-            disp->draw_vline(x + 2, y + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 1), y, col);
+            disp->drawVLine(x + 2, y + 1, y + h - 2, col);
+            disp->drawPoint((x + 1), (y + h - 1), col);
         }
     } else if (!right) {
-        disp->draw_vline(x + 1, y + 2, y + h - 3, col);
-        disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + 1), col);
-        disp->draw_point((uint32_t)(x + 3), (uint32_t)y, col);
-        disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + h - 2), col);
-        disp->draw_point((uint32_t)(x + 3), (uint32_t)(y + h - 1), col);
+        disp->drawVLine(x + 1, y + 2, y + h - 3, col);
+        disp->drawPoint((x + 2), (y + 1), col);
+        disp->drawPoint((x + 3), y, col);
+        disp->drawPoint((x + 2), (y + h - 2), col);
+        disp->drawPoint((x + 3), (y + h - 1), col);
     } else {
-        disp->draw_vline(x + 2, y + 2, y + h - 3, col);
-        disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + 1), col);
-        disp->draw_point((uint32_t)x, (uint32_t)y, col);
-        disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 2), col);
-        disp->draw_point((uint32_t)x, (uint32_t)(y + h - 1), col);
+        disp->drawVLine(x + 2, y + 2, y + h - 3, col);
+        disp->drawPoint((x + 1), (y + 1), col);
+        disp->drawPoint(x, y, col);
+        disp->drawPoint((x + 1), (y + h - 2), col);
+        disp->drawPoint(x, (y + h - 1), col);
     }
 }
 
-static void drawNatIntegral(UI_Display *disp, int x, int y0, int y1, uint8_t col) {
+static void drawNatIntegral(flint::gfx::Canvas *disp, int x, int y0, int y1, flint::gfx::Color col) {
     if (y1 - y0 < 12) y1 = y0 + 12;
     int sx = x + 3;
-    disp->draw_point((uint32_t)(sx + 3), (uint32_t)(y0 + 1), col);
-    disp->draw_point((uint32_t)(sx + 2), (uint32_t)y0, col);
-    disp->draw_point((uint32_t)(sx + 1), (uint32_t)y0, col);
-    disp->draw_point((uint32_t)(sx + 1), (uint32_t)(y0 + 1), col);
-    disp->draw_vline(sx + 1, y0 + 1, y0 + 3, col);
-    disp->draw_vline(sx, y0 + 3, y1 - 3, col);
-    disp->draw_vline(sx - 1, y1 - 3, y1 - 1, col);
-    disp->draw_point((uint32_t)(sx - 1), (uint32_t)y1, col);
-    disp->draw_point((uint32_t)(sx - 2), (uint32_t)y1, col);
-    disp->draw_point((uint32_t)(sx - 3), (uint32_t)(y1 - 1), col);
+    disp->drawPoint((sx + 3), (y0 + 1), col);
+    disp->drawPoint((sx + 2), y0, col);
+    disp->drawPoint((sx + 1), y0, col);
+    disp->drawPoint((sx + 1), (y0 + 1), col);
+    disp->drawVLine(sx + 1, y0 + 1, y0 + 3, col);
+    disp->drawVLine(sx, y0 + 3, y1 - 3, col);
+    disp->drawVLine(sx - 1, y1 - 3, y1 - 1, col);
+    disp->drawPoint((sx - 1), y1, col);
+    disp->drawPoint((sx - 2), y1, col);
+    disp->drawPoint((sx - 3), (y1 - 1), col);
 }
 
-static void drawNatBigOp(UI_Display *disp, int x, int y0, int w, int h, bool is_prod, uint8_t col) {
+static void drawNatBigOp(flint::gfx::Canvas *disp, int x, int y0, int w, int h, bool is_prod, flint::gfx::Color col) {
     int y1 = y0 + h - 1;
     int x1 = x + w - 1;
     if (is_prod) {
-        disp->draw_hline(x, x1, y0, col);
-        disp->draw_vline(x + 2, y0, y1, col);
-        disp->draw_vline(x1 - 2, y0, y1, col);
-        disp->draw_hline(x + 1, x + 3, y1, col);
-        disp->draw_hline(x1 - 3, x1 - 1, y1, col);
+        disp->drawHLine(x, x1, y0, col);
+        disp->drawVLine(x + 2, y0, y1, col);
+        disp->drawVLine(x1 - 2, y0, y1, col);
+        disp->drawHLine(x + 1, x + 3, y1, col);
+        disp->drawHLine(x1 - 3, x1 - 1, y1, col);
     } else {
         int mid = y0 + h / 2;
-        disp->draw_hline(x, x1, y0, col);
-        disp->draw_point((uint32_t)x1, (uint32_t)(y0 + 1), col);
-        disp->draw_line((uint32_t)x, (uint32_t)y0, (uint32_t)(x + w / 2), (uint32_t)mid, col);
-        disp->draw_line((uint32_t)(x + w / 2), (uint32_t)mid, (uint32_t)x, (uint32_t)y1, col);
-        disp->draw_hline(x, x1, y1, col);
-        disp->draw_point((uint32_t)x1, (uint32_t)(y1 - 1), col);
+        disp->drawHLine(x, x1, y0, col);
+        disp->drawPoint(x1, (y0 + 1), col);
+        disp->drawLine(x, y0, (x + w / 2), mid, col);
+        disp->drawLine((x + w / 2), mid, x, y1, col);
+        disp->drawHLine(x, x1, y1, col);
+        disp->drawPoint(x1, (y1 - 1), col);
     }
 }
 
-static void drawNatLit(UI_Display *disp, int x, int y, const char *s, uint8_t fsz, uint8_t col) {
+static void drawNatLit(flint::gfx::Canvas *disp, int x, int y, const char *s, uint8_t fsz, flint::gfx::Color col) {
     for (int i = 0; s[i] != '\0'; ++i) {
-        disp->draw_char_ascii(x + i * 6, y, s[i], fsz, col, -1);
+        disp->drawCharAscii(x + i * 6, y, s[i], fsz, col, flint::gfx::Color::None);
     }
 }
 
-static void drawNatRadical(UI_Display *disp, int x, int top_y, int rad_h, int rad_w, uint8_t col) {
+static void drawNatRadical(flint::gfx::Canvas *disp, int x, int top_y, int rad_h, int rad_w, flint::gfx::Color col) {
     int bot_y = top_y + rad_h + 1;
     int mid_y = bot_y - (rad_h / 2) - 1;
     if (mid_y < top_y + 2) mid_y = top_y + 2;
-    disp->draw_hline(x, x + 1, mid_y, col);
-    disp->draw_line((uint32_t)(x + 1), (uint32_t)mid_y, (uint32_t)(x + 3), (uint32_t)bot_y, col);
-    disp->draw_line((uint32_t)(x + 3), (uint32_t)bot_y, (uint32_t)(x + 6), (uint32_t)top_y, col);
-    disp->draw_hline(x + 6, x + 6 + rad_w + 1, top_y, col);
+    disp->drawHLine(x, x + 1, mid_y, col);
+    disp->drawLine((x + 1), mid_y, (x + 3), bot_y, col);
+    disp->drawLine((x + 3), bot_y, (x + 6), top_y, col);
+    disp->drawHLine(x + 6, x + 6 + rad_w + 1, top_y, col);
 }
 
 static bool slotUsesSmallFont(uint8_t parent_kind, int slot, bool parent_small) {
@@ -2111,7 +2111,7 @@ int CalcNaturalEditor::desiredBoxHeight(int min_h, int max_h) {
     return h;
 }
 
-void CalcNaturalEditor::drawRow(UI_Display *disp, int16_t row_id, int ox, int oy,
+void CalcNaturalEditor::drawRow(flint::gfx::Canvas *disp, int16_t row_id, int ox, int oy,
                                 bool small, bool focused, int depth) const {
     if (row_id < 0 || depth > NAT_MAX_DEPTH) return;
     const NatRow &r = rows[row_id];
@@ -2129,7 +2129,7 @@ void CalcNaturalEditor::drawRow(UI_Display *disp, int16_t row_id, int ox, int oy
     }
 }
 
-void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int oy,
+void CalcNaturalEditor::drawItem(flint::gfx::Canvas *disp, int16_t item_id, int ox, int oy,
                                  bool small, bool focused, int depth) const {
     if (item_id < 0 || depth > NAT_MAX_DEPTH) return;
     const NatItem &it = items[item_id];
@@ -2138,17 +2138,17 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
     int base_y = top_y + it.base;
     uint8_t fsz = small ? 8 : 12;
     int ch_base = small ? 6 : 9;
-    uint8_t col = UI_COL_INK;
+    flint::gfx::Color col = flint::gfx::Color::Ink;
 
     switch (it.kind) {
     case NAT_CHAR: {
         char c = (char)it.data;
         if (c == '*') {
             const uint8_t *g = small ? (kDotGlyph + 2) : kDotGlyph;
-            disp->draw_math_glyph(x, base_y - (small ? 6 : 8), g, 6, small ? 8 : 10, col);
+            disp->drawMathGlyph(x, base_y - (small ? 6 : 8), g, 6, small ? 8 : 10, col);
         } else {
             int dx = (it.w > 6) ? (it.w - 6) / 2 : 0;
-            disp->draw_char_ascii(x + dx, base_y - ch_base, c, fsz, col, -1);
+            disp->drawCharAscii(x + dx, base_y - ch_base, c, fsz, col, flint::gfx::Color::None);
         }
         break;
     }
@@ -2160,7 +2160,7 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
     case NAT_FRAC: {
         const NatRow &rn = rows[it.slots[0]];
         drawRow(disp, it.slots[0], ox, oy, true, focused, depth + 1);
-        disp->draw_hline(x + 1, x + it.w - 2, top_y + rn.h + 2, col);
+        disp->drawHLine(x + 1, x + it.w - 2, top_y + rn.h + 2, col);
         drawRow(disp, it.slots[1], ox, oy, true, focused, depth + 1);
         break;
     }
@@ -2191,9 +2191,9 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
         break;
     }
     case NAT_ABS:
-        disp->draw_vline(x + 1, top_y, top_y + it.h - 1, col);
+        disp->drawVLine(x + 1, top_y, top_y + it.h - 1, col);
         drawRow(disp, it.slots[0], ox, oy, small, focused, depth + 1);
-        disp->draw_vline(x + it.w - 2, top_y, top_y + it.h - 1, col);
+        disp->drawVLine(x + it.w - 2, top_y, top_y + it.h - 1, col);
         break;
     case NAT_DEFINT: {
         const NatRow &rlo = rows[it.slots[0]];
@@ -2209,7 +2209,7 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
         drawRow(disp, it.slots[0], ox, oy, true, focused, depth + 1);
         drawRow(disp, it.slots[2], ox, oy, small, focused, depth + 1);
         int dx = x + 8 + lim_w + 2 + rb.w + 3;
-        disp->draw_char_ascii(dx, base_y - ch_base, 'd', fsz, col, -1);
+        disp->drawCharAscii(dx, base_y - ch_base, 'd', fsz, col, flint::gfx::Color::None);
         drawRow(disp, it.slots[3], ox, oy, small, focused, depth + 1);
         break;
     }
@@ -2219,7 +2219,7 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
         int int_y1 = base_y + (((rb.h - rb.base) + 1 > 5) ? ((rb.h - rb.base) + 1) : 5);
         drawNatIntegral(disp, x, int_y0, int_y1, col);
         drawRow(disp, it.slots[0], ox, oy, small, focused, depth + 1);
-        disp->draw_char_ascii(x + 9 + rb.w + 3, base_y - ch_base, 'd', fsz, col, -1);
+        disp->drawCharAscii(x + 9 + rb.w + 3, base_y - ch_base, 'd', fsz, col, flint::gfx::Color::None);
         drawRow(disp, it.slots[1], ox, oy, small, focused, depth + 1);
         break;
     }
@@ -2229,10 +2229,10 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
         int den_w = 6 + rv.w;
         int frac_w = ((den_w > 6) ? den_w : 6) + 4;
         int bar_y = base_y - (small ? 3 : 4);
-        disp->draw_char_ascii(x + (frac_w - 6) / 2, bar_y - 10, 'd', 8, col, -1);
-        disp->draw_hline(x + 1, x + frac_w - 2, bar_y, col);
+        disp->drawCharAscii(x + (frac_w - 6) / 2, bar_y - 10, 'd', 8, col, flint::gfx::Color::None);
+        disp->drawHLine(x + 1, x + frac_w - 2, bar_y, col);
         int dx = x + (frac_w - den_w) / 2;
-        disp->draw_char_ascii(dx, bar_y + 3 + rv.base - 6, 'd', 8, col, -1);
+        disp->drawCharAscii(dx, bar_y + 3 + rv.base - 6, 'd', 8, col, flint::gfx::Color::None);
         drawRow(disp, it.slots[0], ox, oy, true, focused, depth + 1);
         int px = x + frac_w + 1;
         int ph = rb.h + 2;
@@ -2257,7 +2257,7 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
         int lx = x + (col_w - lo_w) / 2;
         int lo_base = base_y + 5 + 1 + lo_above;
         drawRow(disp, it.slots[0], ox, oy, true, focused, depth + 1);
-        disp->draw_char_ascii(lx + rv.w, lo_base - 6, '=', 8, col, -1);
+        disp->drawCharAscii(lx + rv.w, lo_base - 6, '=', 8, col, flint::gfx::Color::None);
         drawRow(disp, it.slots[1], ox, oy, true, focused, depth + 1);
         drawRow(disp, it.slots[3], ox, oy, small, focused, depth + 1);
         break;
@@ -2305,13 +2305,13 @@ void CalcNaturalEditor::drawItem(UI_Display *disp, int16_t item_id, int ox, int 
     }
 }
 
-void CalcNaturalEditor::render(UI_Display *disp, int bx, int by, int bw, int bh,
+void CalcNaturalEditor::render(flint::gfx::Canvas *disp, int bx, int by, int bw, int bh,
                                bool focused, bool cursor_visible) {
     if (!disp || !disp->hasBuffer() || bw < 16 || bh < 12) return;
     ensureLayout();
 
-    disp->draw_round_rect(bx, by, bw, bh,
-                          focused ? UI_COL_INK : UI_COL_BORDER, UI_COL_WHITE);
+    disp->drawRoundRect(bx, by, bw, bh,
+                          focused ? flint::gfx::Color::Ink : flint::gfx::Color::Border, flint::gfx::Color::Background);
 
     const int vx0 = bx + 4;
     const int vy0 = by + 2;
@@ -2348,7 +2348,7 @@ void CalcNaturalEditor::render(UI_Display *disp, int bx, int by, int bw, int bh,
         if (cy0 < vy0) cy0 = vy0;
         if (cy1 > vy0 + vh - 1) cy1 = vy0 + vh - 1;
         if (cx >= vx0 && cx <= vx0 + vw - 1 && cy0 <= cy1) {
-            disp->draw_vline(cx, cy0, cy1, UI_COL_INK);
+            disp->drawVLine(cx, cy0, cy1, flint::gfx::Color::Ink);
         }
     }
     disp->resetClip();
@@ -2356,27 +2356,27 @@ void CalcNaturalEditor::render(UI_Display *disp, int bx, int by, int bw, int bh,
     /* Scroll chevrons on the frame when panned */
     if (scroll_x > 0) {
         int my = by + bh / 2;
-        disp->draw_point((uint32_t)(bx + 1), (uint32_t)my, UI_COL_MUTED);
-        disp->draw_point((uint32_t)(bx + 2), (uint32_t)(my - 1), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(bx + 2), (uint32_t)(my + 1), UI_COL_MUTED);
+        disp->drawPoint((bx + 1), my, flint::gfx::Color::Muted);
+        disp->drawPoint((bx + 2), (my - 1), flint::gfx::Color::Muted);
+        disp->drawPoint((bx + 2), (my + 1), flint::gfx::Color::Muted);
     }
     if (root.w - scroll_x > vw) {
         int my = by + bh / 2;
-        disp->draw_point((uint32_t)(bx + bw - 2), (uint32_t)my, UI_COL_MUTED);
-        disp->draw_point((uint32_t)(bx + bw - 3), (uint32_t)(my - 1), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(bx + bw - 3), (uint32_t)(my + 1), UI_COL_MUTED);
+        disp->drawPoint((bx + bw - 2), my, flint::gfx::Color::Muted);
+        disp->drawPoint((bx + bw - 3), (my - 1), flint::gfx::Color::Muted);
+        disp->drawPoint((bx + bw - 3), (my + 1), flint::gfx::Color::Muted);
     }
     if (scroll_y > 0) {
         int mx = bx + bw - 7;
-        disp->draw_point((uint32_t)mx, (uint32_t)(by + 1), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(mx - 1), (uint32_t)(by + 2), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(mx + 1), (uint32_t)(by + 2), UI_COL_MUTED);
+        disp->drawPoint(mx, (by + 1), flint::gfx::Color::Muted);
+        disp->drawPoint((mx - 1), (by + 2), flint::gfx::Color::Muted);
+        disp->drawPoint((mx + 1), (by + 2), flint::gfx::Color::Muted);
     }
     if (root.h - scroll_y > vh) {
         int mx = bx + bw - 7;
-        disp->draw_point((uint32_t)mx, (uint32_t)(by + bh - 2), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(mx - 1), (uint32_t)(by + bh - 3), UI_COL_MUTED);
-        disp->draw_point((uint32_t)(mx + 1), (uint32_t)(by + bh - 3), UI_COL_MUTED);
+        disp->drawPoint(mx, (by + bh - 2), flint::gfx::Color::Muted);
+        disp->drawPoint((mx - 1), (by + bh - 3), flint::gfx::Color::Muted);
+        disp->drawPoint((mx + 1), (by + bh - 3), flint::gfx::Color::Muted);
     }
 }
 
@@ -2849,20 +2849,20 @@ const char *calcNatTemplateName(NatTemplateId id, bool chinese) {
     return chinese ? kNamesZh[id] : kNames[id];
 }
 
-static void drawMiniSlot(UI_Display *disp, int x, int y, int w, int h, uint8_t fg) {
+static void drawMiniSlot(flint::gfx::Canvas *disp, int x, int y, int w, int h, flint::gfx::Color fg) {
     int x1 = x + w - 1, y1 = y + h - 1;
     for (int px = x; px <= x1; px += 2) {
-        disp->draw_point((uint32_t)px, (uint32_t)y, fg);
-        disp->draw_point((uint32_t)px, (uint32_t)y1, fg);
+        disp->drawPoint(px, y, fg);
+        disp->drawPoint(px, y1, fg);
     }
     for (int py = y; py <= y1; py += 2) {
-        disp->draw_point((uint32_t)x, (uint32_t)py, fg);
-        disp->draw_point((uint32_t)x1, (uint32_t)py, fg);
+        disp->drawPoint(x, py, fg);
+        disp->drawPoint(x1, py, fg);
     }
 }
 
-void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
-                             int x, int y, int w, int h, uint8_t fg) {
+void calcNatDrawTemplateIcon(flint::gfx::Canvas *disp, NatTemplateId id,
+                             int x, int y, int w, int h, flint::gfx::Color fg) {
     if (!disp || !disp->hasBuffer()) return;
     int cx = x + w / 2;
     int cy = y + h / 2;
@@ -2870,7 +2870,7 @@ void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
     switch (id) {
     case NAT_TMPL_FRAC:
         drawMiniSlot(disp, cx - 4, cy - 8, 9, 6, fg);
-        disp->draw_hline(cx - 7, cx + 7, cy, fg);
+        disp->drawHLine(cx - 7, cx + 7, cy, fg);
         drawMiniSlot(disp, cx - 4, cy + 2, 9, 6, fg);
         break;
     case NAT_TMPL_SUP:
@@ -2891,20 +2891,20 @@ void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
         drawMiniSlot(disp, cx - 8, cy - 8, 5, 5, fg);
         drawMiniSlot(disp, cx - 8, cy + 3, 5, 5, fg);
         drawMiniSlot(disp, cx - 1, cy - 3, 7, 7, fg);
-        disp->draw_char_ascii(cx + 8, cy - 4, 'd', 8, fg, -1);
-        disp->draw_char_ascii(cx + 13, cy - 4, 'x', 8, fg, -1);
+        disp->drawCharAscii(cx + 8, cy - 4, 'd', 8, fg, flint::gfx::Color::None);
+        disp->drawCharAscii(cx + 13, cy - 4, 'x', 8, fg, flint::gfx::Color::None);
         break;
     case NAT_TMPL_INDINT:
         drawNatIntegral(disp, cx - 12, cy - 7, cy + 7, fg);
         drawMiniSlot(disp, cx - 4, cy - 3, 8, 7, fg);
-        disp->draw_char_ascii(cx + 6, cy - 4, 'd', 8, fg, -1);
-        disp->draw_char_ascii(cx + 11, cy - 4, 'x', 8, fg, -1);
+        disp->drawCharAscii(cx + 6, cy - 4, 'd', 8, fg, flint::gfx::Color::None);
+        disp->drawCharAscii(cx + 11, cy - 4, 'x', 8, fg, flint::gfx::Color::None);
         break;
     case NAT_TMPL_DIFF:
-        disp->draw_char_ascii(cx - 11, cy - 8, 'd', 8, fg, -1);
-        disp->draw_hline(cx - 14, cx - 3, cy, fg);
-        disp->draw_char_ascii(cx - 14, cy + 2, 'd', 8, fg, -1);
-        disp->draw_char_ascii(cx - 8, cy + 2, 'x', 8, fg, -1);
+        disp->drawCharAscii(cx - 11, cy - 8, 'd', 8, fg, flint::gfx::Color::None);
+        disp->drawHLine(cx - 14, cx - 3, cy, fg);
+        disp->drawCharAscii(cx - 14, cy + 2, 'd', 8, fg, flint::gfx::Color::None);
+        disp->drawCharAscii(cx - 8, cy + 2, 'x', 8, fg, flint::gfx::Color::None);
         drawNatParen(disp, cx, cy - 5, 11, 0, false, fg);
         drawMiniSlot(disp, cx + 4, cy - 3, 7, 7, fg);
         drawNatParen(disp, cx + 12, cy - 5, 11, 0, true, fg);

@@ -1467,128 +1467,128 @@ struct PrettyCtx {
 
     /* ==================== Vector Primitives & Drawing ==================== */
 
-    void drawSymGlyph(UI_Display *disp, int x, int baseline, uint8_t sym, bool small, uint8_t col) const {
+    void drawSymGlyph(flint::gfx::Canvas *disp, int x, int baseline, uint8_t sym, bool small, flint::gfx::Color col) const {
         if (sym >= SYM_COUNT) return;
         const uint8_t *g = kSymGlyphs[sym];
         // The small cell starts at baseline-6, not baseline-7. Keep row 1
         // when it has ink (theta, delta, ...); otherwise take rows 2..9
         // so that pi stays put and mu retains its descender.
         if (small) g = sym==SYM_BETA ? kSmallBeta : g + (g[1] ? 1 : 2);
-        disp->draw_math_glyph(x, baseline - (small ? 6 : 8), g,
+        disp->drawMathGlyph(x, baseline - (small ? 6 : 8), g,
                               symbolWidth(sym), small ? 8 : 10, col);
     }
 
-    void drawTextSpan(UI_Display *disp, int x, int y, uint16_t off, uint16_t len, uint8_t fsz, uint8_t col) const {
+    void drawTextSpan(flint::gfx::Canvas *disp, int x, int y, uint16_t off, uint16_t len, uint8_t fsz, flint::gfx::Color col) const {
         for (uint16_t i = 0; i < len; i++) {
-            disp->draw_char_ascii(x + (int)i * 6, y, src[off + i], fsz, col, -1);
+            disp->drawCharAscii(x + (int)i * 6, y, src[off + i], fsz, col, flint::gfx::Color::None);
         }
     }
 
-    void drawLitStr(UI_Display *disp, int x, int y, const char *s, uint8_t fsz, uint8_t col) const {
+    void drawLitStr(flint::gfx::Canvas *disp, int x, int y, const char *s, uint8_t fsz, flint::gfx::Color col) const {
         for (int i = 0; s[i] != '\0'; i++) {
-            disp->draw_char_ascii(x + i * 6, y, s[i], fsz, col, -1);
+            disp->drawCharAscii(x + i * 6, y, s[i], fsz, col, flint::gfx::Color::None);
         }
     }
 
-    void drawBracket(UI_Display *disp, int x, int y, int h, bool right, uint8_t col) const {
+    void drawBracket(flint::gfx::Canvas *disp, int x, int y, int h, bool right, flint::gfx::Color col) const {
         if (h < 3) h = 3;
         if (!right) {
-            disp->draw_vline(x, y, y + h - 1, col);
-            disp->draw_hline(x, x + 2, y, col);
-            disp->draw_hline(x, x + 2, y + h - 1, col);
+            disp->drawVLine(x, y, y + h - 1, col);
+            disp->drawHLine(x, x + 2, y, col);
+            disp->drawHLine(x, x + 2, y + h - 1, col);
         } else {
-            disp->draw_vline(x + 2, y, y + h - 1, col);
-            disp->draw_hline(x, x + 2, y, col);
-            disp->draw_hline(x, x + 2, y + h - 1, col);
+            disp->drawVLine(x + 2, y, y + h - 1, col);
+            disp->drawHLine(x, x + 2, y, col);
+            disp->drawHLine(x, x + 2, y + h - 1, col);
         }
     }
 
     /* Draw 4px-wide curved parenthesis of height h */
-    void drawParen(UI_Display *disp, int x, int y, int h, bool right, uint8_t col) const {
+    void drawParen(flint::gfx::Canvas *disp, int x, int y, int h, bool right, flint::gfx::Color col) const {
         if (h < 5) h = 5;
         if (h <= 10) {
             if (!right) {
-                disp->draw_point((uint32_t)(x + 2), (uint32_t)y, col);
-                disp->draw_vline(x + 1, y + 1, y + h - 2, col);
-                disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + h - 1), col);
+                disp->drawPoint((x + 2), y, col);
+                disp->drawVLine(x + 1, y + 1, y + h - 2, col);
+                disp->drawPoint((x + 2), (y + h - 1), col);
             } else {
-                disp->draw_point((uint32_t)(x + 1), (uint32_t)y, col);
-                disp->draw_vline(x + 2, y + 1, y + h - 2, col);
-                disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 1), col);
+                disp->drawPoint((x + 1), y, col);
+                disp->drawVLine(x + 2, y + 1, y + h - 2, col);
+                disp->drawPoint((x + 1), (y + h - 1), col);
             }
             return;
         }
         if (!right) {
-            disp->draw_vline(x + 1, y + 2, y + h - 3, col);
-            disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + 1), col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)y, col);
-            disp->draw_point((uint32_t)(x + 2), (uint32_t)(y + h - 2), col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)(y + h - 1), col);
+            disp->drawVLine(x + 1, y + 2, y + h - 3, col);
+            disp->drawPoint((x + 2), (y + 1), col);
+            disp->drawPoint((x + 3), y, col);
+            disp->drawPoint((x + 2), (y + h - 2), col);
+            disp->drawPoint((x + 3), (y + h - 1), col);
         } else {
-            disp->draw_vline(x + 2, y + 2, y + h - 3, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + 1), col);
-            disp->draw_point((uint32_t)x, (uint32_t)y, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 2), col);
-            disp->draw_point((uint32_t)x, (uint32_t)(y + h - 1), col);
+            disp->drawVLine(x + 2, y + 2, y + h - 3, col);
+            disp->drawPoint((x + 1), (y + 1), col);
+            disp->drawPoint(x, y, col);
+            disp->drawPoint((x + 1), (y + h - 2), col);
+            disp->drawPoint(x, (y + h - 1), col);
         }
     }
 
     /* Draw 5px-wide curly brace of height h */
-    void drawBrace(UI_Display *disp, int x, int y, int h, bool right, uint8_t col) const {
+    void drawBrace(flint::gfx::Canvas *disp, int x, int y, int h, bool right, flint::gfx::Color col) const {
         if (h < 7) h = 7;
         int mid = y + h / 2;
         if (!right) {
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)y, col);
-            disp->draw_vline(x + 2, y + 1, mid - 1, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)mid, col);
-            disp->draw_vline(x + 2, mid + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 3), y, col);
+            disp->drawVLine(x + 2, y + 1, mid - 1, col);
+            disp->drawPoint((x + 1), mid, col);
+            disp->drawVLine(x + 2, mid + 1, y + h - 2, col);
+            disp->drawPoint((x + 3), (y + h - 1), col);
         } else {
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)y, col);
-            disp->draw_vline(x + 2, y + 1, mid - 1, col);
-            disp->draw_point((uint32_t)(x + 3), (uint32_t)mid, col);
-            disp->draw_vline(x + 2, mid + 1, y + h - 2, col);
-            disp->draw_point((uint32_t)(x + 1), (uint32_t)(y + h - 1), col);
+            disp->drawPoint((x + 1), y, col);
+            disp->drawVLine(x + 2, y + 1, mid - 1, col);
+            disp->drawPoint((x + 3), mid, col);
+            disp->drawVLine(x + 2, mid + 1, y + h - 2, col);
+            disp->drawPoint((x + 1), (y + h - 1), col);
         }
     }
 
     /* Tall curved vector integral sign ∫ inside [x..x+7, y0..y1] */
-    void drawIntegralSign(UI_Display *disp, int x, int y0, int y1, uint8_t col) const {
+    void drawIntegralSign(flint::gfx::Canvas *disp, int x, int y0, int y1, flint::gfx::Color col) const {
         if (y1 - y0 < 12) y1 = y0 + 12;
         int stem_x = x + 3;
         /* Top-right hook */
-        disp->draw_point((uint32_t)(stem_x + 3), (uint32_t)(y0 + 1), col);
-        disp->draw_point((uint32_t)(stem_x + 2), (uint32_t)y0, col);
-        disp->draw_point((uint32_t)(stem_x + 1), (uint32_t)y0, col);
-        disp->draw_point((uint32_t)(stem_x + 1), (uint32_t)(y0 + 1), col);
+        disp->drawPoint((stem_x + 3), (y0 + 1), col);
+        disp->drawPoint((stem_x + 2), y0, col);
+        disp->drawPoint((stem_x + 1), y0, col);
+        disp->drawPoint((stem_x + 1), (y0 + 1), col);
         /* Vertical stem (slight italic lean) */
-        disp->draw_vline(stem_x + 1, y0 + 1, y0 + 3, col);
-        disp->draw_vline(stem_x, y0 + 3, y1 - 3, col);
-        disp->draw_vline(stem_x - 1, y1 - 3, y1 - 1, col);
+        disp->drawVLine(stem_x + 1, y0 + 1, y0 + 3, col);
+        disp->drawVLine(stem_x, y0 + 3, y1 - 3, col);
+        disp->drawVLine(stem_x - 1, y1 - 3, y1 - 1, col);
         /* Bottom-left hook */
-        disp->draw_point((uint32_t)(stem_x - 1), (uint32_t)y1, col);
-        disp->draw_point((uint32_t)(stem_x - 2), (uint32_t)y1, col);
-        disp->draw_point((uint32_t)(stem_x - 3), (uint32_t)(y1 - 1), col);
+        disp->drawPoint((stem_x - 1), y1, col);
+        disp->drawPoint((stem_x - 2), y1, col);
+        disp->drawPoint((stem_x - 3), (y1 - 1), col);
     }
 
     /* Vector Sigma ∑ or Pi ∏ centered at [x..x+w-1, y0..y1] */
-    void drawBigOp(UI_Display *disp, int x, int y0, int w, int h, bool is_prod, uint8_t col) const {
+    void drawBigOp(flint::gfx::Canvas *disp, int x, int y0, int w, int h, bool is_prod, flint::gfx::Color col) const {
         int y1 = y0 + h - 1;
         int x1 = x + w - 1;
         if (is_prod) {
-            disp->draw_hline(x, x1, y0, col);
-            disp->draw_vline(x + 2, y0, y1, col);
-            disp->draw_vline(x1 - 2, y0, y1, col);
-            disp->draw_hline(x + 1, x + 3, y1, col);
-            disp->draw_hline(x1 - 3, x1 - 1, y1, col);
+            disp->drawHLine(x, x1, y0, col);
+            disp->drawVLine(x + 2, y0, y1, col);
+            disp->drawVLine(x1 - 2, y0, y1, col);
+            disp->drawHLine(x + 1, x + 3, y1, col);
+            disp->drawHLine(x1 - 3, x1 - 1, y1, col);
         } else {
             int mid = y0 + h / 2;
-            disp->draw_hline(x, x1, y0, col);
-            disp->draw_point((uint32_t)x1, (uint32_t)(y0 + 1), col);
-            disp->draw_line((uint32_t)x, (uint32_t)y0, (uint32_t)(x + w / 2), (uint32_t)mid, col);
-            disp->draw_line((uint32_t)(x + w / 2), (uint32_t)mid, (uint32_t)x, (uint32_t)y1, col);
-            disp->draw_hline(x, x1, y1, col);
-            disp->draw_point((uint32_t)x1, (uint32_t)(y1 - 1), col);
+            disp->drawHLine(x, x1, y0, col);
+            disp->drawPoint(x1, (y0 + 1), col);
+            disp->drawLine(x, y0, (x + w / 2), mid, col);
+            disp->drawLine((x + w / 2), mid, x, y1, col);
+            disp->drawHLine(x, x1, y1, col);
+            disp->drawPoint(x1, (y1 - 1), col);
         }
     }
 
@@ -1625,7 +1625,7 @@ struct PrettyCtx {
         nd.base = (int16_t)(nd.h / 2 + 3);
     }
 
-    __attribute__((noinline)) void drawMatrix(UI_Display *disp, int id, int x, int top_y, uint8_t col) const {
+    __attribute__((noinline)) void drawMatrix(flint::gfx::Canvas *disp, int id, int x, int top_y, flint::gfx::Color col) const {
         const PrettyNode &nd = nodes[id];
         int col_w[PRETTY_MATRIX_COLUMNS] = {0};
         int nrows = 0;
@@ -1653,7 +1653,7 @@ struct PrettyCtx {
         drawBracket(disp, x + nd.w - 3, top_y, nd.h, true, col);
     }
 
-    void draw(UI_Display *disp, int id, int x, int baseline_y, bool small, uint8_t col) const {
+    void draw(flint::gfx::Canvas *disp, int id, int x, int baseline_y, bool small, flint::gfx::Color col) const {
         if (id < 0) return;
         const PrettyNode &nd = nodes[id];
         uint8_t fsz = small ? 8 : 12;
@@ -1676,7 +1676,7 @@ struct PrettyCtx {
             break;
 
         case NK_UNARY:
-            disp->draw_char_ascii(x, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, -1);
+            disp->drawCharAscii(x, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, flint::gfx::Color::None);
             draw(disp, nd.a, x + 6, baseline_y, small, col);
             break;
 
@@ -1685,9 +1685,9 @@ struct PrettyCtx {
             if (nd.sym_or_op == '\'') {
                 int px = x + nodes[nd.a].w + 1;
                 int py = baseline_y - ch_base;
-                disp->draw_vline(px, py, py + 2, col);
+                disp->drawVLine(px, py, py + 2, col);
             } else {
-                disp->draw_char_ascii(x + nodes[nd.a].w, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, -1);
+                disp->drawCharAscii(x + nodes[nd.a].w, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, flint::gfx::Color::None);
             }
             break;
 
@@ -1699,7 +1699,7 @@ struct PrettyCtx {
                 /* Tight 2px implicit multiplication space */
             } else if (nd.sym_or_op == (uint8_t)(0x80U | SYM_DOT)) {
                 int dy = baseline_y - (small ? 3 : 4);
-                disp->draw_rect(ox + 1, dy, 2, 2, -1, col);
+                disp->drawRect(ox + 1, dy, 2, 2, flint::gfx::Color::None, col);
             } else if (nd.sym_or_op & 0x80U) {
                 const uint8_t sym = nd.sym_or_op & 0x7FU;
                 drawSymGlyph(disp, ox + (op_w - symbolWidth(sym)) / 2, baseline_y, sym, small, col);
@@ -1714,11 +1714,11 @@ struct PrettyCtx {
             } else if (nd.sym_or_op == OP_OR) {
                 drawLitStr(disp, ox + 2, baseline_y - ch_base, "or", fsz, col);
             } else if (nd.sym_or_op == OP_SEMI) {
-                disp->draw_char_ascii(ox + 1, baseline_y - ch_base, ';', fsz, col, -1);
+                disp->drawCharAscii(ox + 1, baseline_y - ch_base, ';', fsz, col, flint::gfx::Color::None);
             } else if (nd.sym_or_op == OP_COMMA) {
-                disp->draw_char_ascii(ox, baseline_y - ch_base, ',', fsz, col, -1);
+                disp->drawCharAscii(ox, baseline_y - ch_base, ',', fsz, col, flint::gfx::Color::None);
             } else {
-                disp->draw_char_ascii(ox + 2, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, -1);
+                disp->drawCharAscii(ox + 2, baseline_y - ch_base, (char)nd.sym_or_op, fsz, col, flint::gfx::Color::None);
             }
             draw(disp, nd.b, ox + op_w, baseline_y, small, col);
             break;
@@ -1732,7 +1732,7 @@ struct PrettyCtx {
             int n_base = bar_y - 2 - (nodes[nd.a].h - nodes[nd.a].base);
             int d_base = bar_y + 3 + nodes[nd.b].base;
             draw(disp, nd.a, nx, n_base, true, col);
-            disp->draw_hline(x + 1, x + nd.w - 2, bar_y, col);
+            disp->drawHLine(x + 1, x + nd.w - 2, bar_y, col);
             draw(disp, nd.b, dx, d_base, true, col);
             break;
         }
@@ -1766,18 +1766,18 @@ struct PrettyCtx {
                 int ibase = hook_y - 1 - (nodes[nd.b].h - nodes[nd.b].base);
                 draw(disp, nd.b, x, ibase, true, col);
             }
-            disp->draw_line((uint32_t)rx, (uint32_t)hook_y, (uint32_t)(rx + 2), (uint32_t)hook_y, col);
-            disp->draw_line((uint32_t)(rx + 2), (uint32_t)hook_y, (uint32_t)(rx + 4), (uint32_t)by, col);
-            disp->draw_line((uint32_t)(rx + 4), (uint32_t)by, (uint32_t)(rx + 7), (uint32_t)oy, col);
-            disp->draw_hline(rx + 7, x + nd.w - 1, oy, col);
+            disp->drawLine(rx, hook_y, (rx + 2), hook_y, col);
+            disp->drawLine((rx + 2), hook_y, (rx + 4), by, col);
+            disp->drawLine((rx + 4), by, (rx + 7), oy, col);
+            disp->drawHLine(rx + 7, x + nd.w - 1, oy, col);
             draw(disp, nd.a, rx + 8, baseline_y, small, col);
             break;
         }
 
         case NK_ABS:
-            disp->draw_vline(x + 1, top_y, top_y + nd.h - 1, col);
+            disp->drawVLine(x + 1, top_y, top_y + nd.h - 1, col);
             draw(disp, nd.a, x + 3, baseline_y, small, col);
-            disp->draw_vline(x + nd.w - 2, top_y, top_y + nd.h - 1, col);
+            disp->drawVLine(x + nd.w - 2, top_y, top_y + nd.h - 1, col);
             break;
 
         case NK_PAREN:
@@ -1793,7 +1793,7 @@ struct PrettyCtx {
             cx += 4;
             for (int c = nd.a; c >= 0; c = nodes[c].next) {
                 if (c != nd.a) {
-                    disp->draw_char_ascii(cx, baseline_y - ch_base, ',', fsz, col, -1);
+                    disp->drawCharAscii(cx, baseline_y - ch_base, ',', fsz, col, flint::gfx::Color::None);
                     cx += 6;
                 }
                 draw(disp, c, cx, baseline_y, small, col);
@@ -1810,7 +1810,7 @@ struct PrettyCtx {
             cx += 4;
             for (int c = nd.b; c >= 0; c = nodes[c].next) {
                 if (c != nd.b) {
-                    disp->draw_char_ascii(cx, baseline_y - ch_base, ',', fsz, col, -1);
+                    disp->drawCharAscii(cx, baseline_y - ch_base, ',', fsz, col, flint::gfx::Color::None);
                     cx += 6;
                 }
                 draw(disp, c, cx, baseline_y, small, col);
@@ -1830,7 +1830,7 @@ struct PrettyCtx {
             int cx = x + 4;
             for (int c = nd.a; c >= 0; c = nodes[c].next) {
                 if (c != nd.a) {
-                    disp->draw_char_ascii(cx, baseline_y - ch_base, ',', fsz, col, -1);
+                    disp->drawCharAscii(cx, baseline_y - ch_base, ',', fsz, col, flint::gfx::Color::None);
                     cx += 6;
                 }
                 draw(disp, c, cx, baseline_y, small, col);
@@ -1846,7 +1846,7 @@ struct PrettyCtx {
             if (nd.a < 0) cx += 2;
             for (int c = nd.a; c >= 0; c = nodes[c].next) {
                 if (c != nd.a) {
-                    disp->draw_char_ascii(cx, baseline_y - ch_base, ',', fsz, col, -1);
+                    disp->drawCharAscii(cx, baseline_y - ch_base, ',', fsz, col, flint::gfx::Color::None);
                     cx += 6;
                 }
                 draw(disp, c, cx, baseline_y, small, col);
@@ -1879,7 +1879,7 @@ struct PrettyCtx {
             draw(disp, nd.a, bx, baseline_y, small, col);
             if (nd.b >= 0) {
                 int dx = bx + nodes[nd.a].w + 3;
-                disp->draw_char_ascii(dx, baseline_y - ch_base, 'd', fsz, col, -1);
+                disp->drawCharAscii(dx, baseline_y - ch_base, 'd', fsz, col, flint::gfx::Color::None);
                 draw(disp, nd.b, dx + 6, baseline_y, small, col);
             }
             break;
@@ -1916,7 +1916,7 @@ struct PrettyCtx {
                 }
                 draw(disp, nd.b, lx, lbase, true, col);
                 if (nd.c >= 0) {
-                    disp->draw_char_ascii(lx + nodes[nd.b].w, lbase - 6, '=', 8, col, -1);
+                    disp->drawCharAscii(lx + nodes[nd.b].w, lbase - 6, '=', 8, col, flint::gfx::Color::None);
                     draw(disp, nd.c, lx + nodes[nd.b].w + 6, lbase, true, col);
                 }
             }
@@ -1940,9 +1940,9 @@ struct PrettyCtx {
             if (nd.sym_or_op != 0) {
                 int dx = px + nodes[nd.c].w;
                 int dy = sbase - 6;
-                disp->draw_hline(dx + 1, dx + 3, dy + 1, col);
+                disp->drawHLine(dx + 1, dx + 3, dy + 1, col);
                 if (nd.sym_or_op == 1) {
-                    disp->draw_vline(dx + 2, dy, dy + 2, col);
+                    disp->drawVLine(dx + 2, dy, dy + 2, col);
                 }
             }
             draw(disp, nd.a, x + col_w + 3, baseline_y, small, col);
@@ -1962,16 +1962,16 @@ struct PrettyCtx {
             /* Numerator: d or d^n */
             int nx = x + (frac_w - num_w) / 2;
             int n_base = bar_y - 4;
-            disp->draw_char_ascii(nx, n_base - 6, 'd', 8, col, -1);
+            disp->drawCharAscii(nx, n_base - 6, 'd', 8, col, flint::gfx::Color::None);
             if (nd.c >= 0) {
                 draw(disp, nd.c, nx + 6, n_base - 2, true, col);
             }
             /* Bar */
-            disp->draw_hline(x + 1, x + frac_w - 2, bar_y, col);
+            disp->drawHLine(x + 1, x + frac_w - 2, bar_y, col);
             /* Denominator: dx or dx^n */
             int dx = x + (frac_w - den_w) / 2;
             int d_base = bar_y + 3 + nodes[nd.b].base + ord_above;
-            disp->draw_char_ascii(dx, d_base - 6, 'd', 8, col, -1);
+            disp->drawCharAscii(dx, d_base - 6, 'd', 8, col, flint::gfx::Color::None);
             draw(disp, nd.b, dx + 6, d_base, true, col);
             if (nd.c >= 0) {
                 draw(disp, nd.c, dx + 6 + nodes[nd.b].w, d_base - 2, true, col);
@@ -2050,15 +2050,15 @@ static bool matchIdentInList(const char *tok, size_t len,
 }
 
 static __attribute__((noinline)) void
-renderPrettyPlainFallback(UI_Display *disp, const char *expr,
+renderPrettyPlainFallback(flint::gfx::Canvas *disp, const char *expr,
                           int vx, int vy, int vw, int vh,
                           int pan_x, CalcPrettyAlign align,
-                          bool small_root, uint8_t fg,
+                          bool small_root, flint::gfx::Color fg,
                           CalcPrettyBounds *out_bounds) {
     uint8_t fsz = small_root ? 8 : 12;
     char plain[256];
     calcFormatPlainDisplay(expr, plain, sizeof(plain));
-    int tw = disp->measure_text_px(plain, fsz);
+    int tw = disp->measureTextPx(plain, fsz);
     if (out_bounds != NULL) {
         out_bounds->width = tw;
         out_bounds->height = (int)fsz;
@@ -2073,7 +2073,7 @@ renderPrettyPlainFallback(UI_Display *disp, const char *expr,
     } else if (align == PRETTY_ALIGN_CENTER) {
         draw_x = vx + 4 - pan_x;
     }
-    disp->draw_text_raw(draw_x, vy + (vh - (int)fsz) / 2, fsz, fg, -1, plain);
+    disp->drawTextRaw(draw_x, vy + (vh - (int)fsz) / 2, fsz, fg, flint::gfx::Color::None, plain);
 }
 
 } /* namespace */
@@ -2151,10 +2151,10 @@ bool calcPrettyMeasure(const char *expr, bool small_root, CalcPrettyBounds *out_
     return root >= 0;
 }
 
-void calcPrettyRenderEx(UI_Display *disp, const char *expr,
+void calcPrettyRenderEx(flint::gfx::Canvas *disp, const char *expr,
                         int vx, int vy, int vw, int vh,
                         int pan_x, int pan_y,
-                        CalcPrettyAlign align, bool small_root, uint8_t fg,
+                        CalcPrettyAlign align, bool small_root, flint::gfx::Color fg,
                         CalcPrettyBounds *out_bounds) {
     if (out_bounds != NULL) {
         out_bounds->width = 0;
@@ -2201,12 +2201,12 @@ void calcPrettyRenderEx(UI_Display *disp, const char *expr,
     releasePrettyCtx(ctx, owned);
 }
 
-void calcPrettyRender(UI_Display *disp, const char *expr,
+void calcPrettyRender(flint::gfx::Canvas *disp, const char *expr,
                       int vx, int vy, int vw, int vh,
                       int pan_x, int pan_y,
                       CalcPrettyBounds *out_bounds) {
     calcPrettyRenderEx(disp, expr, vx, vy, vw, vh, pan_x, pan_y,
-                       PRETTY_ALIGN_CENTER, false, UI_COL_INK, out_bounds);
+                       PRETTY_ALIGN_CENTER, false, flint::gfx::Color::Ink, out_bounds);
 }
 
 void calcPrettyReleaseCache(void) {

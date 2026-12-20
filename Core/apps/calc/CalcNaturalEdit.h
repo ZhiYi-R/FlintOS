@@ -4,8 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "SystemUI.h"
-#include "UICore.h"
+#include "gfx/Canvas.hpp"
 
 /*
  * HP Prime-style 2D structured natural math editor for FlintOS Calc.
@@ -175,10 +174,10 @@ struct CalcNaturalEditor {
     bool fromString(const char *expr);
     bool insertParsedString(const char *expr);
 
-    /* Layout & 4bpp rendering */
+    /* Layout & Canvas rendering */
     void ensureLayout();
     int desiredBoxHeight(int min_h = 20, int max_h = 58);
-    void render(UI_Display *disp, int bx, int by, int bw, int bh,
+    void render(flint::gfx::Canvas *disp, int bx, int by, int bw, int bh,
                 bool focused, bool cursor_visible);
 
 private:
@@ -203,9 +202,9 @@ private:
     void measureItem(int16_t item_id, bool small, int depth);
     void placeRow(int16_t row_id, int x, int baseline, bool small, int depth);
     void placeItem(int16_t item_id, int x, int baseline, bool small, int depth);
-    void drawRow(UI_Display *disp, int16_t row_id, int ox, int oy,
+    void drawRow(flint::gfx::Canvas *disp, int16_t row_id, int ox, int oy,
                  bool small, bool focused, int depth) const;
-    void drawItem(UI_Display *disp, int16_t item_id, int ox, int oy,
+    void drawItem(flint::gfx::Canvas *disp, int16_t item_id, int ox, int oy,
                   bool small, bool focused, int depth) const;
 
     /* Serialization internals */
@@ -216,6 +215,6 @@ private:
 };
 
 /* Draws a 2D template icon inside (x, y, w, h) for the SHIFT+F1 template picker. */
-void calcNatDrawTemplateIcon(UI_Display *disp, NatTemplateId id,
-                             int x, int y, int w, int h, uint8_t fg);
+void calcNatDrawTemplateIcon(flint::gfx::Canvas *disp, NatTemplateId id,
+                             int x, int y, int w, int h, flint::gfx::Color fg);
 const char *calcNatTemplateName(NatTemplateId id, bool chinese = false);
