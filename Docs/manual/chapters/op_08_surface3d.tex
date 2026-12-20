@@ -3,13 +3,13 @@
 % ============================================================================
 \chapter{独立 3D 曲面绘图应用（Surface）}
 
-\textbf{3D 绘图（Surface）} 是独立于 Calc 与 Giac CAS 的三维显式曲面 $z = f(x,y)$ 绘制应用，可从桌面 \softkey{F1}\;\texttt{应用} 页选择\textbf{3D绘图}（或按数字键 \key{3}）启动。
+\textbf{3D 绘图（Surface）} 是独立于 Calc 与 Giac CAS 的三维显式曲面 $z = f(x,y)$ 绘制应用，可从桌面 \softkey{F1}\;\texttt{应用} 页选择\textbf{3D绘图}或按数字键 \key{3} 启动。
 
 \section{采样网格、引擎特性与内置预设}
 
-3D 应用内置独立的快速 RPN 表达式求值器（上限 72 操作码、16 常量、95 字符，支持函数清单见《函数手册》第 5 章）。\textbf{所有三角函数固定采用弧度制（RAD）}。
+3D 应用内置独立的本地表达式求值器（表达式最长 95 字符，支持的函数见《函数手册》第 5 章）。\textbf{所有三角函数固定采用弧度制（RAD）}。
 
-曲面在方形定义域 $[-R, +R] \times [-R, +R]$（$R \in \{1, 2, 4, 8, 16\}$，默认 $\pm 4$）上采样 $25\times 25$ 个顶点构成 $24\times 24$ 个四边形面片；采用由远及近的平行投影画家算法绘制，按高度归一化并预计算 16 级灰度填充，支持叠加网格线框，并检测定义域外空洞与分母过零变号（遇到奇异面时断开面片）。
+曲面在方形定义域 $[-R, +R] \times [-R, +R]$ 上采样 $25\times 25$ 个顶点构成 $24\times 24$ 个四边形面片，其中 $R \in \{1, 2, 4, 8, 16\}$、默认 $\pm 4$。绘制采用由远及近的平行投影画家算法，按高度归一化并以 16 级灰度填充；支持叠加网格线框，并在定义域外空洞或分母过零变号处断开面片。
 
 按 \softkey{F2}\;\texttt{演示} 可在 6 组内置曲面之间轮换（自动将量程复位为 $\pm 4$）：
 \begin{enumerate}
@@ -58,15 +58,15 @@
 \end{table}
 
 \subsection{3D 顶点追踪模式（Trace）}
-按 \softkey{F5}、\key{ENTER} 或 \key{NUM} 进入 3D 追踪后，方向键沿 $25\times 25$ 采样网格顶点移动（\key{$\leftarrow$}/\key{$\rightarrow$} 改变 $x$，\key{$\uparrow$}/\key{$\downarrow$} 改变 $y$），底栏显示坐标 \code{x=... y=... z=...}（定义域外显示「无定义」，超出视口范围显示「超界」）。按 \softkey{F6}\;\texttt{返回} 或 \key{ON/C} 返回环绕视角。
+按 \softkey{F5}、\key{ENTER} 或 \key{NUM} 进入 3D 追踪后，方向键沿 $25\times 25$ 采样网格顶点移动：\key{$\leftarrow$}/\key{$\rightarrow$} 改变 $x$，\key{$\uparrow$}/\key{$\downarrow$} 改变 $y$。底栏显示 \code{x=... y=... z=...}；定义域外显示「无定义」，超出视口显示「超界」。按 \softkey{F6}\;\texttt{返回} 或 \key{ON/C} 返回环绕视角。
 
 \subsection{2D 截面切片模式（Cross-Section Slice）}
-在 Orbit 或 Trace 下按 \key{PLOT} 或 \shiftcombo{F5} 进入 2D 截面切片，沿固定 $y$（\code{X-Z}）或固定 $x$（\code{Y-Z}）按原曲面相同的 Z 轴比例绘制 25 点二维截面（缺失点在顶部标出倒三角）：
+在 Orbit 或 Trace 下按 \key{PLOT} 或 \shiftcombo{F5} 进入 2D 截面切片，沿固定 $y$ 的 \code{X-Z} 平面或固定 $x$ 的 \code{Y-Z} 平面按原曲面相同的 Z 轴比例绘制 25 点二维截面，缺失点在顶部以倒三角标出：
 \begin{itemize}
   \item \softkey{F1}\;\texttt{X-Z} / \softkey{F2}\;\texttt{Y-Z} 切换切片方向；
   \item \key{$\leftarrow$}/\key{$\rightarrow$} 沿当前截面追踪点，\key{$\uparrow$}/\key{$\downarrow$} 移动切片平面，\key{BS} 复位至 $(0,0)$；
   \item \softkey{F3}\;\texttt{首点} / \softkey{F4}\;\texttt{末点} 跳至截面首/尾端点；
-  \item \softkey{F5}\;\texttt{追踪}（或 \key{ENTER}/\key{NUM}）携带当前坐标返回 3D 追踪模式；\softkey{F6}\;\texttt{返回}（或 \key{ON/C}/\key{PLOT}）退出切片。
+  \item \softkey{F5}\;\texttt{追踪}、\key{ENTER} 或 \key{NUM} 携带当前坐标返回 3D 追踪模式；\softkey{F6}\;\texttt{返回}、\key{ON/C} 或 \key{PLOT} 退出切片。
 \end{itemize}
 
 \subsection{表达式编辑器（\softkey{F1}\;\texttt{编辑} / \key{SYMB}）}

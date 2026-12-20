@@ -17,45 +17,55 @@
     \midrule
     处理器 & Freescale STMP3770（ARM926EJ-S，32 位小端序，软浮点，ARM/Thumb 混合编译）。 \\
     \rowcolor{exRowAlt}
-    时钟与 DVFS & 480\,MHz PLL，三档动态电压频率调节（\textbf{432\,MHz} / \textbf{288\,MHz} / \textbf{144\,MHz}），正常运行时 \code{HCLK = CPU/2}；支持空闲降频与 ARM926 WFI。 \\
+    时钟与 DVFS & 480\,MHz PLL，三档动态电压频率调节（\textbf{320\,MHz} / \textbf{262\,MHz} / \textbf{131\,MHz}），正常运行时 \code{HCLK = CPU/2}；支持空闲降频与 ARM926 WFI 低功耗休眠。 \\
     片上 SRAM & \textbf{512\,KiB}（\code{0x00000000..0x0007FFFF}），用于 Bootloader 栈、DMA 缓冲、虚拟内存页缓存与 ZRAM 压缩池。 \\
     \rowcolor{exRowAlt}
-    NAND Flash & \textbf{128\,MiB}（1024 块 $\times$ 64 页/块 $\times$ 2048\,B/页，GPMI + 硬件 ECC8）；用户区使用 Dhara FTL 与 FatFs（2048\,B 扇区，GBK 编码，支持最长 255 字符长文件名与 TRIM）。 \\
-    显示屏 & ST7586S 控制器，\textbf{256 $\times$ 127} 像素，\textbf{4bpp（16 级灰度）}，LCDIF 24\,MHz + DMA 双缓冲交替刷新；像素区上方含 4 格电池及 7 枚硬件状态指示符。 \\
+    NAND Flash & \textbf{128\,MiB}，共 1024 块、每块 64 页、每页 2048\,B，带硬件 ECC8 纠错；用户区使用 Dhara FTL 与 FatFs（2048\,B 扇区，GBK 编码，支持 255 字符长文件名与 TRIM）。 \\
+    显示屏 & ST7586S 控制器，\textbf{256 $\times$ 127} 像素、4bpp（16 级灰度），LCD 控制器 24\,MHz DMA 双缓冲刷新；像素区上方含 4 格电池及 7 枚状态指示符。 \\
     \rowcolor{exRowAlt}
-    键盘 & 10 行 $\times$ 5 列矩阵（50 键）加独立 \key{ON/C} 键（共 51 键），100\,Hz 扫描、防鬼影预充与 32 项按键环形队列。 \\
+    键盘 & 50 键（10$\times$5 矩阵）加独立 \key{ON/C} 键，共 51 键；100\,Hz 扫描、防鬼影预充与 32 项按键环形队列。 \\
     实时时钟（RTC） & 电池维持掉电走时，存在外部 32.768\,kHz 晶振时自动切换；关机前同步寄存器。 \\
     \rowcolor{exRowAlt}
     USB 接口 & TinyUSB 复合设备（CDC-ACM 虚拟串口 + MSC 大容量存储），\code{VID:PID = CAFE:4003}；片内 ROM 恢复模式为 HID \code{066F:3770}。 \\
-    内核与 CAS & Bootloader（1000\,Hz Tick）+ System FreeRTOS（100\,Hz Tick）；裁剪版 Giac 1.4.9 与 LibTomMath。 \\
+    内核与 CAS & Bootloader 与 System FreeRTOS（节拍分别为 1000\,Hz 与 100\,Hz）；裁剪版 Giac 1.4.9 与 LibTomMath。 \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \section{动态电压频率调节（DVFS）与低电保护}
 
-Bootloader 根据供电来源与电池电压动态选择 CPU 性能档位（表~\ref{tab:dvfs}），并配合电压迟滞与硬件欠压（Brownout）中断保护系统稳定运行。
+Bootloader 根据供电来源、负载与电池电压动态选择表~\ref{tab:dvfs} 中的性能档位，并配合硬件欠压中断防止掉电复位。
 
 \begin{table}[htbp]
   \centering
-  \caption{STMP3770 三档 DVFS 电压与频率阈值}
+  \caption{STMP3770 三档 DVFS 电压与频率规格}
   \label{tab:dvfs}
-  \begin{tabularx}{\linewidth}{@{}L{28mm}C{20mm}C{24mm}C{24mm}X@{}}
+  \begin{tabularx}{\linewidth}{@{}L{28mm}C{26mm}C{24mm}X@{}}
     \toprule
-    \tableheaderrow \thcell{性能档位} & \thcell{VDDD 电压} & \thcell{最高 CPU / HCLK} & \thcell{启动选档条件} & \thcell{运行期切换迟滞阈值} \\
+    \tableheaderrow \thcell{性能档位} & \thcell{VDDD 目标电压} & \thcell{CPU / HCLK} & \thcell{说明} \\
     \midrule
-    \textbf{高性能（HIGH）} & 1475\,mV & 432 / 216\,MHz & USB 5V 或 $\ge 1220$\,mV & 低于 $1180$\,mV 降至 MID；达到 $\ge 1260$\,mV 且无欠压锁时回升 \\
+    \textbf{P3 高性能} & 1450\,mV & 320 / 160\,MHz & USB 5V 或高负载/计算提示时启用，受温升与欠压保护约束 \\
     \rowcolor{exRowAlt}
-    \textbf{平衡（MID）} & 1375\,mV & 288 / 144\,MHz & $1080\text{--}1219$\,mV & 低于 $1050$\,mV 降至 LOW；达到 $\ge 1130$\,mV 且 5\,s 冷却结束后回升 \\
-    \textbf{低电（LOW）} & 1300\,mV & 144 / 72\,MHz & $< 1080$\,mV & 开机后首 1\,s 保持分频保护，待 FTL 与 LCD 电荷泵稳定后释放 \\
+    \textbf{P2 平衡} & 1300\,mV & 262 / 131\,MHz & 交互操作与常规负载档位，与 P1 共用分频基准可无毛刺切换 \\
+    \textbf{P1 巡航/低功耗} & 1200\,mV / 1300\,mV & 131 / 65\,MHz & 电池下 1200\,mV、USB 下 1300\,mV；开机首 1\,s 及低功耗模式锁定此档 \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \begin{itemize}
-  \item \textbf{纯 USB 供电识别}：LRADC 通道 7 以 8\,mV 步进监测电池电压。读数低于 \textbf{400\,mV} 时判定为未装电池的纯 USB 供电，顶栏显示 \code{USB}，且自动关机计时器暂停。
-  \item \textbf{省电模式}：在桌面 \softkey{F5}\;\texttt{设置} 中可选择 \textbf{关}（活跃不分频、不进 WFI）、\textbf{节能 (S)}（默认，空闲时 CPU 10 分频并进入 WFI）或 \textbf{低功耗 (L)}（活跃 3 分频、空闲 10 分频并进入 WFI）。
-  \item \textbf{低电关机保护}：系统设有三层低电关机条件。第一，System UI 监测到电池电压处于 $400\text{--}950$\,mV 持续 15 秒时保存配置、同步 FTL 后关机；第二，Bootloader 在无 USB 5V 时连续 3 次 3\,s 采样低于 $880$\,mV（约 9\,s）时直接关机；第三，触发硬件欠压中断或冷却期内电压低于 $900$\,mV（高频欠压时低于 $1000$\,mV）时降频并在连续确认后关机。
+  \item \textbf{USB 5V 供电与待机}：Bootloader 通过电源状态寄存器检测有效 USB 5V（未装电池时读数低于 400\,mV 亦判定为外接供电），顶栏显示 \code{USB}。外接供电下触发自动关机超时或手动关机时，设备进入熄屏低功耗待机并保持 USB 通信，按任意键唤醒并保留当前应用；待机期间断开 USB 且装有电池时自动转入真关机。
+  \item \textbf{省电模式}：在 \softkey{F5}\;\texttt{设置} 中提供三档：
+  \begin{itemize}[itemsep=0.05em, topsep=0.1em]
+    \item \textbf{性能}：保持安全上限频率，不启用空闲降频。
+    \item \textbf{自动调频 (S)}：默认选项，按交互提示与 CPU 占用率在 P1--P3 间动态升降频，空闲时降频并进入 WFI 低功耗休眠。
+    \item \textbf{低功耗 (L)}：锁定 P1 档，空闲时降频并进入 WFI 低功耗休眠。
+  \end{itemize}
+  \item \textbf{低电关机保护}：满足以下任一条件时自动保存配置、同步 FTL 后关机：
+  \begin{itemize}[itemsep=0.05em, topsep=0.1em]
+    \item 电池电压处于 $400\text{--}950$\,mV 持续 15\,s；
+    \item 无 USB 5V 且连续 3 次 3\,s 采样（共 9\,s）低于 $880$\,mV；
+    \item 触发硬件欠压中断，或冷却期内电压低于 $900$\,mV（多次欠压时低于 $1000$\,mV）。
+  \end{itemize}
 \end{itemize}
 
 \section{虚拟内存与 NAND Flash 分区}
@@ -70,11 +80,11 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。FlintOS 利用 ARM926EJ-S MMU 的 1\,K
   ]
     \node[font=\sffamily\bfseries\footnotesize, text=exNavy] at (2.35, 4.55) {物理片上 SRAM（512 KiB）};
     \node[box, fill=exTint, minimum width=4.7cm, minimum height=1.28cm] (sram_vrom) at (2.35, 3.52)
-      {\textbf{VROM 缓存：176 KiB}\\（88 槽 $\times$ 2\,KiB；前 16\,KiB 常驻锁定，\\64 槽 Active + 16 槽 Probation）};
+      {\textbf{VROM 缓存：176 KiB}\\88 槽 $\times$ 2\,KiB，前 24\,KiB 热点常驻};
     \node[box, fill=exTipBg, minimum width=4.7cm, minimum height=0.72cm] (sram_vram) at (2.35, 2.40)
-      {\textbf{VRAM 缓存：40 KiB}（40 $\times$ 1\,KiB LRU）};
+      {\textbf{VRAM 缓存：40 KiB}（40 $\times$ 1\,KiB）};
     \node[box, fill=exWarnBg, minimum width=4.7cm, minimum height=0.92cm] (sram_zram) at (2.35, 1.48)
-      {\textbf{ZRAM 物理压缩池：92 KiB}\\MiniLZO + TLSF $\rightarrow$ 512\,KiB 虚拟容量};
+      {\textbf{ZRAM 压缩池：92 KiB}\\MiniLZO 压缩 $\rightarrow$ 512\,KiB 虚拟容量};
     \node[box, fill=exCodeBg, minimum width=4.7cm, minimum height=0.80cm] (sram_boot) at (2.35, 0.50)
       {\textbf{Bootloader 内核、DMA 与模式栈}\\（余下 204\,KiB）};
 
@@ -82,7 +92,7 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。FlintOS 利用 ARM926EJ-S MMU 的 1\,K
     \node[box, fill=exTint, minimum width=4.8cm, minimum height=1.28cm] (virt_vrom) at (8.20, 3.52)
       {\textbf{VROM：\texttt{0x00100000}（映射 6 MiB）}\\只读代码 / 字库 / \texttt{.rodata}\\（含 EE 公式与 Giac 符号表）};
     \node[box, fill=exDangerBg, minimum width=4.8cm, minimum height=0.72cm] (virt_slab) at (8.20, 2.40)
-      {\textbf{Giac Slab：\texttt{0x02000000..6FFF}}\\28\,KiB 保留区（\texttt{tab16/24/32}）};
+      {\textbf{CAS 小对象池：\texttt{0x02000000..6FFF}}\\28\,KiB 固定保留区};
     \node[box, fill=exTipBg, minimum width=4.8cm, minimum height=0.92cm] (virt_vram) at (8.20, 1.48)
       {\textbf{片上 VRAM：\texttt{0x02007000..7FFFF}}\\\texttt{.data/.bss}（显存+28K CAS 栈）+ 堆};
     \node[box, fill=exWarnBg, minimum width=4.8cm, minimum height=0.80cm] (virt_swap) at (8.20, 0.50)
@@ -90,7 +100,7 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。FlintOS 利用 ARM926EJ-S MMU 的 1\,K
 
     \node[font=\sffamily\bfseries\footnotesize, text=exNavy] at (14.05, 4.55) {128 MiB NAND Flash（1024 块）};
     \node[box, fill=exCodeBg, minimum width=4.6cm, minimum height=0.72cm] (nand_ldr) at (14.05, 3.80)
-      {\textbf{Block 0..23}：NCB / LDLB / DBBT\\+ \texttt{OSLoader.sb}（Block 22）};
+      {\textbf{Block 0..23}：引导元数据\\+ \texttt{OSLoader.sb}（Block 22）};
     \node[box, fill=exTint, minimum width=4.6cm, minimum height=1.12cm] (nand_sys) at (14.05, 2.75)
       {\textbf{Block 31..159（16.125 MiB）}\\Raw VROM：\texttt{FlintOS.sys}（页 1984 起）};
     \node[box, fill=exWarnBg, minimum width=4.6cm, minimum height=0.86cm] (nand_swap) at (14.05, 1.62)
@@ -108,13 +118,9 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。FlintOS 利用 ARM926EJ-S MMU 的 1\,K
   \label{fig:mem-layout}
 \end{figure}
 
-\begin{notebox}[开发者内存布局约定]
-虚拟地址 \code{0x02000000..0x02006FFF}（28\,KiB）固定保留给 Giac CAS 小对象分配池（\code{tab16} 4\,KB、\code{tab24} 12\,KB、\code{tab32} 12\,KB），System 的 \code{.data/.bss} 必须从 \code{0x02007000} 开始。SCons 的 \code{check-memory-layout} 检查会在构建时验证该边界。
-\end{notebox}
-
 \section{HP 39GII 物理键盘与 ALPHA 字符映射}
 
-图~\ref{fig:keypad} 展示了 HP 39GII 全部 51 枚物理按键的排布以及 \akey{ALPHA} 模式下对应的英文字符与标点映射（Calc 与内置终端共用同一套映射）。按一次 \akey{ALPHA} 进入小写锁定（\texttt{a-z}），再按一次切换为大写锁定（\texttt{A-Z}），第三次按关闭；按 \shiftcombo{ALPHA} 可直接开关小写输入。在 \textbf{CAS Catalog} 与 \textbf{EE 公式浏览器} 中可直接按字母对应键进行检索，无需先切换 \akey{ALPHA}。
+图~\ref{fig:keypad} 展示了 HP 39GII 全部 51 枚物理按键的排布以及 \akey{ALPHA} 模式下对应的英文字符与标点映射，Calc 与内置终端共用同一套映射。按一次 \akey{ALPHA} 进入小写锁定 \texttt{a-z}，再按一次切至大写锁定 \texttt{A-Z}，第三次关闭；按 \shiftcombo{ALPHA} 可直接开关小写输入。在 \textbf{CAS 函数目录} 与 \textbf{EE 公式浏览器} 中直接按字母对应键即可检索。
 
 \begin{figure}[H]
   \centering

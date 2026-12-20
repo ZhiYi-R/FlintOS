@@ -3,7 +3,7 @@
 % ============================================================================
 \chapter{Calc 目录精解（上）：微积分、代数、求解与矩阵}
 
-本章与第 3 章涵盖 \key{MATH} 键打开的 \textbf{CAS 函数目录}（共 125 项命令）以及 \softkey{F1}\;\texttt{CAS}、\softkey{F2}\;\texttt{函数}（英文 \texttt{Func}）快捷面板中的全部条目。
+本章与第 3 章涵盖 \key{MATH} 键打开的 \textbf{CAS 函数目录}（共 125 项命令）以及 \softkey{F1}\;\texttt{CAS}、\softkey{F2}\;\texttt{函数}（英文 \texttt{Func}）快捷面板条目。
 
 \section{快捷面板（\softkey{F1}\;\texttt{CAS} 与 \softkey{F2}\;\texttt{函数}）}
 
@@ -42,12 +42,12 @@
 \end{funcdef}
 
 \begin{funcdef}{integrate / int}{int(f, x[, a, b]) \;|\; integrate(f, x[, a, b])}{Calc}
-计算不定积分 $\int f\,dx$（2 参数）或定积分 $\int_a^b f\,dx$（4 参数，支持含 \code{-oo}/\code{oo} 的广义积分及发散判定）。\code{int} 与 \code{integrate} 在 Xcas 模式下等价；Calc 会对符号积分结果自动执行二次化简。\\
+计算 2 参数不定积分 $\int f\,dx$ 或 4 参数定积分 $\int_a^b f\,dx$，支持含 \code{-oo}/\code{oo} 的广义积分及发散判定。\code{int} 与 \code{integrate} 在 Xcas 模式下等价；Calc 会自动对符号积分结果做化简。\\
 \textbf{示例}：\code{int(1/(1+x\^{}2), x)} $\Rightarrow$ \code{atan(x)}；\code{int(exp(-x\^{}2), x, 0, oo)} $\Rightarrow$ \code{sqrt(pi)/2}。
 \end{funcdef}
 
 \begin{funcdef}{limit}{limit(f, x, pt[, dir])}{Calc}
-计算极限 $\lim_{x \to \text{pt}} f(x)$。可选第四参数 \var{dir} 取 \code{1} 求右极限（$x \to \text{pt}^+$），取 \code{-1} 求左极限（$x \to \text{pt}^-$），省略则求双侧极限（左右极限不等时返回 \code{undef}）。亦支持 \code{x=pt} 写法。\\
+计算极限 $\lim_{x \to \text{pt}} f(x)$。可选第四参数 \var{dir} 取 \code{1} 求右极限 $x \to \text{pt}^+$，取 \code{-1} 求左极限 $x \to \text{pt}^-$；省略时求双侧极限，左右极限不等则返回 \code{undef}。亦支持 \code{x=pt} 写法。\\
 \textbf{示例}：\code{limit(sin(x)/x, x, 0)} $\Rightarrow$ \code{1}；\code{limit(1/x, x, 0, 1)} $\Rightarrow$ \code{+infinity}。
 \end{funcdef}
 
@@ -57,7 +57,7 @@
 \end{funcdef}
 
 \begin{funcdef}{taylor}{taylor(f, x=x0, order[, polynom]) \;|\; taylor(f, x, order[, x0])}{Calc}
-按 TI-89/Xcas 兼容格式调用 \code{series} 进行泰勒展开：4 参数写法为 \code{taylor(f, x, order, x0)}（第 3 参数为阶数、第 4 参数为展开点；省略 \var{x0} 时默认为 0）。在末尾附加 \code{polynom} 可直接返回不带 \code{order\_size} 的多项式。注：目录模板预填为 \code{taylor(,x,0,5)}，使用时需将参数调整为 \code{x=0,5} 或 \code{x,5,0}。\\
+计算 \var{f} 在 \var{x0} 处的 \var{order} 阶泰勒展开；4 参数写法 \code{taylor(f, x, order, x0)} 中省略 \var{x0} 时默认为 0。末尾附加 \code{polynom} 可去掉 \code{order\_size} 直接返回多项式。注：目录模板预填为 \code{taylor(,x,0,5)}，使用时需将参数调整为 \code{x=0,5} 或 \code{x,5,0}。\\
 \textbf{示例}：\code{taylor(exp(x), x=0, 4, polynom)} $\Rightarrow$ \code{1+x+x\^{}2/2+x\^{}3/6+x\^{}4/24}。
 \end{funcdef}
 
@@ -112,7 +112,7 @@
 \end{funcdef}
 
 \begin{funcdef}{jacobian}{derive([f1, f2, ...], [x, y, ...])}{Calc / 替代说明}
-当前固件静态词法表未注册 \code{jacobian} 名称。计算向量函数的雅可比矩阵请使用 \cmd{derive([f1,f2], [x,y])} 或 \cmd{diff([f1,f2], [x,y])}。\\
+本固件未提供独立命令 \code{jacobian}。计算向量函数的雅可比矩阵请直接使用 \cmd{derive([f1,f2], [x,y])} 或 \cmd{diff([f1,f2], [x,y])}。\\
 \textbf{示例}：\code{derive([x*y, x\^{}2-y], [x,y])} $\Rightarrow$ \code{[[y, x], [2*x, -1]]}。
 \end{funcdef}
 
@@ -129,7 +129,7 @@
 \end{funcdef}
 
 \begin{funcdef}{expand}{expand(expr)}{Alg}
-展开乘积、幂次与括号，保持分式不通分（词法内置命令）。\\
+展开乘积、幂次与括号，保持分式不通分。\\
 \textbf{示例}：\code{expand((x+y)\^{}3)} $\Rightarrow$ \code{x\^{}3+3*x\^{}2*y+3*x*y\^{}2+y\^{}3}。
 \end{funcdef}
 
@@ -186,7 +186,7 @@
 \end{funcdef}
 
 \begin{funcdef}{fsolve}{fsolve(eq, x, guess\_or\_interval[, solver])}{Solve}
-数值求解非线性方程或方程组。第三参数可为初值（如 \code{1.0}）或区间（如 \code{0..2}）；可选第四参数指定迭代算法（如 \code{brent\_solver}、\code{newton\_solver}、\code{bisection\_solver}，见第 1 章）。\\
+数值求解非线性方程或方程组。第三参数可为初值（如 \code{1.0}）或区间（如 \code{0..2}）；可选第四参数指定迭代算法，例如 \code{brent\_solver}、\code{newton\_solver}、\code{bisection\_solver}（见第 1 章）。\\
 \textbf{示例}：\code{fsolve(cos(x)=x, x, 0..1)} $\Rightarrow$ \code{0.739085133215}。
 \end{funcdef}
 
@@ -196,7 +196,7 @@
 \end{funcdef}
 
 \begin{funcdef}{zeros / czeros}{zeros(expr, x) \;|\; czeros(expr, x)}{Solve}
-求 \var{expr} 关于 \var{x} 的实数零点（\code{zeros}）或复数零点（\code{czeros}），等价于 \code{solve(expr=0, x)} 与 \code{csolve(expr=0, x)}。\\
+\code{zeros} 与 \code{czeros} 分别求 \var{expr} 关于 \var{x} 的实数零点与复数零点，等价于 \code{solve(expr=0, x)} 与 \code{csolve(expr=0, x)}。\\
 \textbf{示例}：\code{zeros(x\^{}3-x, x)} $\Rightarrow$ \code{[-1, 0, 1]}。
 \end{funcdef}
 
@@ -206,7 +206,7 @@
 \end{funcdef}
 
 \begin{funcdef}{isolve}{iegcd / abcuv / ichinrem}{Solve / 替代说明}
-当前固件静态词法表未注册 \code{isolve} 名称。求解线性丢番图方程 $ax+by=c$ 请使用 \cmd{iegcd(a,b)} 或 \cmd{abcuv(a,b,c)}；求解同余方程组请使用 \cmd{ichinrem([r1,m1],[r2,m2])}。\\
+本固件未提供独立命令 \code{isolve}。求解线性丢番图方程 $ax+by=c$ 请使用 \cmd{iegcd(a,b)} 或 \cmd{abcuv(a,b,c)}；求解同余方程组请使用 \cmd{ichinrem([r1,m1],[r2,m2])}。\\
 \textbf{示例}：\code{iegcd(15, 21)} $\Rightarrow$ \code{[3, -2, 3]}（即 $3\cdot 15 - 2\cdot 21 = 3$）。
 \end{funcdef}
 

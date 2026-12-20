@@ -1,13 +1,13 @@
 % ============================================================================
 % 第 7 章：固件 Giac 词法函数索引与未启用命令清单
 % ============================================================================
-\chapter{固件 Giac 词法函数索引与未启用命令清单}
+\chapter{固件 Giac 内置函数索引与未启用命令清单}
 
-FlintOS 内置的 Giac 静态词法函数表包含 1,550 个独立词法名称（共 1,551 项，其中 \code{reverse} 在上游表中重复登记一次）：\textbf{1,464 个}已链接实际实现（第 7.1 节按功能分类列出），\textbf{86 个}对应已移除桌面模块的占位命令，调用时返回 \code{"Not available"}（中文界面显示为「此命令未启用」，第 7.2 节列出）。第 1 章给出的词法分析器内置命令（如 \code{expand}、\code{purge}、\code{mod}、\code{ifte}）同样可用。
+本章列出 FlintOS 中 Giac 引擎的内置函数索引：第 7.1 节收录可用的 \textbf{1,464 项}函数（另加第 1 章列出的核心内置命令），第 7.2 节列出 \textbf{86 项}未启用的桌面扩展命令，调用时返回 \code{"Not available"}（中文界面显示「此命令未启用」）。
 
-\section{固件可用 Giac 词法函数分类索引（共 1,464 项）}
+\section{固件可用 Giac 内置函数索引（1,464 项）}
 
-同一功能的不同大小写写法（如 \code{acos} 与 \code{ACOS}）或双语别名（如 \code{area} 与 \code{aire}）合并列于同一条目中，括号内为兼容别名。在「程序控制流、列表字符串、RPN 栈运算与交互 I/O」分组中，面向桌面图形界面的交互函数（如 \code{click}、\code{inputform}、\code{getKey}）在 FlintOS 上不弹窗，仅作空操作返回。
+同一函数的大小写或双语别名合并列出，括号内为兼容别名（如 \code{acos (ACOS)}、\code{area (aire)}）。面向桌面图形界面的交互函数（如 \code{click}、\code{inputform}、\code{getKey}）在 FlintOS 上无弹窗，直接返回空结果。
 
 \begingroup
 \setlength{\multicolsep}{6pt plus 2pt minus 2pt}
@@ -343,7 +343,7 @@ tran\par
 transpose\par
 \end{multicols}
 
-\begin{multicols}{3}[\subsection{概率分布、数理统计与回归分析（129 项）}]
+\begin{multicols}{3}[\subsection{概率分布、统计与特殊函数（129 项）}]
 \raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
 Airy\_\allowbreak{}Ai\par
 Airy\_\allowbreak{}Bi\par
@@ -469,7 +469,7 @@ wilcoxont\par
 yellow\par
 \end{multicols}
 
-\begin{multicols}{3}[\subsection{排列组合与置换群（38 项）}]
+\begin{multicols}{3}[\subsection{组合、置换、矢量分析与正交多项式（38 项）}]
 \raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
 c1oc2\par
 c1op2\par
@@ -1193,7 +1193,7 @@ $\partial$\par
 $\int$\par
 \end{multicols}
 
-\begin{multicols}{3}[\subsection{2D 解析几何与绘图对象指令（216 项）}]
+\begin{multicols}{3}[\subsection{2D 几何、绘图对象与列表工具（216 项）}]
 \raggedright\ttfamily\scriptsize\setlength{\parindent}{0pt}\setlength{\parskip}{1.2pt}
 abscissa\par
 affichage \textcolor{exMuted}{(display)}\par
@@ -1387,24 +1387,24 @@ vertices\_\allowbreak{}abca\par
 \end{multicols}
 \endgroup
 
-\section{未启用命令清单（86 项占位返回 \texttt{Not available}）}
+\section{未启用命令清单（86 项）}
 
-为控制固件体积，下列 86 个词法名称对应的桌面模块（3D 几何、Logo 海龟绘图、TeX/MathML 导出、四元数/等距变换、PARI 接口与电子表格）未编入固件，调用时统一返回 \code{"Not available"}（中文界面显示为「此命令未启用」）。此外，外部 CoCoA 引擎接口与离线帮助文档查询未启用，多项式理想计算请使用 Giac 内置的 \cmd{gbasis} 与 \cmd{greduce}。
+为控制固件体积，下列 86 项桌面扩展命令未编入固件，调用时返回 \code{"Not available"}。多项式理想计算请使用内置的 \cmd{gbasis} 与 \cmd{greduce}。
 
 \begin{table}[htbp]
   \centering
-  \caption{未启用 Giac 词法命令与替代功能}
+  \caption{未启用 Giac 命令与替代功能}
   \label{tab:pruned-stubs}
   \begin{tabularx}{\linewidth}{@{}L{32mm}C{11mm}>{\raggedright\arraybackslash}X@{}}
     \toprule
     \tableheaderrow \thcell{所属模块} & \thcell{数量} & \thcell{命令名称与替代方式} \\
     \midrule
-    \textbf{3D 几何（\texttt{plot3d}）} & 27 & {\raggedright\ttfamily\scriptsize centered\_\allowbreak{}cube, centered\_\allowbreak{}tetrahedron, common\_\allowbreak{}perpendicular, cone, convert3d, cube, cylinder, dodecaedre, dodecahedron, half\_\allowbreak{}cone, icosaedre, icosahedron, is\_\allowbreak{}cospherical, line\_\allowbreak{}segments, octaedre, octahedron, parallelepiped, plan, plane, polyhedron, prism, pyramid, quadric, sphere, tetraedre, tetrahedron, volume}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：三维显式曲面 $z=f(x,y)$ 可使用桌面独立的 3D 绘图（Surface）应用。 \\
+    \textbf{3D 几何对象} & 27 & {\raggedright\ttfamily\scriptsize centered\_\allowbreak{}cube, centered\_\allowbreak{}tetrahedron, common\_\allowbreak{}perpendicular, cone, convert3d, cube, cylinder, dodecaedre, dodecahedron, half\_\allowbreak{}cone, icosaedre, icosahedron, is\_\allowbreak{}cospherical, line\_\allowbreak{}segments, octaedre, octahedron, parallelepiped, plan, plane, polyhedron, prism, pyramid, quadric, sphere, tetraedre, tetrahedron, volume}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：三维显式曲面 $z=f(x,y)$ 可使用桌面独立的 3D 绘图（Surface）应用。 \\
     \rowcolor{exRowAlt}
     \textbf{Logo 海龟绘图} & 47 & {\raggedright\ttfamily\scriptsize avance, backward, baisse\_\allowbreak{}crayon, cache\_\allowbreak{}tortue, cap, clearscreen, crayon, debut\_\allowbreak{}enregistrement, dessine\_\allowbreak{}tortue, disque, disque\_\allowbreak{}centre, down, ecris, efface, fin\_\allowbreak{}enregistrement, forward, heading, hideturtle, jump, leve\_\allowbreak{}crayon, montre\_\allowbreak{}tortue, pas\_\allowbreak{}de\_\allowbreak{}cote, pd, pencolor, pendown, penup, polygone\_\allowbreak{}rempli, position, pu, rectangle\_\allowbreak{}plein, recule, repete, reset, rond, saute, showturtle, signe, skip, speed, tourne\_\allowbreak{}droite, tourne\_\allowbreak{}gauche, towards, triangle\_\allowbreak{}plein, turtle\_\allowbreak{}stack, up, vers, vitesse\_\allowbreak{}tortue} \\
     \textbf{TeX / MathML\newline 导出} & 6 & {\raggedright\ttfamily\scriptsize TeX, graph2tex, graph3d2tex, latex, mathml, spread2mathml} \\
     \rowcolor{exRowAlt}
-    \textbf{四元数 / 等距 / PARI / 电子表格} & 6 & {\raggedright\ttfamily\scriptsize current\_\allowbreak{}sheet, isom, mkisom, pari, pari\_\allowbreak{}unlock, quaternion}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：大整数数论运算由 LibTomMath 配合 \code{ifactor}/\code{powmod}/\code{isprime} 提供；表格数据可使用矩阵/列表编辑器 \code{M1..M9}/\code{L1..L9}。 \\
+    \textbf{四元数 / 等距 / PARI / 电子表格} & 6 & {\raggedright\ttfamily\scriptsize current\_\allowbreak{}sheet, isom, mkisom, pari, pari\_\allowbreak{}unlock, quaternion}\newline\textcolor{exBlue}{\footnotesize\textit{替代方式}}：大整数数论运算可使用 \code{ifactor}/\code{powmod}/\code{isprime}；表格数据可使用矩阵/列表编辑器 \code{M1..M9}/\code{L1..L9}。 \\
     \bottomrule
   \end{tabularx}
 \end{table}

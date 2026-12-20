@@ -25,11 +25,11 @@
   \keycombo{ON}{F5} & 全局（Bootloader） & 打开设备维护菜单（清空用户数据 / 擦除整片闪存 / 重启） \\
   \rowcolor{exRowAlt}
   \keycombo{ON}{F6} & 全局（Bootloader） & 同步 FTL 后立即硬件重启 \\
-  \keycombo{ON}{F3} & 全局（Bootloader） & 同步 FTL 与 RTC 后立即硬件关机 \\
+  \keycombo{ON}{F3} & 全局（Bootloader） & 电池下同步 FTL 与 RTC 后关机；USB 5V 下进入熄屏待机 \\
   \rowcolor{exRowAlt}
   \keycombo{ON}{+} / \keycombo{ON}{-} & 全局（Bootloader） & 步进调节 LCD 硬件对比度（0..127，不写入配置） \\
   \keycombo{ON}{F2} & 全局（CDC 38400） & 延时 1\,s 通过 USB CDC 输出 256$\times$127 灰度截屏 \\
-  \shiftcombo{ON/C} & 桌面 / Calc / 3D & 安全软关机（保存配置、同步 FTL 后断电） \\
+  \shiftcombo{ON/C} & 桌面 / Calc / 3D & 电池下保存配置、同步 FTL 后关机；USB 5V 下进入熄屏待机 \\
   \rowcolor{exRowAlt}
   \key{HOME} & Calc / 3D / 桌面 & 返回桌面「应用（Apps）」页 \\
   \key{APPS} & 桌面 / 3D / Calc 子页 & 进入或返回 Calc 编辑视图 \\
@@ -102,10 +102,10 @@ FlintOS 用户分区采用 FatFs（2048\,B 扇区，GBK 编码，长文件名最
     \midrule
     \pathstr{/flintos\_config.json}\newline\pathstr{/flintos\_config.bak} & $\le 384$\,B\newline 32 位递增序号 & 双槽交替保存系统与 Calc 设置（语言、省电、对比度、自动关机、Swap、开机自启、角度制、精确/近似、2D 排版、有效位数等）。退出设置页、进出 Calc、执行终端 \cmd{sync} 或关机时写入。 \\
     \rowcolor{exRowAlt}
-    \pathstr{/calc\_vars.txt}\newline\pathstr{/calc\_vars.bak} & $\le 12$\,KiB\newline 递增序号+CRC32 & 双槽交替保存 Calc 用户变量（最多 24 项，每项 $\le 96$\,B）以及矩阵 \code{M1..M9}、列表 \code{L1..L9}（每项 $\le 432$\,B）。矩阵/列表保存或清空时立即写入，普通变量在退出 Calc 时写入。 \\
+    \pathstr{/calc\_vars.txt}\newline\pathstr{/calc\_vars.bak} & $\le 12$\,KiB\newline 递增序号+CRC32 & 双槽交替保存最多 24 项用户变量（每项 $\le 96$\,B）以及矩阵 \code{M1..M9}、列表 \code{L1..L9}（每项 $\le 432$\,B）。矩阵/列表保存或清空时立即写入，普通变量在退出 Calc 时写入。 \\
     \pathstr{/calc\_history.txt}\newline\pathstr{/calc\_history.bak} & $\le 9001$\,B\newline 递增序号+CRC32 & 双槽交替保存 Calc 最近 20 条历史（含精确/近似标记、表达式、主结果与标量备用表示文本）。退出 Calc 且存在改动时写入。 \\
     \rowcolor{exRowAlt}
-    \pathstr{/crash/crash\_<ts>\_<seq>.log} & 文本转储 & 发生非 OOM、非栈溢出类 System 崩溃时生成，记录任务名、\code{PC/LR/SP/CPSR} 寄存器与 256\,B 原始栈内容。 \\
+    \pathstr{/crash/crash\_<ts>\_<seq>.log} & 文本转储 & 发生非内存耗尽、非栈溢出类 System 崩溃时生成，记录任务名、\code{PC/LR/SP/CPSR} 寄存器与 256\,B 原始栈内容。 \\
     \bottomrule
   \end{tabularx}
 \end{table}

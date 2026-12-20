@@ -10,49 +10,37 @@
   <a href="./README.md">中文 README</a>
 </p>
 
-**FlintOS** is an open-source, portable C++20 operating system and symbolic math environment for graphing calculators (`ZhiYi-R/FlintOS`), diverged from [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII) (GPL-3.0). The hardware-independent `Core/` layer is decoupled via a compile-time zero-vtable PAL and currently ships with the **HP 39GII** hardware port and a native desktop **SDL2** port (including a `131×64 1bpp` compact mono preview).
+**FlintOS** is an open-source C++20 operating system and symbolic math environment for graphing calculators (`ZhiYi-R/FlintOS`, GPL-3.0), derived from [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII). The hardware-independent `Core/` layer communicates through a static compile-time PAL; current ports cover the **HP 39GII** hardware and a desktop **SDL2** runner (including an optional `131×64 1bpp` compact preview).
 
-> **Important**: flashing custom firmware carries the risk of data loss or bricking the device. Back up important data and keep a recovery path available.
-
-## Current branch status
-
-Main changes in this fork:
-
-- Layered architecture separating the hardware-independent `Core/` software layer (desktop UI, built-in apps, config service, and zero-vtable static `Core/pal/` interfaces) from platform ports under `Ports/{hp39gii,host,sdl2}/`, enabling stub-free host UI tests and native desktop SDL2 execution (including `sdl2_compact=1` for `131×64 1bpp`);
-- HP 39GII Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring on-demand 3-tier Turbo DVFS (`131 / 262 / 320 MHz`), brownout/thermal throttling, a 100 Hz keypad ring FIFO, and first-24 KB VROM hot-page pinning;
-- System provides a dual-mode `Gray4bpp` / `Mono1bpp` desktop UI with standard and compact adaptive layouts (`Apps` / `Files`+Text Viewer / `Term` / `Sys` / `Set` / `Info`) and live Chinese / English language switching in Settings;
-- Build-time scripts generate both 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables from GNU Unifont and embed them in `.rodata`;
-- Built-in native **Calc** (HP Prime-style 2D natural math editing & rendering, `SHIFT+F1` visual template palette, symbolic CAS, 2D/implicit plotter, $s$-domain plots, list statistics, and EE formulas) and standalone **3D Surface Plotter (`SurfaceApp`)** (with hidden-line removal and 2×2 Bayer ordered dithering on 1bpp); the pruned 40-file Giac CAS core and LibTomMath are built from source via Git submodules with no prebuilt `.libcpp` archives or GMP dependency;
-- Unified **SCons 4.0+** build system for firmware, native host tools, and host regression tests (no CMake/Make required);
-- Legacy KhiCAS UI, standalone MicroPython, Emu48, LittleFS, and QuickLZ have been removed.
+> **Note**: flashing custom firmware rewrites device Flash and may cause boot failures or data loss. Back up important data first.
 
 ## Feature overview
 
-Core software layer (`Core/`, hardware-independent):
+Core layer (`Core/`):
 
-- Dual-mode `Gray4bpp` / `Mono1bpp` raster backends with standard and compact (`131×64`) adaptive desktop layouts;
-- Bilingual (English / Chinese) UI with build-time generated CJK glyph tables;
-- Native Calc (2D natural math, CAS, 2D/implicit plot, Bode/Root Locus/Nyquist, stats, EE formulas) and standalone 3D Surface Plotter (with 1bpp Bayer ordered dithering);
-- Dual-slot `SystemConfig` persistence (contrast bounds, key legends, and power hints declared by the board PAL at compile time);
-- Compile-time static-polymorphic `Core/pal/` interface (9 headers: `caps`, `compiler`, `display`, `fs`, `input`, `keymap`, `os`, `power`, `sysinfo`);
-- Unified SCons 4.0+ build (`port=`, `sdl2`, and `sdl2_compact=1`).
+- `Gray4bpp` / `Mono1bpp` raster rendering with standard and `131×64` compact desktop layouts (`Apps`, `Files` + text viewer, `Term`, `Sys`, `Set`, `Info`);
+- Bilingual (English / Chinese) UI with live switching in Settings, using 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables generated from GNU Unifont at build time;
+- Native **Calc**: 2D natural math editing and rendering, `SHIFT+F1` template palette, symbolic CAS, 2D explicit/implicit plotting, $s$-domain plots (Bode / Root Locus / Nyquist), list statistics, and 196 EE formulas;
+- Standalone **3D Surface Plotter (`SurfaceApp`)** with hidden-line removal and 2×2 Bayer ordered dithering on 1bpp;
+- Dual-slot `SystemConfig` persistence with board-declared contrast bounds, key legends, and capability flags;
+- Pruned Giac 1.4.9 and LibTomMath compiled from source via Git submodules;
+- Unified **SCons 4.0+** build for firmware, host tools, and host regression tests.
 
 HP 39GII port (`Ports/hp39gii/`):
 
-- STMP3770 boot, on-demand 3-tier Turbo DVFS (`131 / 262 / 320 MHz`), UVLO brownout protection, interrupts, timers, RTC, and 100 Hz GPIO keyboard scanning;
-- 4bpp double-buffered ST7586S LCDIF DMA grayscale driver with contrast adjustment;
-- NAND/GPMI driver and dhara FTL;
-- FatFs (`FF_FS_TINY`) filesystem;
-- FreeRTOS multitasking with `vTaskResumeAllFast()` fast resume path;
+- STMP3770 Bootloader and C++20 typed register drivers with 3-tier DVFS (`131 / 262 / 320 MHz`), brownout/thermal throttling, RTC, and a 100 Hz GPIO keypad ring FIFO;
+- Display-off low-power standby on USB 5V power (idle timeout or manual power-off wakes on any key press with app state preserved); battery power-off blanks the LCD before cutting rails;
+- 4bpp double-buffered ST7586S LCDIF DMA driver with contrast control;
+- NAND/GPMI driver, dhara FTL, and FatFs (`FF_FS_TINY`);
+- FreeRTOS multitasking with `vTaskResumeAllFast()`;
 - MMU virtual memory, ZRAM compressed swap, and first-24 KB VROM hot-page pinning;
-- USB CDC serial debug console and USB MSC mass-storage mode;
-- Inline C++ LLAPI/SWI system service interface.
-
-USB NiMH battery charging is disabled at compile time by default (see “USB charging (HP 39GII)” below).
+- USB CDC debug console and USB MSC mass-storage mode;
+- Inline C++ LLAPI/SWI system service interface;
+- USB NiMH charging is disabled at compile time by default (see “USB charging (HP 39GII)”).
 
 ## Screenshots
 
-Captured directly from the HP 39GII port firmware images via `Scripts/gen_screenshots.py` and `EmuGII.Cli` (256×127 4bpp grayscale, 2× nearest-neighbor upscaled to 512×254). All 10 screenshots live under [`Docs/Images/`](./Docs/Images/) and are embedded in the Chinese operation manual ([`Docs/manual/`](./Docs/manual/)).
+Captured from HP 39GII firmware images with `Scripts/gen_screenshots.py` and `EmuGII.Cli` (256×127 4bpp grayscale, 2× upscaled). All 10 screenshots are under [`Docs/Images/`](./Docs/Images/) and embedded in the Chinese operation manual ([`Docs/manual/`](./Docs/manual/)).
 
 | Bootloader Splash | Desktop Launcher (Apps) |
 | :---: | :---: |
@@ -66,18 +54,14 @@ Captured directly from the HP 39GII port firmware images via `Scripts/gen_screen
 
 ### Dependencies
 
-You need:
-
-- SCons 4.0 or newer (via `apt`/`dnf` or `uv tool install scons`);
-- the ARM bare-metal toolchain `arm-none-eabi-gcc` (Arm GNU Toolchain 15.2.rel1 recommended);
-- a host C/C++ compiler;
+- SCons 4.0+;
+- `arm-none-eabi-gcc` (Arm GNU Toolchain 15.2.rel1 recommended);
+- host C/C++ compiler;
 - Python 3.10+;
-- [`uv`](https://docs.astral.sh/uv/) for the glyph-generation scripts;
-- `pkg-config`;
-- libusb 1.0 development files;
-- Crypto++ development files.
+- [`uv`](https://docs.astral.sh/uv/) (for glyph-generation scripts);
+- `pkg-config`, libusb 1.0 dev headers, Crypto++ dev headers.
 
-Debian/Ubuntu example:
+Debian/Ubuntu:
 
 ```bash
 sudo apt-get update
@@ -86,29 +70,27 @@ sudo apt-get install -y scons g++ gcc-arm-none-eabi pkg-config \
 python3 -m pip install --user uv
 ```
 
-Fedora example:
+Fedora:
 
 ```bash
 sudo dnf install scons gcc-c++ arm-none-eabi-gcc pkgconf-pkg-config \
   libusb1-devel cryptopp-devel python3 uv
 ```
 
-On Windows, install ARM GCC, Python 3.10+, SCons (`uv tool install scons` or `pip install scons`), and uv, and make sure they are on `PATH`. Windows builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in this repository. On non-Windows hosts, SCons builds the host-side `edb` and `sbtools` inside the build tree automatically.
+On Windows, install ARM GCC, Python 3.10+, SCons, and uv on `PATH`; builds use the prebuilt `edb.exe`, `elftosb.exe`, and `sb_loader.exe` in `tools/`. Linux/macOS compile host-side `edb` and `sbtools` automatically in the build tree.
 
-Recommended Arm GNU Toolchain 15.2.rel1 download:
+Arm GNU Toolchain 15.2.rel1 (used by CI):
 
 ```text
 https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz
 ```
-
-Add its `bin` directory to `PATH`. CI builds with Arm GNU Toolchain 15.2.rel1, and GCC 15.2 is the validated toolchain baseline for hardware testing.
 
 ### Get the source
 
 ```bash
 git clone https://github.com/ZhiYi-R/FlintOS.git
 cd FlintOS
-# Initialize top-level submodules only; do NOT pass --recursive (TinyUSB nests 39 unrelated MCU SDKs)
+# Initialize top-level submodules only; TinyUSB nests 39 unrelated MCU SDK submodules
 git submodule update --init --depth 1
 ```
 
@@ -126,28 +108,28 @@ Windows:
 scons -j$env:NUMBER_OF_PROCESSORS
 ```
 
-Common build options (run `scons -h` to list all targets and options):
+Common options (`scons -h` lists all targets and flags):
 
-- `port=hp39gii`: select the target board port (defaults to `hp39gii`);
-- `sdl2_compact=0|1`: build the `131×64 Mono1bpp` compact desktop SDL2 preview (default `0`);
-- `usb_charging=0|1`: enable experimental HP 39GII USB NiMH battery charging (default `0` / disabled);
-- `build_stamp="..."`: custom build stamp displayed in the System UI;
-- `build_dir=build`: output directory for all artifacts (defaults to `build`; keeps source tree and submodules clean);
+- `port=hp39gii`: target board port (default `hp39gii`);
+- `sdl2_compact=0|1`: build the `131×64 Mono1bpp` compact SDL2 preview (default `0`);
+- `usb_charging=0|1`: experimental HP 39GII USB NiMH charging (default `0`);
+- `build_stamp="..."`: custom build string shown in the UI;
+- `build_dir=build`: output directory (default `build`);
 - `V=1`: print full compiler and linker commands.
 
-Main output files:
+Main outputs:
 
 ```text
-build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb   # HP 39GII bootloader / low-level service image
-build/hp39gii/System/FlintOS-hp39gii.sys              # HP 39GII main system image
-build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf      # debug ELF
-build/hp39gii/System/FlintOS-hp39gii-sys.elf          # debug ELF
+build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb   # HP 39GII Bootloader image
+build/hp39gii/System/FlintOS-hp39gii.sys              # HP 39GII System image
+build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf      # Bootloader debug ELF
+build/hp39gii/System/FlintOS-hp39gii-sys.elf          # System debug ELF
 build/compile_commands.json                           # clangd compilation database
-build/sdl2/flintos-sdl2                               # optional desktop SDL2 binary (scons sdl2)
-build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp compact preview (scons sdl2 sdl2_compact=1)
+build/sdl2/flintos-sdl2                               # optional desktop SDL2 binary
+build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp compact preview
 ```
 
-To build and run the optional native desktop port (requires SDL2 development headers):
+Build and run the desktop SDL2 port (requires SDL2 development headers):
 
 ```bash
 scons -j$(nproc) sdl2
@@ -158,41 +140,25 @@ scons -j$(nproc) sdl2 sdl2_compact=1
 ./build/sdl2-compact/flintos-sdl2 --data-dir ./flintos_data_compact
 ```
 
-`sdl2` is excluded from default ARM targets so headless CI environments without SDL2 are unaffected.
-
 ### Build-time checks
-
-Run all build-time checks and host regression tests in one command:
 
 ```bash
 scons -j$(nproc) check
 ```
 
-Or run individual checks:
+Individual targets: `reg_verify`, `check-memory-layout`, `check-mmu-asm`, `host-tests`, `edb-host`.
 
-```bash
-scons reg_verify
-scons check-memory-layout
-scons check-mmu-asm
-scons host-tests
-scons edb-host
-```
+- `reg_verify`: compiles `static_assert` checks for the typed register model;
+- `check-memory-layout`: verifies `sys.elf` `.data`/`.bss` stays clear of the Giac slab range `0x02000000..0x02006FFF` and contains no `RWX` `LOAD` segments;
+- `check-mmu-asm`: checks OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`);
+- `host-tests`: runs 8 host tests covering flash bounds, FatFs mount state, VROM mappings, gray/mono bilingual UI rendering, 2D natural math editing, EE formulas, $s$-domain plots, and `TurboGovernor`;
+- `edb-host` (non-Windows): builds the native EDB flashing tool.
 
-Where:
+## Flashing and installation (HP 39GII)
 
-- `reg_verify` compiles the `static_assert` checks for the typed register model;
-- `check-memory-layout` verifies that `sys.elf` `.data`/`.bss` does not overlap the fixed Giac slab range `0x02000000..0x02006FFF` and that `sys.elf` has no writable+executable (`RWX`) `LOAD` segment;
-- `check-mmu-asm` verifies the OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits (`[6:3]`);
-- `host-tests` builds and runs all 8 native host regression tests covering flash bounds, FatFs mount state, VROM mappings, dual-mode `Gray4bpp`/`Mono1bpp` bilingual UI rendering, the 2D natural math editor, EE formulas, $s$-domain plots, and `TurboGovernor`;
-- `edb-host` (non-Windows) builds the native host EDB flashing utility.
+The commands below modify calculator Flash; back up important data first.
 
-## Flashing/installation (HP 39GII)
-
-The following operations modify calculator Flash memory. Back up important data first.
-
-### Linux permissions
-
-Most Linux systems need the udev rule:
+### Linux udev rule
 
 ```bash
 sudo cp 99-hp39gii.rules /etc/udev/rules.d/
@@ -200,40 +166,32 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-### FlintOS or ExistOS is already installed
+### FlintOS or ExistOS already installed
 
-Connect the calculator, then run:
+Connect the calculator and run:
 
 ```bash
 scons edb_flash_loader
 scons edb_flash_sys
 ```
 
-These targets flash the new OSLoader and the main FlintOS image respectively (`flint-edb` accepts both FlintOS and legacy ExistOS USB MSC devices).
+`flint-edb` supports both FlintOS and legacy ExistOS USB MSC devices.
 
-### No working FlintOS / ExistOS on the calculator
+### No working firmware (HID recovery)
 
-1. Remove all batteries so the calculator is fully powered off;
+1. Remove all batteries so the calculator is powered off;
 2. hold `ON/C` while connecting USB;
-3. the host should detect a HID device with VID:PID `066F:3770`;
-4. run:
-
-   ```bash
-   scons flash
-   ```
-
-   This uses `sbloader` to download `OSLoader.sb` into RAM and run it;
-5. after OSLoader starts, use `edb_flash_loader` and `edb_flash_sys` as above to write Flash.
+3. confirm a HID device with VID:PID `066F:3770` appears;
+4. run `scons flash` to load `OSLoader.sb` into RAM via `sbloader`;
+5. once OSLoader boots, run `edb_flash_loader` and `edb_flash_sys` to write Flash.
 
 ## Basic use
 
 ### First boot
 
-On the first boot, the system asks to format the Flash data area. Confirming the format erases FlintOS user data and then enters the main UI. When upgrading from ExistOS, `/existos_config.json` (or `.bak`) is read automatically and migrated to `/flintos_config.json` on the next save.
+The first boot prompts to format the Flash data partition (erases existing user data). Upgrading from ExistOS automatically reads `/existos_config.json` (or `.bak`) and migrates to `/flintos_config.json` on the next save.
 
 ### System shortcuts
-
-These shortcuts are available in most screens:
 
 ```text
 ON + F5    erase data / format / recovery menu
@@ -241,69 +199,50 @@ ON + +     increase LCD contrast
 ON + -     decrease LCD contrast
 ```
 
-### Accessing internal storage
+### Internal storage (USB MSC)
 
-Hold `F2` before or immediately after power-on to enter USB MSC mode, then connect the calculator to a computer over USB. The internal storage appears as a USB drive. Always safely eject it before disconnecting to avoid filesystem corruption.
+Hold `F2` before or immediately after power-on to enter USB MSC mode and connect to a host computer. Safely eject before disconnecting.
 
-### Built-in apps & bilingual UI
+### Built-in apps and language
 
-From the `Apps` screen you can launch:
-
-- **Calc**: native calculator featuring HP Prime-style 2D natural math editing & rendering (`SHIFT + F1` template palette for fractions, roots, integrals, sums, etc.), symbolic CAS (simplify/differentiate/integrate/solve), 2D explicit & implicit function plotting, and list statistics; press `HOME` to return to the desktop or `SHIFT + ON/C` to power off;
-- **3D**: standalone 3D `z = f(x, y)` surface plotter with interactive rotation and zoom; press `APPS` to jump to Calc or `HOME` to return to the desktop;
-- **Sys** / **Files** (+ Text Viewer) / **Term** / **Set** / **Info**: open `Set` -> `Language` to switch live between English and Chinese with persistent configuration storage.
+- **Calc**: 2D natural math editor (`SHIFT + F1` templates), symbolic CAS, 2D explicit/implicit plotting, and list statistics; `HOME` returns to the desktop, `SHIFT + ON/C` powers off (enters display-off standby on USB 5V);
+- **3D**: `z = f(x, y)` surface plotter with arrow-key rotation and zoom; `APPS` switches to Calc, `HOME` returns to the desktop;
+- **Sys / Files / Term / Set / Info**: switch live between English and Chinese under `Set` -> `Language`.
 
 ## USB charging (HP 39GII)
 
-> **Danger: this feature is only for rechargeable NiMH AAAA cells. Never enable it with alkaline cells, non-rechargeable lithium cells, or any other non-rechargeable battery. Incorrect use can cause leakage, overheating, fire, or device damage.**
+> **Danger: rechargeable NiMH AAAA cells only. Never enable with alkaline, primary lithium, or other non-rechargeable cells; misuse can cause leakage, overheating, fire, or device damage.**
 
-USB charging is now disabled at compile time by default:
+USB charging is disabled by default (`usb_charging=0`): `Enable Charge` is hidden in Settings, stale `enable_charge: true` entries are forced off on load and omitted on save, and Bootloader keeps the charger powered down.
 
-```bash
-usb_charging=0
-```
-
-When disabled:
-
-- the settings UI does not show `Enable Charge`;
-- a stale `enable_charge: true` in the configuration file is forced to false while loading;
-- saving the configuration never writes `enable_charge: true`;
-- the Bootloader charging-control API keeps the hardware in the safe charging-disabled state.
-
-If you fully understand the risk, have confirmed that suitable NiMH cells are installed, and accept responsibility for the experiment, you can explicitly build a charging-enabled firmware:
+If using compatible NiMH cells, build explicitly with:
 
 ```bash
 scons -j$(nproc) usb_charging=1 build_dir=build-charging
 ```
 
-Do not distribute charging-enabled builds to users who may not understand this risk.
+## Restoring stock firmware (HP 39GII)
 
-## Uninstalling and restoring the stock firmware (HP 39GII)
-
-Before restoring the official firmware, the whole Flash usually needs to be erased; otherwise the vendor flashing tool may stop during formatting.
-
-Enter the `ON + F5` menu in OSLoader or FlintOS and choose full-chip erase. **This operation is irreversible and erases all data in Flash.** Afterwards power the device on again and restore the official firmware with the vendor tool.
+Erase the full Flash before restoring official firmware so the vendor updater can format cleanly. Select full-chip erase in the `ON + F5` menu (**irreversible, erases all Flash data**), reboot, and run the official updater.
 
 ## Developer notes
 
-- **Layered architecture**:
-  - `Core/`: 100% hardware-independent layer (zero FreeRTOS / FatFs / LLAPI / fixed physical address dependencies), containing `Core/pal/*.hpp` (9 static link-time, zero-vtable PAL headers: `caps`, `compiler`, `display`, `fs`, `input`, `keymap`, `os`, `power`, `sysinfo`), `Core/ui/` (dual-mode `Gray4bpp`/`Mono1bpp` adaptive desktop UI and bilingual strings), `Core/services/` (dual-slot persistent config), and `Core/apps/` (native Calc and 3D Surface Plotter).
-  - `Ports/hp39gii/`: HP 39GII board port containing `bootloader/` (OSLoader), `ld/` (linker scripts and `.bd`), `runtime/` (FreeRTOS, FatFs, CrashLog, VROM, and LLAPI runtime), and `pal/` (`pal_hp39gii.cpp` and `pal_hp39gii_keys.cpp` isolating the hardware matrix key enum).
-  - `Ports/host/`: minimal host PAL linked by `Tests/host/` (`test_uicore`, `test_natural_edit`).
-  - `Ports/sdl2/`: optional native desktop SDL2 port (`scons sdl2` / `sdl2_compact=1`), compiling `External/giac` (headless Giac CAS core) directly on x86_64 with no shim header.
-- **Porting to a new board (e.g. modded HP 39gs with 2 MB Flash + SD NAND)**: add `Ports/<board>/pal/` with a `pal_config.hpp` defining board capabilities and `DisplaySpec` (`PixelFormat` `Mono1bpp`/`Gray4bpp`, contrast bounds, `Layout`, `Palette`, and `flush_x_align`, queried via `consteval caps()` and pruned via `if constexpr`), a `pal_keymap.hpp` defining compile-time keypad legends, help text, and semantic actions (`alpha_char`, `term_text`, `CalcAction`, `shortcut_hints`, `UiKeyLabels`, `calc_help`), map semantic `IndicatorState` to board annunciators, implement the 9 PAL headers (`caps`, `compiler`, `display`, `fs`, `input`, `keymap`, `os`, `power`, `sysinfo`), and wire a `Ports/<board>/SConscript`. The UI renderer specializes at compile time and automatically prunes or labels unsupported hardware features (e.g. `has_zram=false`, `has_swap=false`, `has_usb_charge=false`, `has_contrast=false`) with no changes to `Core/`.
-- The fixed memory layout is part of the HP 39GII System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Ports/hp39gii/ld/sys_ld.script`, `Ports/hp39gii/pal/pal_hp39gii.cpp` (`get_cas_slab()`), and `Scripts/check_memory_layout.py` aligned when changing these ranges.
-- `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
-- All third-party dependencies are tracked as Git submodules under `External/` and `tools/`: customized forks use the `flint-*` prefix (`flint-giac`, `flint-libtommath`, `flint-freertos`, `flint-fatfs`, `flint-edb`, `flint-sbtools`), while unmodified dependencies point directly to upstream (`dlbeer/dhara`, `hathach/tinyusb`, `mattconte/tlsf`, `RT-Thread-packages/miniLZO`), all built from source via SCons.
-- `Tests/host/SConscript` defines all native host regression tests and is run via `scons host-tests` or `scons check`.
-- `default.nix` and `shell.nix` declare the current build dependencies for Nix.
+- **Layout**:
+  - `Core/`: hardware-independent layer containing `pal/` (9 static link-time headers: `caps`, `compiler`, `display`, `fs`, `input`, `keymap`, `os`, `power`, `sysinfo`), `ui/`, `services/`, and `apps/`;
+  - `Ports/hp39gii/`: HP 39GII port (`bootloader/`, `ld/`, `runtime/`, `pal/`);
+  - `Ports/host/`: minimal host PAL linked by `Tests/host/`;
+  - `Ports/sdl2/`: optional desktop SDL2 port (`scons sdl2` / `sdl2_compact=1`).
+- **Porting a new board**: add `Ports/<board>/pal/` and `SConscript`, declare `Caps` and `DisplaySpec` (pixel format, contrast bounds, layout, palette, flush alignment) in `pal_config.hpp`, declare keypad legends and actions in `pal_keymap.hpp`, and implement the interfaces in `Core/pal/pal.hpp`. Unsupported capabilities (`has_zram`, `has_swap`, `has_usb_charge`, `has_contrast`) are pruned via `if constexpr`.
+- **HP 39GII memory layout**: `0x02000000..0x02006FFF` (28 KB) is reserved for the Giac `tab16`/`tab24`/`tab32` slab pool; System `.data`/`.bss` starts at `0x02007000`. Keep `Ports/hp39gii/ld/sys_ld.script`, `Ports/hp39gii/pal/pal_hp39gii.cpp` (`get_cas_slab()`), and `Scripts/check_memory_layout.py` in sync.
+- **Submodules**: third-party sources live under `External/` and `tools/`. Customized forks use the `flint-*` prefix (`flint-giac`, `flint-libtommath`, `flint-freertos`, `flint-fatfs`, `flint-edb`, `flint-sbtools`); unmodified libraries track upstream directly (`dlbeer/dhara`, `hathach/tinyusb`, `mattconte/tlsf`, `RT-Thread-packages/miniLZO`).
+- **Tests and Nix**: host tests are defined in `Tests/host/SConscript`; `default.nix` and `shell.nix` declare build dependencies.
 
 ## Acknowledgments & Upstream
 
-FlintOS builds upon the work of many open-source projects:
+FlintOS builds on the following open-source projects:
 
-- **[ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII)** and all [original contributors](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors) for the original HP 39GII OS, Bootloader/VM/LLAPI foundation, and `edb-unix`;
-- **Bernard Parisse ([parisseb](https://github.com/parisseb))** for the Giac / Xcas / KhiCAS CAS engine;
+- **[ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII)** and [original contributors](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors) for the HP 39GII OS, Bootloader/VM/LLAPI architecture, and `edb-unix`;
+- **Bernard Parisse ([parisseb](https://github.com/parisseb))** for Giac / Xcas / KhiCAS;
 - **Third-party libraries and tools**: [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel) (MIT), ChaN's [FatFs](https://github.com/abbrev/fatfs) (FatFs License), Ha Thach's [TinyUSB](https://github.com/hathach/tinyusb) (MIT), Daniel Beer's [Dhara FTL](https://github.com/dlbeer/dhara) (ISC), Matt Conte's [TLSF](https://github.com/mattconte/tlsf) (BSD), Markus Oberhumer's [miniLZO](http://www.oberhumer.com/opensource/lzo/) (GPL-2.0+), Tom St Denis's [LibTomMath](https://github.com/libtom/libtommath) (Public Domain), Amaury Pouly & Rockbox (`sbtools`, GPL-2.0+), and GNU Unifont.
 
 ## License

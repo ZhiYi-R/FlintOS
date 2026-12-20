@@ -3,13 +3,13 @@
 % ============================================================================
 \chapter{\texorpdfstring{$s$}{s} 域控制系统与频域绘图}
 
-FlintOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 \textbf{8 阶}有理传递函数 $G(s) = N(s)/D(s)$ 的\textbf{波特图（Bode）}、\textbf{根轨迹（Root Locus）}与\textbf{奈奎斯特图（Nyquist）}绘制，并自动计算稳定裕度与开环极零点。
+FlintOS 内置 $s$ 域传递函数分析与绘图模块，支持最高 \textbf{8 阶}有理传递函数 $G(s) = N(s)/D(s)$ 的\textbf{波特图}、\textbf{根轨迹}与\textbf{奈奎斯特图}绘制，并自动计算稳定裕度与开环极零点。
 
 \section{进入方式与传递函数 \texorpdfstring{$G(s)$}{G(s)} 输入}
 
 可通过三种方式打开 \textbf{SysPlot} 视图：
 \begin{enumerate}
-  \item \textbf{自动路由}：在 Calc 编辑区、历史选中项或 SYMB 的 \code{f1} 中输入含独立变量 \code{s} 且不含 \code{x} 的表达式（如 \code{10/(s*(s+1)*(s+5))}），直接按 \key{PLOT}（或 Calc 的 \softkey{F6}、SYMB 的 \softkey{F5}）。
+  \item \textbf{自动识别}：在 Calc 编辑区、历史选中项或 SYMB 的 \code{f1} 中输入含独立变量 \code{s} 且不含 \code{x} 的表达式，例如 \code{10/(s*(s+1)*(s+5))}，直接按 \key{PLOT}（或 Calc 的 \softkey{F6}、SYMB 的 \softkey{F5}）。
   \item \textbf{快捷键}：在 Calc 或 2D Plot 中按 \shiftcombo{F6}。
   \item \textbf{菜单入口}：在 2D Plot 的图像分析菜单（\key{MATH}）中选择第 \key{0} 项「波特 / 根轨迹 / 奈氏图」。
 \end{enumerate}
@@ -31,9 +31,14 @@ FlintOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 
 \section{波特图、根轨迹、奈奎斯特图与系统信息}
 
 \subsection{波特图（\softkey{F1}\;\texttt{波特}）}
-图面上下分窗显示对数幅频特性 $20\log_{10}|G(j\omega)|$（dB，限幅 $\pm 120$\,dB，虚线标出 0\,dB）与连续解缠绕相频特性 $\angle G(j\omega)$（度，虚线标出 $-180^\circ$）。横轴为对数频率网格（128 采样点，按极零点特征频率自动展开 3--8 个十倍频程）。系统通过 16 步二分法求取截止频率 $\omega_{gc}$、相角裕度 PM、穿越频率 $\omega_{pc}$ 与幅值裕度 GM（dB），并在图面角落显示摘要。
+图面上下分窗显示对数幅频特性 $20\log_{10}|G(j\omega)|$（单位 dB，限幅 $\pm 120$\,dB，虚线标出 0\,dB）与连续解缠绕相频特性 $\angle G(j\omega)$（单位度，虚线标出 $-180^\circ$）。横轴为 128 点对数频率网格，按极零点特征频率自动展开 3--8 个十倍频程。系统通过 16 步二分法求取截止频率 $\omega_{gc}$、相角裕度 PM、穿越频率 $\omega_{pc}$ 与幅值裕度 GM（dB），并在图面角落显示摘要。
 
-按 \key{$\leftarrow$}/\key{$\rightarrow$} 扫频追踪（按住 \skey{SHIFT} 步进 $\pm 8$ 点），顶栏实时读出 $\omega$（或 $f$）、增益与相角；按 \key{$\uparrow$}/\key{$\downarrow$} 或 \shiftcombo{F5} 在角频率 $\omega$（rad/s）与频率 $f$（Hz）之间切换；按 \key{$+$}/\key{$-$} 缩放对数频率跨度（0.7$\times$/1.4$\times$）；按 \key{0} 或 \key{BS} 恢复自动量程。
+波特图交互按键：
+\begin{itemize}[itemsep=0.1em, topsep=0.2em]
+  \item \key{$\leftarrow$} / \key{$\rightarrow$}：扫频追踪，按住 \skey{SHIFT} 步进 $\pm 8$ 点；顶栏实时显示 $\omega$ 或 $f$、增益与相角。
+  \item \key{$\uparrow$} / \key{$\downarrow$} 或 \shiftcombo{F5}：在角频率 $\omega$（rad/s）与频率 $f$（Hz）之间切换。
+  \item \key{$+$} / \key{$-$}：按 $0.7\times$ / $1.4\times$ 缩放对数频率跨度；\key{0} 或 \key{BS} 恢复自动量程。
+\end{itemize}
 
 \flintscreenshot{screen_sysplot_bode.png}{$s$ 域控制系统波特图（默认三阶系统幅频/相频曲线与稳定裕度）}{fig:screen-sysplot-bode}
 
@@ -43,6 +48,6 @@ FlintOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 
 按 \key{$\leftarrow$}/\key{$\rightarrow$} 扫描增益 $K$（\skey{SHIFT} 加速），顶栏显示 $K$、闭环极点 $s = \sigma \pm j\omega_d$ 与阻尼比 $\zeta = -\sigma/|s|$；按 \key{$\uparrow$}/\key{$\downarrow$} 切换跟踪分支；按 \key{$+$}/\key{$-$} 执行 1:1 复平面缩放；按 \key{0} 或 \key{BS} 恢复自动构图。
 
 \subsection{奈奎斯特图（\softkey{F3}\;\texttt{奈氏}）与系统参数（\softkey{F5}\;\texttt{参数}）}
-奈奎斯特图在 160 个自适应频率点上绘制正频率轨迹 $G(j\omega)$（实线）及其共轭对称镜像（浅灰虚线），并叠加单位圆与临界点 $(-1, j0)$ 十字准星。按 \key{$\leftarrow$}/\key{$\rightarrow$} 追踪 $\omega$，顶栏读出 $\omega$、复数值与模值 $|G(j\omega)|$；按 \key{$+$}/\key{$-$} 执行 1:1 缩放。
+奈奎斯特图在 160 个自适应频率点上以实线绘制正频率轨迹 $G(j\omega)$，以浅灰虚线绘制其共轭对称镜像，并叠加单位圆与临界点 $(-1, j0)$ 十字准星。按 \key{$\leftarrow$}/\key{$\rightarrow$} 追踪 $\omega$，顶栏读出 $\omega$、复数值与模值 $|G(j\omega)|$；按 \key{$+$}/\key{$-$} 执行 1:1 缩放。
 
 按 \softkey{F5}\;\texttt{参数} 弹出系统裕度与零极点摘要，集中列出 $G(s)$、\code{PM}、\code{GM}、全部开环极点、开环零点以及根轨迹临界穿越点 \code{K\_cr, w}。

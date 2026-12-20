@@ -29,7 +29,7 @@
 \chapter*{收录范围与阅读说明}
 \addcontentsline{toc}{chapter}{收录范围与阅读说明}
 
-本手册为 \textbf{FlintOS}（派生自上游 \texttt{ExistOS-Team/ExistOS-For-HP39GII}）固件的函数与公式参考手册。FlintOS 所内置的 Giac 1.4.9 为面向嵌入式平台裁剪的版本，移除了 3D 几何、LaTeX/MathML 导出、PARI/GP 接口及 Logo 海龟绘图等桌面模块。本手册仅以当前分支实际编译进入固件的命令集合为基准，将可用命令与已移除的占位命令明确区分。
+本手册为 \textbf{FlintOS}（派生自 \texttt{ExistOS-Team/ExistOS-For-HP39GII}）的函数与公式参考手册。内置 Giac 1.4.9 已面向嵌入式环境裁剪桌面扩展模块（3D 几何、LaTeX/MathML 导出、PARI/GP 接口及 Logo 海龟绘图等），本章及索引仅以固件实际启用的命令为准，并将未启用命令单独列出。
 
 \section*{内容分类总览}
 
@@ -39,15 +39,15 @@
   \toprule
   \tableheaderrow \thcell{类别} & \thcell{规模} & \thcell{对应章节与说明} \\
   \midrule
-  \textbf{语法、常量与词法关键字} & 173 + 58 项 & 第 1 章：Xcas 语法模式、内置常量、词法分析器内置命令，以及控制流、求解器与绘图属性关键字。 \\
+  \textbf{语法、常量与保留关键字} & 173 + 58 项 & 第 1 章：Xcas 语法模式、内置常量、核心内置命令，以及控制流、求解器与绘图属性关键字。 \\
   \rowcolor{exRowAlt}
-  \textbf{Calc 目录命令与快捷模板} & 125 + 20 项 & 第 2--3 章：\key{MATH} 键函数目录与 \softkey{F1}/\softkey{F2} 快捷面板命令详解（含 3 项未在词法表注册目录项的替代写法）。 \\
+  \textbf{Calc 目录命令与快捷模板} & 125 + 20 项 & 第 2--3 章：\key{MATH} 键函数目录与 \softkey{F1}/\softkey{F2} 快捷面板命令说明（含 3 项替代写法）。 \\
   \textbf{Giac 进阶函数专题} & 约 190 项 & 第 4 章：特殊函数、高等线性代数、多项式与数论、概率分布与非线性回归、信号变换与列表编程函数。 \\
   \rowcolor{exRowAlt}
-  \textbf{原生绘图与统计引擎规范} & 4 套引擎 & 第 5 章：2D/3D 快速 RPN 绘图函数集、$s$ 域传递函数语法、自动微分与区间算术定积分白名单、列表统计公式。 \\
+  \textbf{原生绘图与统计引擎规范} & 4 套引擎 & 第 5 章：2D/3D 本地快速求值函数集、$s$ 域传递函数、自动微分与区间算术定积分支持范围、列表统计公式。 \\
   \textbf{电子工程教材公式库} & 196 条 & 第 6 章：覆盖电路与电磁场、信号与系统、模拟电子技术、高频与微波、自动控制、数字信号处理、电源与物理常数。 \\
   \rowcolor{exRowAlt}
-  \textbf{固件 Giac 符号总索引} & 1,464 + 86 项 & 第 7 章：固件中全部 1,464 个可用词法函数（按学科分类并合并大小写及双语别名），以及 86 个返回 \code{"Not available"} 的占位命令。 \\
+  \textbf{固件 Giac 符号总索引} & 1,464 + 86 项 & 第 7 章：固件中 1,464 个可用内置函数（合并大小写及双语别名），以及 86 个返回 \code{"Not available"} 的未启用命令。 \\
   \bottomrule
 \end{tabularx}
 \end{center}

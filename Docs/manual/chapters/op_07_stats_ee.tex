@@ -5,12 +5,12 @@
 
 \section{列表统计、箱线图与线性回归}
 
-列表编辑器（\shiftcombo{7} 或 \key{VIEWS} \key{6}）内置只读统计视图，直接基于 \code{L1..L9} 中的有限实数（1 至 24 项）进行双精度统计计算，不修改 \code{ans}。
+列表编辑器（\shiftcombo{7} 或 \key{VIEWS} \key{6}）内置只读统计视图，基于 \code{L1..L9} 中的 1 至 24 项有限实数进行双精度统计计算，不修改 \code{ans}。
 
 \subsection{单变量统计与箱线图}
 \begin{enumerate}
   \item 在列表目录页选中目标列表 \code{L1..L9}（若刚编辑过列表，先按 \softkey{F5}\;\texttt{保存} 保存）。
-  \item 按 \key{NUM} 打开\textbf{单变量统计摘要}，显示均值、总体标准差（分母 $n$）、样本标准差（分母 $n-1$，$n=1$ 时显示「无」）、最小值与最大值。
+  \item 按 \key{NUM} 打开\textbf{单变量统计摘要}，显示均值、总体标准差（分母 $n$）、样本标准差（分母 $n-1$）、最小值与最大值；$n=1$ 时样本标准差显示「无」。
   \item 按 \softkey{F2}\;\texttt{箱线} 或再次按 \key{NUM} 切换至\textbf{水平箱线图}与五数概括（Min、$Q_1$、中位数、$Q_3$、Max）。须线延伸至实际极值（包含离群点），四分位数采用与 Giac 一致的排名定义 $Q_1 = a_{\lfloor(n-1)/4\rfloor}$、$Q_3 = a_{\lfloor(3n-1)/4\rfloor}$。
 \end{enumerate}
 
@@ -28,13 +28,19 @@
 
 \section{电子工程（EE）公式库与反向求解器}
 
-Calc 内置 196 条电子工程常用公式（完整清单见《函数手册》第 6 章），数据常驻只读段，不占用动态堆内存。公式按 7 个专业类别组织（界面标签随系统语言切换中/英文）：电路基础与电磁场（27 条）、信号与系统（24 条）、模拟电子技术（33 条）、高频电子线路与微波（35 条）、自动控制原理（27 条）、数字信号处理（26 条），以及开关电源、数字电路、相量与物理常数（24 条）。
+Calc 内置 196 条电子工程常用公式（完整清单见《函数手册》第 6 章），界面标签随系统语言切换中/英文。按 7 个专业类别组织：电路基础与电磁场 27 条、信号与系统 24 条、模拟电子技术 33 条、高频电子线路与微波 35 条、自动控制原理 27 条、数字信号处理 26 条，以及开关电源、数字电路、相量与物理常数 24 条。
 
 \subsection{公式浏览器（\shiftcombo{F5} 或「菜单」第 2 项）}
 
 浏览器上方显示当前分类与检索栏，中部列出 4 条匹配公式并附类型标签（\code{[EQ]} 双向方程、\code{[EQ+P]} 支持 2D 绘图的方程、\code{[CAS]} 符号推导模板、\code{[C]} 物理常数），下方以 2D 数学排版预览当前选中项。
 
-浏览操作如下：直接按字母对应键按英文名、关键词与公式文本进行过滤（前缀匹配优先），无需开启 \akey{ALPHA}；按 \key{$\leftarrow$}/\key{$\rightarrow$} 或 \softkey{F1}/\softkey{F2} 切换分类；按 \key{$\uparrow$}/\key{$\downarrow$} 移动选定项（\shiftcombo{$\uparrow$/$\downarrow$} 跳至首尾）；\softkey{F3} 在存在检索词时清空检索词，无检索词时按页翻动（$\pm 4$ 行）；\softkey{F4}\;\texttt{插入} 将公式文本插入 Calc；\key{ENTER} 或 \softkey{F5}\;\texttt{打开} 打开参数求解器（物理常数 \code{[C]} 直接插入数值）。
+浏览操作如下：
+\begin{itemize}[itemsep=0.1em, topsep=0.2em]
+  \item 直接按字母对应键即可按英文名、关键词与公式文本过滤（前缀匹配优先）。
+  \item \key{$\leftarrow$} / \key{$\rightarrow$} 或 \softkey{F1} / \softkey{F2}：切换分类；\key{$\uparrow$} / \key{$\downarrow$} 移动选中项，\shiftcombo{$\uparrow$/$\downarrow$} 跳至首尾。
+  \item \softkey{F3}：有检索词时清空检索词，否则按页翻动 $\pm 4$ 行。
+  \item \softkey{F4}\;\texttt{插入}：将公式文本插入 Calc；\key{ENTER} 或 \softkey{F5}\;\texttt{打开} 进入参数求解器，物理常数 \code{[C]} 直接插入数值。
+\end{itemize}
 
 \flintscreenshot{screen_ee_formulas.png}{电子工程（EE）公式浏览器与 2D 排版预览}{fig:screen-ee-formulas}
 
@@ -42,9 +48,9 @@ Calc 内置 196 条电子工程常用公式（完整清单见《函数手册》�
 
 打开 \code{[EQ]}、\code{[EQ+P]} 或 \code{[CAS]} 项后进入参数求解器（最多 5 个参数槽，预填默认工程值并标注单位）：
 \begin{enumerate}
-  \item \textbf{SI 工程后缀与电工虚数 \code{j}}：输入框支持 SI 数量级后缀 \code{T}（$10^{12}$）、\code{G}（$10^9$）、\code{M}（$10^6$）、\code{k/K}（$10^3$）、\code{m}（$10^{-3}$）、\code{u}（$10^{-6}$）、\code{n}（$10^{-9}$）、\code{p}（$10^{-12}$）、\code{f}（$10^{-15}$），并将虚数符号 \code{j/J} 转换为 \code{i}（如 \code{10k}、\code{4.7u}、\code{50+20j}）。
-  \item \textbf{正向求值与留空单参数反向求解}：对 \code{[EQ]} 公式，将待求参数留空（\softkey{F1}\;\texttt{清空} 清空当前槽；\shiftcombo{F1} 清空全部槽）并填入其余已知量，按 \key{ENTER} 或 \softkey{F5}\;\texttt{求解} 在弧度制（RAD）下调用 Giac 求解。若全部槽位均已填入，则重新求解当前光标所在槽（位于第 0 槽时直接执行正向求值）；若留空多于 1 项，提示「仅留1个待求空栏」。
-  \item \textbf{结果格式化与 E24 标准件参考}：标有正实根约束的公式自动选取正实根；顶部结果栏以 SI 前缀（4 位有效数字）加单位显示结果并回填至目标槽。当目标单位为电阻（\code{Ohm}）、电容（\code{F}）或电感（\code{H}）且公式启用 E24 提示时，结果栏附注最接近的 E24 标准器件标称值与相对误差，例如 \code{(E24:4.7k -1.2\%)}。
-  \item \textbf{2D 特征曲线绘图（\softkey{F3}\;\texttt{绘图}）}：对 \code{[EQ+P]} 类公式（如低通波特图、RLC 谐振、阶跃响应、矩形脉冲频谱、巴特沃斯幅频等），按 \softkey{F3}\;\texttt{绘图} 根据当前参数生成 \code{f1}（及可选相频曲线 \code{f2}），按特征频率或时间常数设定 X 轴范围，切至 RAD 模式并打开 2D Plot 视图。非绘图公式的 \softkey{F3} 为 \texttt{默认}（恢复默认参数）。
+  \item \textbf{SI 工程后缀与电工虚数 \code{j}}：输入框支持 \code{T}=$10^{12}$、\code{G}=$10^9$、\code{M}=$10^6$、\code{k/K}=$10^3$、\code{m}=$10^{-3}$、\code{u}=$10^{-6}$、\code{n}=$10^{-9}$、\code{p}=$10^{-12}$、\code{f}=$10^{-15}$，并将虚数符号 \code{j/J} 转换为 \code{i}。示例：\code{10k}、\code{4.7u}、\code{50+20j}。
+  \item \textbf{正向求值与留空单参数反向求解}：对 \code{[EQ]} 公式，将待求参数留空并填入其余已知量（\softkey{F1} 清空当前槽，\shiftcombo{F1} 清空全部槽），按 \key{ENTER} 或 \softkey{F5}\;\texttt{求解} 在弧度制下调用 Giac 求解。全部槽位已填时重新求解当前光标所在槽（第 0 槽执行正向求值）；留空多于 1 项则提示「仅留1个待求空栏」。
+  \item \textbf{结果格式化与 E24 标准件参考}：标有正实根约束的公式自动选取正实根；顶部结果栏以 4 位有效数字的 SI 前缀格式显示结果并回填至目标槽。当目标单位为电阻 \code{Ohm}、电容 \code{F} 或电感 \code{H} 且公式启用 E24 提示时，附注最接近的 E24 标称值与相对误差，例如 \code{(E24:4.7k -1.2\%)}。
+  \item \textbf{2D 特征曲线绘图（\softkey{F3}\;\texttt{绘图}）}：对 \code{[EQ+P]} 类公式（如低通波特图、RLC 谐振、阶跃响应、矩形脉冲频谱与巴特沃斯幅频），按 \softkey{F3}\;\texttt{绘图} 生成 \code{f1} 及可选相频曲线 \code{f2}，按特征频率或时间常数设置 X 轴范围并切至 RAD 绘图视图。非绘图公式的 \softkey{F3} 为 \texttt{默认}，用于恢复默认参数。
   \item \textbf{回传与全屏查看}：求解完成后，按 \softkey{F2}\;\texttt{到计算} 将原始计算值拷贝至 Calc 编辑区；按 \softkey{F4}\;\texttt{2D} 将结果加入历史并打开全屏 2D 排版查看（未求解前 \softkey{F4} 为 \texttt{插入}）。
 \end{enumerate}

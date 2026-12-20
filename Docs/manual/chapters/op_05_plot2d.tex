@@ -10,8 +10,8 @@
 曲线类型按以下规则识别：
 \begin{itemize}
   \item \textbf{显式函数 $y = f(x)$}：输入右端表达式（如 \code{sin(x)/x}），或写成 \code{y = x\^{}2 - 2}、\code{f(x) = exp(-x\^{}2)}。
-  \item \textbf{隐函数方程 $F(x,y) = 0$}：输入含顶层等号的方程（如 \code{x\^{}2 + y\^{}2 = 9}、\code{x\^{}3 + y\^{}3 = 3*x*y}），或输入含独立变量 \code{y} 的表达式。系统将其规约为 $(LHS)-(RHS)=0$，并在 SYMB 与数值表中标注 \code{eq} 标签。
-  \item \textbf{求值引擎选择与回退}：表达式仅包含快速 RPN 子集（四则运算、乘方、隐式乘法、\code{pi/e} 及 17 类初等函数，见《函数手册》第 5 章）时，由本地快速求值器实时采样：显式曲线采样 256 列并执行定义域边界二分细化与渐近线断点检测，隐函数采用两级自适应 Marching Squares（64$\times$24 至 128$\times$48）光栅化。包含 \code{Gamma(x)}、\code{erf(x)}、用户变量或符号运算的表达式会自动回退至后台 Giac 线程求值（显式 64 点插值、隐式 32$\times$12，追踪与数值表读数旁标注 \code{\textasciitilde{}}）。
+  \item \textbf{隐函数方程 $F(x,y) = 0$}：输入含顶层等号的方程（如 \code{x\^{}2 + y\^{}2 = 9}、\code{x\^{}3 + y\^{}3 = 3*x*y}），或输入含独立变量 \code{y} 的表达式。系统将其整理为“左式 $-$ 右式 $= 0$”，并在 SYMB 与数值表中标注 \code{eq}。
+  \item \textbf{求值引擎选择与回退}：表达式仅包含本地快速求值子集（四则运算、乘方、隐式乘法、\code{pi/e} 及 17 类初等函数，见《函数手册》第 5 章）时，由本地快速求值器实时采样：显式曲线采样 256 列并执行定义域边界细化与渐近线断线检测，隐函数采用两级自适应 Marching Squares 光栅化。包含 \code{Gamma(x)}、\code{erf(x)}、用户变量或符号运算的表达式会回退至后台 Giac 线程求值，追踪与数值表读数旁标注 \code{\textasciitilde{}}。
 \end{itemize}
 
 \begin{table}[htbp]
@@ -42,7 +42,7 @@
 
 \section{2D 绘图视图（Plot）与窗口设置}
 
-进入 Plot 视图后，顶栏显示当前激活曲线的追踪坐标 $(x, y)$（开启实时斜率时附带 \code{d/dx}），视口范围标注于坐标轴及角标处（表~\ref{tab:plot-keys}）。
+进入 Plot 视图后，顶栏显示当前曲线的追踪坐标 $(x, y)$，开启实时斜率时附带 \code{d/dx}；视口范围标注于坐标轴与角标处，按键见表~\ref{tab:plot-keys}。
 
 \begin{table}[htbp]
   \centering
@@ -58,18 +58,18 @@
     \key{$\uparrow$} / \key{$\downarrow$} & 追踪模式先在当前 $x$ 处的隐函数分支间切换，再在已启用曲线 \code{f1..f4} 间轮换；平移模式或 \shiftcombo{$\uparrow$/$\downarrow$} 竖直移动视口 $\pm 15\%$。 \\
     \rowcolor{exRowAlt}
     \softkey{F2}\;\texttt{放大} / \key{$+$}，\softkey{F3}\;\texttt{缩小} / \key{$-$} & 以视口中心放大（0.65$\times$）或缩小（1.54$\times$）。 \\
-    \softkey{F4}\;\texttt{适配}/\texttt{1:1} & 在自适应 Y 轴缩放（四分位距抗离群值裁剪）与 1:1 等比例坐标间切换（计算中显示 \texttt{取消}）；\shiftcombo{F4} 打开图像分析菜单。 \\
+    \softkey{F4}\;\texttt{适配}/\texttt{1:1} & 在自适应 Y 轴缩放与 1:1 等比例坐标间切换（计算中显示 \texttt{取消}）；\shiftcombo{F4} 打开图像分析菜单。 \\
     \rowcolor{exRowAlt}
     \key{BS} & 恢复默认 1:1 视口 $x \in [-6.5, 6.5]$（若曲线位于屏幕外则自动居中）。 \\
     \key{1}–\key{4} & 将追踪光标切至曲线 \code{f1}–\code{f4}。 \\
     \rowcolor{exRowAlt}
-    \key{5} & 开关顶栏实时斜率 \code{dy/dx} 显示（仅支持快速 RPN 显式曲线）。 \\
+    \key{5} & 开关顶栏实时斜率 \code{dy/dx} 显示，仅支持本地快速求值显式曲线。 \\
     \key{6} / \key{0} & \key{6} 打开跳转 $x$ 弹窗（支持 \code{pi/3} 等数值式）；\key{0} 跳至 $x = 0$。 \\
     \rowcolor{exRowAlt}
     \key{9} & 打开数值定积分弹窗。 \\
     \key{MATH} & 打开图像分析菜单。 \\
     \rowcolor{exRowAlt}
-    \shiftcombo{PLOT} & 打开\textbf{绘图窗口设置}设置 \code{Xmin/Xmax/Ymin/Ymax}（支持 \code{pi}、\code{sqrt} 等数值式），提供 \softkey{F1}\;\texttt{标准 [-10,10]}、\softkey{F2}\;\texttt{三角 [-2pi,2pi]x[-2,2]}、\softkey{F3}\;\texttt{1:1} 预设。 \\
+    \shiftcombo{PLOT} & 打开\textbf{绘图窗口设置}，设定 \code{Xmin/Xmax/Ymin/Ymax}（支持 \code{pi}、\code{sqrt} 等数值式），提供 \softkey{F1}\;\texttt{标准 [-10,10]}、\softkey{F2}\;\texttt{三角 [-2pi,2pi]x[-2,2]}、\softkey{F3}\;\texttt{1:1} 预设。 \\
     \softkey{F5}\;\texttt{函数} / \key{NUM} / \softkey{F6}\;\texttt{返回} & 进入函数定义、以当前追踪 $x$ 打开数值表、或返回 Calc（\shiftcombo{F6} 进入 $s$ 域 SysPlot）。 \\
     \bottomrule
   \end{tabularx}
@@ -79,16 +79,18 @@
 
 \section{图像分析菜单（\key{MATH} / Plot Analysis）}
 
-在 2D Plot 视图按 \key{MATH} 或 \shiftcombo{F4} 打开 10 项图像分析菜单，按数字键 \key{1}–\key{9}、\key{0} 或方向键加 \key{ENTER} 执行：
-\begin{enumerate}
-  \item \textbf{Root（求零点 $f=0$）}：对支持代数反演的 RPN 表达式直接解析求根（可识别 $(x-1)^2=0$ 等偶重切点根），其余情况从当前追踪 $x$ 向外 128 格扫描并执行 48 步二分法（剔除极点变号）。显式函数与隐函数（求解 $F(x,0)=0$）均支持。
-  \item \textbf{Minimum（极小值）}与 \textbf{3. Maximum（极大值）}：针对显式曲线在当前窗口内结合采样种子与 44 步黄金分割法搜索局部极值，跳过渐近极点。
-  \item \textbf{Intersect（交点）}：求解当前激活曲线与下一条已启用曲线的交点（至少需 2 条启用曲线且至少 1 条为显式），支持显式-显式及显式-隐函数交点。
-  \item \textbf{Slope $dy/dx$（导数斜率）}：仅限显式曲线。平滑 RPN 子集使用对偶数自动微分直接求导，其余显式曲线采用 3 级双侧 Richardson 外推数值微分并检查尖点与极点。
-  \item \textbf{Jump $x$}（快捷键 \key{6} / \key{0}）、\textbf{7. Window Setup}（\shiftcombo{PLOT}）与 \textbf{8. Value Table}（\key{NUM}）。
-  \item \textbf{数值定积分（快捷键 \key{9}）}：仅支持快速 RPN 显式曲线。在弹窗中输入积分下限与上限（可用 \softkey{F2}\;\texttt{追踪} 填入当前追踪 $x$，\softkey{F3}\;\texttt{0..1} 设为 $[0,1]$，\softkey{F4}\;\texttt{互换} 互换上下限）。底层使用自适应 Gauss-7 / Kronrod-15 求积（最大深度 24，最多 127 个子区间），并结合自然区间算术检测奇点、定义域错误与严重数值抵消，输出 8 位有效数字结果或具体提示（见《函数手册》第 5 章）。计算期间可按 \key{ON/C} 或 \softkey{F6} 取消。
-  \item \textbf{0. 波特 / 根轨迹 / 奈氏图}：切换至第 6 章的 $s$ 域系统绘图视图。
-\end{enumerate}
+在 2D Plot 视图按 \key{MATH} 或 \shiftcombo{F4} 打开 10 项图像分析菜单，按数字键 \key{1}–\key{9}、\key{0} 或方向键加 \key{ENTER} 执行（数值算法细节见《函数手册》第 5 章）：
+\begin{description}[itemsep=0.12em, topsep=0.2em, leftmargin=1.8em]
+  \item[1. Root（求零点）] 求解 $f(x)=0$ 或隐函数 $F(x,0)=0$；支持识别 $(x-1)^2=0$ 等偶重切点根，其余情况从当前追踪 $x$ 向外扫描并跳过极点变号。
+  \item[2. Minimum / 3. Maximum（极值）] 对显式曲线在当前窗口内搜索局部极小值或极大值，跳过渐近极点。
+  \item[4. Intersect（交点）] 求解当前曲线与下一条已启用曲线的交点，需至少 2 条启用曲线且至少 1 条为显式；支持显式--显式及显式--隐函数。
+  \item[5. Slope $dy/dx$（导数斜率）] 仅限显式曲线；平滑函数直接求导，其余情况做数值微分并检查尖点与极点。
+  \item[6. Jump $x$] 跳转至指定 $x$ 坐标（快捷键 \key{6} / \key{0}）。
+  \item[7. Window Setup] 打开绘图窗口设置（快捷键 \shiftcombo{PLOT}）。
+  \item[8. Value Table] 打开数值表（快捷键 \key{NUM}）。
+  \item[9. 数值定积分（快捷键 \key{9}）] 仅支持本地快速求值显式曲线。在弹窗中输入积分上下限，可用 \softkey{F2}\;\texttt{追踪} 填入当前 $x$、\softkey{F3}\;\texttt{0..1} 设为 $[0,1]$、\softkey{F4}\;\texttt{互换} 交换上下限；结果保留 8 位有效数字，遇奇点、定义域错误或数值抵消时给出提示。计算期间可按 \key{ON/C} 或 \softkey{F6} 取消。
+  \item[0. 波特 / 根轨迹 / 奈氏图] 切换至第 6 章的 $s$ 域系统绘图视图。
+\end{description}
 
 \section{NUM 数值表与 17 位高精度详情}
 

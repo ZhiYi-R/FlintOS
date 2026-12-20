@@ -9,13 +9,13 @@
 
 \section{源码获取与编译环境}
 
-本分支统一使用 \textbf{SCons 4.0+} 构建固件镜像、主机刷机工具（\code{edb}、\code{sbtools}）与主机回归测试，裁剪版 Giac CAS 与 LibTomMath 通过 Git Submodule 从源码编译。
+FlintOS 使用 \textbf{SCons 4.0+} 构建固件镜像、主机刷机工具（\code{edb} 与 \code{sbtools}）及主机回归测试，裁剪版 Giac CAS 与 LibTomMath 通过 Git Submodule 从源码编译。
 
 构建所需工具链与库依赖：
 \begin{itemize}
-  \item \textbf{SCons 4.0+}、\textbf{Python 3.10+} 与 \textbf{uv}（构建期从 GNU Unifont 生成 12$\times$12 抗锯齿与 16$\times$16 1bpp CJK 字形表）；
-  \item \textbf{Arm GNU Toolchain}（\code{arm-none-eabi-gcc}，CI 与实机验证基准版本为 \textbf{15.2.rel1}）；
-  \item 主机 C/C++ 编译器（\code{g++}）、\code{pkg-config}、\code{libusb-1.0} 与 \code{Crypto++} 开发头文件（Linux/macOS 用于编译主机侧 \code{edb} 与 \code{sbtools}；Windows 直接使用 \pathstr{tools/} 目录下的预编译可执行文件）。
+  \item \textbf{SCons 4.0+}、\textbf{Python 3.10+} 与 \textbf{uv}，用于构建期从 GNU Unifont 生成 CJK 字形表；
+  \item \textbf{Arm GNU Toolchain}（\code{arm-none-eabi-gcc}，推荐 \textbf{15.2.rel1}）；
+  \item 主机 C/C++ 编译器 \code{g++}、\code{pkg-config}、\code{libusb-1.0} 与 \code{Crypto++} 开发头文件。Linux/macOS 用于编译主机侧 \code{edb} 与 \code{sbtools}；Windows 直接使用 \pathstr{tools/} 目录下的预编译可执行文件。
 \end{itemize}
 
 \begin{lstlisting}[language=bash]
@@ -36,7 +36,7 @@ scons -j$(nproc)
 
 \subsection{SCons 构建选项与输出文件}
 
-编译中间文件与输出镜像统一生成在 \code{build\_dir}（默认 \pathstr{build/}）中（表~\ref{tab:scons-opts}）。
+编译中间文件与输出镜像默认生成在 \pathstr{build/} 目录，可通过 \code{build\_dir} 修改。常用选项与产物见表~\ref{tab:scons-opts}。
 
 \begin{table}[htbp]
   \centering
@@ -52,7 +52,7 @@ scons -j$(nproc)
     \code{build\_dir=build} & 指定构建输出目录（如 \code{build\_dir=build-charging}）。 \\
     \rowcolor{exRowAlt}
     \code{V=1} & 打印完整的编译器与链接器命令。 \\
-    \code{scons -j\$(nproc) check} & 运行全部构建时检查与主机回归测试（寄存器模型自检、内存布局边界与 W$\oplus$X 检查、MMU 汇编检查、主机测试套件与 \code{edb-host}）。 \\
+    \code{scons -j\$(nproc) check} & 运行固件构建校验（内存布局、MMU 汇编规则等）与主机单元测试。 \\
     \midrule
     \pathstr{build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb} & HP 39GII Bootloader 与底层硬件服务镜像（刷入 Block 22）。 \\
     \rowcolor{exRowAlt}
@@ -74,7 +74,7 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 \subsection{已安装 FlintOS 或 ExistOS 的常规更新}
 
-在计算器运行 OSLoader、FlintOS 或原版 ExistOS（或开机按住 \key{F3} 停在 EDB 待命界面）时连接 USB，执行：
+在计算器运行 OSLoader、FlintOS 或原版 ExistOS 时（或开机按住 \key{F3} 停在 EDB 调试与刷机协议界面）连接 USB，执行：
 \begin{lstlisting}[language=bash]
 scons edb_flash_loader    # 刷入 build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
 scons edb_flash_sys       # 刷入 build/hp39gii/System/FlintOS-hp39gii.sys（页 1984）
@@ -99,8 +99,8 @@ scons edb_flash_sys       # 刷入 build/hp39gii/System/FlintOS-hp39gii.sys（�
 
 首次启动或清空数据区后，若 FatFs 挂载失败，屏幕会弹出 \textbf{FlintOS 存储（FlintOS Storage）} 提示：
 \begin{itemize}
-  \item 提示「文件系统未初始化 / 按 [F2] 键格式化」时，按 \key{F2} 执行格式化（2048\,B 扇区）并自动挂载；按 \key{ENTER} 重试挂载，按 \key{F6} 跳过挂载（跳过后配置与历史不会保存至闪存）。
-  \item 出现其他错误码（如「挂载失败 (\%d)」）时，为避免误抹除现有数据，\key{F2} 不可用，仅提供 \key{ENTER} 重试与 \key{F6} 跳过。
+  \item 提示「文件系统未初始化 / 按 [F2] 键格式化」时，按 \key{F2} 格式化并自动挂载。按 \key{ENTER} 重试挂载，按 \key{F6} 跳过挂载；跳过后配置与历史不会保存至闪存。
+  \item 出现其他错误码（如「挂载失败 (-1)」）时，为避免误抹除现有数据，\key{F2} 不可用，仅提供 \key{ENTER} 重试与 \key{F6} 跳过。
 \end{itemize}
 
 \subsection{USB MSC 大容量存储模式}
@@ -130,7 +130,7 @@ scons edb_flash_sys       # 刷入 build/hp39gii/System/FlintOS-hp39gii.sys（�
     & & \textbullet\ \key{F3} \texttt{Exit \& Reboot}：直接重启。 \\
     \rowcolor{exRowAlt}
     \keycombo{ON}{F6} & 全局随时 & 同步 FTL 后立即硬件重启。 \\
-    \keycombo{ON}{F3} & 全局随时 & 同步 FTL 与 RTC 后立即硬件关机。 \\
+    \keycombo{ON}{F3} & 全局随时 & 电池下同步 FTL 与 RTC 后关机；USB 5V 供电下进入熄屏待机。 \\
     \rowcolor{exRowAlt}
     \keycombo{ON}{+} / \keycombo{ON}{-} & 全局随时 & 按住每 100\,ms 步进 $\pm 1$ 调节 LCD 硬件对比度（0..127，不写入配置文件）。 \\
     \keycombo{ON}{F2} & 全局（CDC 38400 bps） & 延时 1\,s 通过 USB CDC-ACM 发送 256$\times$127 原始 8-bit 灰度截屏（32,512 字节）。 \\
@@ -162,4 +162,4 @@ USB 充电功能仅适用于可充电镍氢（NiMH）AAA 电池。严禁在装�
 \begin{lstlisting}[language=bash]
 scons -j$(nproc) usb_charging=1 build_dir=build-charging
 \end{lstlisting}
-实验版采用 100\,mA 恒流充电与 20\,mA 截止阈值：接入有效 5V 且电池电压在 $600\text{--}1450$\,mV 之间时允许开始充电，达到 $1500$\,mV 或 5V 断开时自动停止充电；在设置页开启充电时，省电模式自动切换至\textbf{低功耗 (L)} 以控制发热。请勿将充电版固件分发给不了解该风险的用户。
+实验版采用 100\,mA 恒流充电与 20\,mA 截止阈值：接入有效 5V 且电池电压在 $600\text{--}1450$\,mV 之间时允许开始充电，达到 $1500$\,mV 或 5V 断开时自动停止充电；在设置页开启充电时，省电模式自动切换至\textbf{低功耗 (L)} 以控制发热。

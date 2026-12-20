@@ -3,36 +3,36 @@
 % ============================================================================
 \chapter{原生绘图、频域、分析与统计引擎函数规范}
 
-除 Giac CAS 外，FlintOS 的 2D 绘图、3D 曲面绘图、$s$ 域频域绘图与列表统计均采用本地双精度数学引擎，以降低 ARM926EJ-S（软浮点）与 512\,KiB SRAM 环境下的交互延迟。本章列出各引擎支持的函数集、语法限制与数学定义。
+除 Giac CAS 外，FlintOS 的 2D 绘图、3D 曲面绘图、$s$ 域频域绘图与列表统计均采用本地双精度数学引擎以保证交互响应速度。本章列出各引擎支持的函数集、语法限制与数学定义。
 
-\section{2D 绘图与 3D 曲面快速 RPN 引擎}
+\section{2D 绘图与 3D 曲面本地快速求值引擎}
 
-2D 绘图与独立 3D 曲面应用共用一套双精度（IEEE-754 binary64）RPN 字节码编译器（表~\ref{tab:rpn-spec}）。
+2D 绘图与独立 3D 曲面应用共用一套 IEEE-754 双精度本地求值引擎（表~\ref{tab:rpn-spec}）。
 
 \begin{table}[htbp]
   \centering
-  \caption{2D Plot 与 3D Surface 快速 RPN 引擎支持范围对比}
+  \caption{2D Plot 与 3D Surface 本地快速求值引擎支持范围对比}
   \label{tab:rpn-spec}
   \begin{tabularx}{\linewidth}{@{}L{34mm}L{58mm}X@{}}
     \toprule
-    \tableheaderrow \thcell{维度} & \thcell{2D Plot 快速 RPN 引擎} & \thcell{3D Surface 独立引擎} \\
+    \tableheaderrow \thcell{维度} & \thcell{2D Plot 本地快速求值} & \thcell{3D Surface 独立引擎} \\
     \midrule
     自变量 & \code{x}（显式）；\code{x, y}（隐函数 $F(x,y)=0$） & 固定 \code{x, y}（显式 $z = f(x,y)$） \\
     \rowcolor{exRowAlt}
     内置常量 & \code{pi} ($\pi$)、\code{e} ($e$) & \code{pi} ($\pi$)、\code{e} ($e$) \\
-    运算符 & \multicolumn{2}{L{\dimexpr\linewidth-34mm-2\tabcolsep\relax}@{}}{\code{+}, \code{-}, \code{*}, \code{/}, \code{\^{}} / \code{**}（右结合，指数 2/3 自动折叠为平方/立方指令），一元 \code{+/-}，隐式乘法（如 \code{2x}, \code{2(x+1)}, \code{x sin(x)}）} \\
+    运算符 & \multicolumn{2}{L{\dimexpr\linewidth-34mm-2\tabcolsep\relax}@{}}{\code{+}, \code{-}, \code{*}, \code{/}, \code{\^{}} / \code{**}（右结合），一元 \code{+/-}，隐式乘法如 \code{2x}, \code{2(x+1)}, \code{x sin(x)}} \\
     \rowcolor{exRowAlt}
     支持函数（大小写不敏感） & \multicolumn{2}{L{\dimexpr\linewidth-34mm-2\tabcolsep\relax}@{}}{\cmd{sin}, \cmd{cos}, \cmd{tan}, \cmd{asin}/\cmd{arcsin}, \cmd{acos}/\cmd{arccos}, \cmd{atan}/\cmd{arctan}, \cmd{sinh}, \cmd{cosh}, \cmd{tanh}, \cmd{exp}, \cmd{ln}/\cmd{log}（自然对数）, \cmd{log10}, \cmd{sqrt}, \cmd{abs}/\cmd{fabs}, \cmd{floor}, \cmd{ceil}, \cmd{sign}} \\
     角度制 & 跟随 Calc \code{RAD}/\code{DEG} 设置 & \textbf{固定弧度制（RAD）} \\
     \rowcolor{exRowAlt}
-    编译上限 & 128 操作码 / 24 常量 / 深度 32 / 栈 48 & 72 操作码 / 16 常量 / 深度 10 / 表达式 $\le 95$\,B \\
-    超出子集时的处理 & 自动回退至后台 Giac CAS 求值（显式 64 点插值、隐式 32$\times$12，读数旁标 \code{\textasciitilde{}}） & 仅接受上表子集，无 Giac 回退 \\
+    表达式上限 & 最多 24 个常量、嵌套深度 32 & 最长 95 字符、最多 16 个常量、嵌套深度 10 \\
+    超出子集时的处理 & 自动回退至后台 Giac CAS 求值（读数旁标 \code{\textasciitilde{}}） & 仅接受上表子集，无 Giac 回退 \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
 \begin{notebox}[2D 方程分类规则]
-输入不含顶层 \code{=} 且不含独立变量 \code{y} 时按显式 $y = f(x)$ 处理；输入 \code{y = rhs} 或 \code{f(x) = rhs} 且 \code{rhs} 不含 \code{y} 时剥离左端按显式处理；其余含顶层 \code{=}/\code{==} 或含独立 \code{y} 的输入均规约为 $(LHS)-(RHS) = 0$ 并进行隐函数光栅化（256$\times$98 1bpp 位图）。
+不含 \code{=} 和变量 \code{y} 的表达式（如 \code{sin(x)}），以及右侧不含 \code{y} 的 \code{y = ...} 或 \code{f(x) = ...} 按显式函数 $y = f(x)$ 绘制；其余含 \code{=}、\code{==} 或独立变量 \code{y} 的方程（如 \code{x\^{}2+y\^{}2=4}）按隐函数 $F(x,y) = 0$ 绘制。
 \end{notebox}
 
 \section{\texorpdfstring{$s$}{s} 域系统绘图传递函数 \texorpdfstring{$G(s)$}{G(s)} 解析规范}
@@ -40,32 +40,32 @@
 $s$ 域有理传递函数解析器独立于 Giac，支持最高 8 阶分子与 8 阶分母多项式：
 \begin{itemize}[itemsep=0.12em, topsep=0.2em]
   \item \textbf{变量约定}：标准变量为 \code{s}（表达式中不含 \code{s} 而含 \code{x} 时将 \code{x} 视为 $s$）；在 \code{G(s)} 编辑弹窗中按 \key{x,t,$\theta$,n} 输入 \code{s}。
-  \item \textbf{语法与预处理}：支持展开多项式、因式乘积、有理嵌套、整数幂（含负整数幂如 \code{(s+1)\^{}(-2)}）、隐式乘法，并支持与 EE 求解器相同的 SI 工程后缀（\code{T, G, M, k/K, m, u, n, p, f}，例如 \code{1/(1+s/(2*pi*1k))}）。
+  \item \textbf{语法与预处理}：支持展开多项式、因式乘积、嵌套有理分式、整数幂（含负整数幂如 \code{(s+1)\^{}(-2)}）与隐式乘法；同时支持与 EE 求解器相同的 SI 工程后缀 \code{T, G, M, k/K, m, u, n, p, f}，例如 \code{1/(1+s/(2*pi*1k))}。
   \item \textbf{常数子表达式函数}：纯常数参数位置支持 \code{pi}、\code{e} 及 \cmd{sqrt}, \cmd{exp}, \cmd{ln}, \cmd{log10}, \cmd{sin}, \cmd{cos}, \cmd{tan}, \cmd{abs}（固定弧度制）。
   \item \textbf{计算定义}：波特幅频 $M_{\text{dB}}(\omega) = 20\log_{10}|G(j\omega)|$（限幅 $\pm 120$\,dB），相频 $\phi(\omega) = \arg G(j\omega)$ 连续解缠绕；根轨迹通过 Aberth-Ehrlich 算法求解闭环特征方程 $D(s) + K\cdot N(s) = 0$（$K > 0$），阻尼比 $\zeta = -\operatorname{Re}(s)/|s|$；奈奎斯特图绘制 $\omega \in (0, +\infty)$ 的 $G(j\omega)$ 及其共轭镜像。
 \end{itemize}
 
-\section{2D 图像分析：自动微分与区间算术定积分白名单}
+\section{2D 图像分析：自动微分与定积分支持范围}
 
 \begingroup
 \setlength{\abovedisplayskip}{5pt plus 2pt minus 2pt}
 \setlength{\belowdisplayskip}{5pt plus 2pt minus 2pt}
-\subsection{斜率 \texorpdfstring{$dy/dx$}{dy/dx} 自动微分白名单}
-当快速 RPN 显式曲线仅由下列光滑算子构成时，Plot 视图的斜率分析（含快捷键 \key{5}）直接采用对偶数自动微分计算精确导数：
+\subsection{斜率 \texorpdfstring{$dy/dx$}{dy/dx} 自动微分支持范围}
+当显式曲线仅由下列光滑算子构成时，Plot 视图的斜率分析（含快捷键 \key{5}）直接采用自动微分计算精确导数：
 \[
 \texttt{x},\;\text{常数},\;\texttt{+},\;\texttt{-},\;\texttt{*},\;\texttt{/}(\text{常数分母}),\;\text{一元负号},\;\texttt{x\textasciicircum{}2},\;\texttt{x\textasciicircum{}3},\;\texttt{sin},\;\texttt{cos},\;\texttt{exp}
 \]
-其余快速 RPN 函数（如 \code{tan}、\code{sqrt}、\code{ln}、\code{abs}、一般幂 \code{\^{}} 等）采用 3 级双侧 Richardson 外推数值微分，并检验左右导数一致性以识别尖点与极点。
+其余函数（如 \code{tan}、\code{sqrt}、\code{ln}、\code{abs}、一般幂 \code{\^{}}）采用 3 级双侧 Richardson 外推数值微分，并检验左右导数一致性以识别尖点与极点。
 
-\subsection{有符号数值定积分白名单与屏幕提示}
-在 2D Plot 中按 \key{9} 执行自适应 Gauss-7 / Kronrod-15 数值定积分（最大深度 24，最多 127 个子区间）时，引擎使用自然区间算术对每个子区间做定义域筛查，支持的算子白名单为：
+\subsection{有符号数值定积分支持范围与屏幕提示}
+在 2D Plot 中按 \key{9} 执行自适应 Gauss-7 / Kronrod-15 数值定积分时，引擎利用区间算术对每个子区间做定义域筛查（最多细分 127 个子区间）。支持的算子范围为：
 \[
 \texttt{x},\;\text{常数},\;\texttt{+},\;\texttt{-},\;\texttt{*},\;\texttt{/},\;\texttt{\textasciicircum{}n}\,(n\in\{1,\dots,8\}),\;\text{一元负号},\;\texttt{abs},\;\texttt{\textasciicircum{}2},\;\texttt{\textasciicircum{}3},\;\texttt{sqrt},\;\texttt{ln},\;\texttt{log10},\;\texttt{exp},\;\texttt{sin},\;\texttt{cos}
 \]
 收敛时输出 8 位有效数字结果（前缀 \code{\textasciitilde{}}）；无法安全收敛时屏幕显示对应原因：
 \begin{itemize}[itemsep=0.12em, topsep=0.2em]
   \item \textbf{定义域错误或含极点}（\code{Domain error or pole}）：区间含分母零点、$\ln/\log_{10}(\le 0)$ 或 $\sqrt{<0}$；
-  \item \textbf{请改用计算器 int() 积分}（\code{Try int() in Calc}）：含白名单外函数或非 $1\text{..}8$ 整数次幂；
+  \item \textbf{请改用计算器 int() 积分}（\code{Try int() in Calc}）：含不支持的函数或非 $1\text{..}8$ 整数次幂；
   \item \textbf{未能收敛，请检查上下限}（\code{Unresolved: check bounds}）：振荡过快、严重抵消或超细分数；
   \item \textbf{已取消}（\code{Cancelled}）：用户按 \key{ON/C} 或 \softkey{F6} 中止计算。
 \end{itemize}

@@ -7,9 +7,9 @@
 
 FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中实时切换中/英文界面。屏幕由上至下分为三层（图~\ref{fig:desktop-layout}）：
 \begin{enumerate}
-  \item \textbf{顶部状态栏（高 14\,px，深色反显）}：左侧显示当前页面标题或当前目录路径；右侧依次显示省电模式标识（\code{S} 或 \code{L}，关闭时不显示）、虚拟内存标识（\code{SWP}，仅开启 Swap 时显示）、电池电压（如 \code{1.4V}，纯 USB 供电显示 \code{USB}）与 24 小时制时钟 \code{HH:MM}。
-  \item \textbf{主内容区（高 98\,px）}：显示应用入口、文件列表、终端输出、系统监控数据或设置列表。
-  \item \textbf{底部软键栏（高 15\,px）}：对应物理键 \key{F1}–\key{F6}。常态下为六个顶级页面：\softkey{F1}\;\texttt{应用(Apps)}、\softkey{F2}\;\texttt{文件(Files)}、\softkey{F3}\;\texttt{终端(Term)}、\softkey{F4}\;\texttt{系统(Sys)}、\softkey{F5}\;\texttt{设置(Set)}、\softkey{F6}\;\texttt{关于(Info)}；进入文本预览或时间编辑时切换为对应操作标签。
+  \item \textbf{顶部状态栏}：高 14\,px，深色反显。左侧显示当前页面标题或目录路径；右侧依次显示省电模式标识（\code{S} 或 \code{L}）、虚拟内存标识 \code{SWP}、电池电压（纯 USB 供电显示 \code{USB}）与 24 小时制时钟 \code{HH:MM}。
+  \item \textbf{主内容区}：高 98\,px，显示应用入口、文件列表、终端输出、系统监控数据或设置列表。
+  \item \textbf{底部软键栏}：高 15\,px，对应物理键 \key{F1}–\key{F6}。常态下为六个主页面：\softkey{F1}\;\texttt{应用(Apps)}、\softkey{F2}\;\texttt{文件(Files)}、\softkey{F3}\;\texttt{终端(Term)}、\softkey{F4}\;\texttt{系统(Sys)}、\softkey{F5}\;\texttt{设置(Set)}、\softkey{F6}\;\texttt{关于(Info)}；进入文本预览或时间编辑时切换为对应操作标签。
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -71,7 +71,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
   \label{fig:desktop-layout}
 \end{figure}
 
-桌面全局快捷键：按 \key{F1}–\key{F6} 直接切换六个标签页；按 \key{HOME} 返回「应用」页并将焦点复位到 Calc；按 \key{APPS} 启动或切回 Calc；按 \key{VIEWS} 返回上一级，或在「应用」页与上次访问的其他系统页（默认「关于」）之间往返；按 \shiftcombo{ON/C} 执行安全关机（保存配置并同步 FTL 后断电；若闪存同步失败，弹出 \texttt{[ENTER]重试 [VIEWS]取消} 提示）。
+桌面全局快捷键：按 \key{F1}–\key{F6} 切换六个主页面；按 \key{HOME} 返回「应用」页并聚焦 Calc；按 \key{APPS} 启动或切回 Calc。按 \key{VIEWS} 返回上一级，或在「应用」页与上次访问的其他页面间往返（默认「关于」）。按 \shiftcombo{ON/C} 执行关机：保存配置并同步 FTL 后断电（USB 5V 下进入熄屏待机），若闪存同步失败则弹出 \texttt{[ENTER]重试 [VIEWS]取消}。
 
 \section{应用（Apps）启动器}
 
@@ -83,7 +83,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 
 \section{文件（Files）管理器与文本预览器}
 
-\softkey{F2}\;\texttt{文件} 页提供 FatFs 目录浏览、删除与文本预览。目录列表每屏显示 5 行（带滚动条），按目录优先（前缀 \texttt{[D]}）、文件随后（右侧标明 B/K/M 大小）及文件名忽略大小写升序排列。
+\softkey{F2}\;\texttt{文件} 页提供 FatFs 目录浏览、删除与文本预览。目录列表每屏 5 行并带滚动条，按忽略大小写升序排列；目录以 \texttt{[D]} 置顶，文件在右侧标出 B/K/M 大小。
 
 \begin{table}[htbp]
   \centering
@@ -112,14 +112,14 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 \begin{notebox}[文件管理器使用限制]
 \begin{itemize}
   \item \textbf{文本预览上限}：最多读取文件前 4096 字节（4\,KiB），超出时在末行提示 \code{[仅预览前 4K: <总大小>]}；不可打印字符与非 ASCII 字节显示为圆点 \code{.}。
-  \item \textbf{目录规模}：单目录最多载入 256 项，单路径上限 2048 字节，文件名总缓存 4096 字节（长文件名最长 255 字符）。离开文件页时释放目录缓存。
-  \item \textbf{不支持的文件操作}：文件管理器界面不提供新建目录、重命名或文本编辑功能；需要批量整理或编辑文件时，请开机按住 \key{F2} 进入 USB MSC 模式在电脑端操作。
+  \item \textbf{目录规模}：单目录最多载入 256 项，单路径上限 2048 字节，文件名总缓存 4096 字节（长文件名最长 255 字符）。
+  \item \textbf{文件编辑与批量整理}：文件页仅支持浏览、预览与删除；新建目录、重命名或编辑文件请开机按住 \key{F2} 进入 USB MSC 模式在电脑端完成。
 \end{itemize}
 \end{notebox}
 
 \section{终端（Term）命令行}
 
-\softkey{F3}\;\texttt{终端} 页为 42 列 $\times$ 12 行（5$\times$8 字体）交互控制台，单行命令最长 79 字符，保留最近 4 条历史命令（\key{$\uparrow$} / \key{$\downarrow$} 回溯）。按 \key{ENTER} 执行命令，\key{BS} 或 \key{$\leftarrow$} 退格，\key{ON/C} 或 \shiftcombo{BS} 清空输入行；普通态下 \key{MATH} 输入空格、\key{$\div$} 输入 \code{/}、\key{($-$)} 输入 \code{\_}，开启 \akey{ALPHA} 后按图~\ref{fig:keypad} 输入字母且 \key{$+$} 为空格。
+\softkey{F3}\;\texttt{终端} 页为 42 列 $\times$ 12 行交互控制台，单行命令最长 79 字符，保留最近 4 条历史命令（按 \key{$\uparrow$} / \key{$\downarrow$} 回溯）。按 \key{ENTER} 执行命令，\key{BS} 或 \key{$\leftarrow$} 退格，\key{ON/C} 或 \shiftcombo{BS} 清空输入行；普通态下 \key{MATH} 输入空格、\key{$\div$} 输入 \code{/}、\key{($-$)} 输入 \code{\_}，开启 \akey{ALPHA} 后按图~\ref{fig:keypad} 输入字母且 \key{$+$} 为空格。
 
 \begin{table}[htbp]
   \centering
@@ -132,10 +132,10 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \cmd{help} & 列出全部 13 条可用命令及简短说明。 \\
     \rowcolor{exRowAlt}
     \cmd{clear} & 清除屏幕输出缓冲区。 \\
-    \cmd{ver} & 显示固件构建标识（\code{BUILD\_STAMP}）与 UTC 编译时间。 \\
+    \cmd{ver} & 显示固件构建标识与 UTC 编译时间。 \\
     \rowcolor{exRowAlt}
     \cmd{free} & 显示堆内存已用/总容量、ZRAM 物理占用与压缩比、片上堆与 Swap 堆大小及 \code{swap:on/off} 状态。 \\
-    \cmd{sys} & 显示 CPU 频率（MHz）、核心温度（$^\circ$C）、电池电压（mV 或 \code{USB}）、省电模式与 RTC 时间。 \\
+    \cmd{sys} & 显示 CPU 频率、核心温度、电池电压（纯 USB 时显示 \code{USB}）、省电模式与 RTC 时间。 \\
     \rowcolor{exRowAlt}
     \cmd{ps} & 将 FreeRTOS 任务列表与栈占用输出至 UART 及 USB CDC（9600 bps），屏幕仅显示任务总数。 \\
     \cmd{df} & 显示 FatFs 分区已用、总计与剩余容量（KiB）。 \\
@@ -156,9 +156,9 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 
 \softkey{F4}\;\texttt{系统} 页每秒随 RTC 跳秒更新内存与硬件指标，进入页面或按 \key{ENTER} 刷新存储空间统计：
 \begin{itemize}
-  \item \textbf{内存（RAM）}与\textbf{压缩内存（ZRAM）}：分别以进度条显示当前堆分配量/总容量（KiB）以及 92\,KiB 物理 ZRAM 池的占用与 MiniLZO 压缩比（典型值约 0.13--0.20）。
-  \item \textbf{存储空间（Disk）}：显示 FatFs 已用/总容量（MiB；未挂载时显示「未挂载」）。
-  \item \textbf{硬件状态行}：实时显示 \code{CPU} 主频（MHz）、核心\code{温度}（$^\circ$C）、\code{电池}电压（mV 或 \code{USB}）以及片上堆 + Swap 堆容量（KiB）。
+  \item \textbf{内存与压缩内存}：以进度条显示当前堆分配量/总容量以及 92\,KiB 物理 ZRAM 池的占用与 MiniLZO 压缩比（典型值 0.13--0.20）。
+  \item \textbf{存储空间}：显示 FatFs 已用/总容量（单位 MiB，未挂载时显示「未挂载」）。
+  \item \textbf{硬件状态行}：实时显示 \code{CPU} 主频、核心\code{温度}、\code{电池}电压（纯 USB 时显示 \code{USB}）以及片上堆 + Swap 堆容量。
 \end{itemize}
 
 \section{设置（Set）与配置持久化}
@@ -175,10 +175,10 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \midrule
     语言 / Language & \textbf{中文} $\leftrightarrow$ English & 立即切换桌面、Calc（含菜单/目录/统计/EE/频域）及 3D 绘图的中/英文界面。 \\
     \rowcolor{exRowAlt}
-    省电模式 / Power Save & 关 / \textbf{节能 (S)} / 低功耗 (L) & 调节 CPU 活跃与空闲分频及 WFI 策略。 \\
+    省电模式 / Power Save & 性能 / \textbf{自动调频 (S)} / 低功耗 (L) & 调节动态调频档位及 WFI 策略。 \\
     屏幕对比度 / LCD Contrast & 20 .. \textbf{62} .. 110（步进 $\pm 5$） & 立即生效并保存至配置文件（\keycombo{ON}{+/-} 仅作临时硬件调节）。 \\
     \rowcolor{exRowAlt}
-    自动关机 / Auto Off & 关 / 5分钟 / \textbf{10分钟} / 15分钟 & 仅在电池供电（$\ge 400$\,mV）且无按键与后台计算时计时；纯 USB 供电不触发。 \\
+    自动关机 / Auto Off & 关 / 5分钟 / \textbf{10分钟} / 15分钟 & 电池供电超时关机；USB 5V 供电超时进入熄屏低功耗待机，按任意键唤醒。 \\
     虚拟内存 / Memory Swap & \textbf{Off} $\leftrightarrow$ On & 开启后立即扩展 2.5\,MiB NAND Swap 堆；已分配过 Swap 堆后再关闭时提示「需重启 / Reboot」，重启后生效。 \\
     \rowcolor{exRowAlt}
     开机自启 / Auto Start & \textbf{计算器 (Calc)} $\leftrightarrow$ 关 & 控制开机后是否直接进入 Calc；开机按住 \key{HOME} 或 \key{VIEWS} 可单次跳过。 \\

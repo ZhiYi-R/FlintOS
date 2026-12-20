@@ -1,11 +1,11 @@
 % ============================================================================
 % 第 1 章：运算语法、内置常量与词法关键字
 % ============================================================================
-\chapter{运算语法、内置常量与词法关键字}
+\chapter{运算语法、内置常量与保留关键字}
 
 \section{Xcas 语法模式与运算符}
 
-FlintOS Calc 在初始化 Giac 上下文时启用标准 Xcas 语法模式（\code{python\_compat(0)}）及自动同类项合并（\code{autosimplify("regroup")}）。该模式下，\code{\^{}} 表示乘方，\code{int(f,x)} 表示符号积分；列表与矩阵索引采用 0 基方括号 \code{L[0]}，也可配合 \code{mid} 或 \code{at} 访问。
+FlintOS Calc 默认采用标准 Xcas 语法模式并开启自动同类项合并，对应 Giac 设置 \code{python\_compat(0)} 与 \code{autosimplify("regroup")}。该模式下，\code{\^{}} 表示乘方，\code{int(f,x)} 表示符号积分；列表与矩阵索引采用 0 基方括号 \code{L[0]}，也可配合 \code{mid} 或 \code{at} 访问。
 
 \begin{table}[htbp]
   \centering
@@ -30,7 +30,7 @@ FlintOS Calc 在初始化 Giac 上下文时启用标准 Xcas 语法模式（\cod
     \code{a..b} & 区间记法 & 范围区间，用于 \code{fsolve(cos(x)=x, x=0..1)} 或切片。 \\
     \rowcolor{exRowAlt}
     \code{[...]}, \code{[[...]]} & 列表与矩阵 & 列表 \code{[1,2,3]}；2$\times$2 矩阵 \code{[[1,2],[3,4]]}；集合写作 \code{\%\{...\}} 或 \code{set[...]}。 \\
-    \code{ans} & 上一结果 & Calc 自动将裸 \code{ans} 展开为 \code{ans()}，引用最近一次有效结果。 \\
+    \code{ans} & 上一结果 & 引用最近一次有效结果；直接输入 \code{ans} 与 \code{ans()} 等价。 \\
     \rowcolor{exRowAlt}
     \code{;} / \code{:;} & 语句分隔 & 多条语句用分号分隔；末尾加 \code{:;} 抑制输出。 \\
     \bottomrule
@@ -63,15 +63,15 @@ FlintOS Calc 在初始化 Giac 上下文时启用标准 Xcas 语法模式（\cod
   \end{tabularx}
 \end{table}
 
-\section{词法分析器内置命令与 173 项关键字}
+\section{内置核心命令与 173 项保留关键字}
 
-\subsection{词法分析器内置命令}
-除第 7 章静态函数表外，下列命令直接由词法规则绑定至内部函数（可直接调用）：
+\subsection{核心内置命令}
+除第 7 章索引外，下列核心命令可直接在表达式中调用：
 \begin{quote}\ttfamily\small
 ans, Ans, expand, purge, sto, ifte, when, mod, log, logb, ln, exp, sqrt, asin, acos, atan, asinh, acosh, atanh, derive, limit, partfrac, product, prod, regroup, factorial, cross, trn, sort, iquo, irem, quorem, iquorem, ifactors, subs, subsop, pcoeff, greduce, lgamma, ugamma, randNorm, srand, print, throw, bitand, bitnot, bitxor, shift, rotate, equal, same, not, xor, union, intersect, minus, is\_inside
 \end{quote}
 
-\subsection{173 项词法关键字、求解器选项与属性常量}
+\subsection{173 项保留关键字、求解器选项与属性常量}
 下列符号保留为编程控制字、类型名、算法选项或绘图属性（含法语兼容关键字）：
 
 \begin{description}\raggedright\footnotesize
@@ -82,5 +82,9 @@ ans, Ans, expand, purge, sto, ifte, when, mod, log, logb, ln, exp, sqrt, asin, a
 \end{description}
 
 \begin{notebox}[结果大小与输出长度限制]
-受 512\,KiB 片上 SRAM 约束，Calc 对单次结果设有两项上限：符号表达式树节点数超过 256 时中止输出并显示「结果过大」（英文 \code{Result too large}，清除 \code{ans}）；格式化文本长度达到 256 字节时显示「结果过长，请用 ans」（英文 \code{Result too long - use ans}，保留完整 \code{ans} 供后续 \code{approx(ans)} 或索引提取，矩阵与列表仍可按 \softkey{F3}\;\texttt{F<>D} 按缩减有效位数预览）。
+受 512\,KiB 片上 SRAM 限制，Calc 对单次结果设有两项上限：
+\begin{itemize}[itemsep=0.05em, topsep=0.1em]
+  \item \textbf{结果过大}（\code{Result too large}）：符号表达式复杂度超过 256 个节点时中止输出并清除 \code{ans}。
+  \item \textbf{结果过长，请用 ans}（\code{Result too long - use ans}）：格式化文本达到 256 字节时截断显示但保留完整 \code{ans}，可继续执行 \code{approx(ans)} 或索引提取；矩阵与列表可按 \softkey{F3}\;\texttt{F<>D} 以缩减有效位数预览。
+\end{itemize}
 \end{notebox}

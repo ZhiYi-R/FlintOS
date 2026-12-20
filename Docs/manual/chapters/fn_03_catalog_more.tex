@@ -8,7 +8,7 @@
 \section{三角、双曲与指数对数函数（三角 / \texttt{Trig}，23 项）}
 
 \begin{funcdef}{sin / cos / tan}{sin(x) \;|\; cos(x) \;|\; tan(x)}{Trig}
-基本三角函数，受当前角度制（\code{RAD}/\code{DEG}）控制，支持复数参数及常见特殊角（$0, \pi/6, \pi/4, \pi/3, \pi/2$ 等）精确化简。固件同时提供 \cmd{cot}、\cmd{sec}、\cmd{csc}。\\
+基本三角函数，受当前角度制 \code{RAD}/\code{DEG} 控制，支持复数参数及 $0, \pi/6, \pi/4, \pi/3, \pi/2$ 等常见特殊角精确化简。固件同时提供 \cmd{cot}、\cmd{sec}、\cmd{csc}。\\
 \textbf{示例}：\code{sin(pi/3)} $\Rightarrow$ \code{sqrt(3)/2}；DEG 模式下 \code{cos(60)} $\Rightarrow$ \code{1/2}。
 \end{funcdef}
 
@@ -38,7 +38,7 @@
 \end{funcdef}
 
 \begin{funcdef}{trigsimplify}{tsimplify(expr) \;|\; trigsin / trigcos / trigtan}{Trig / 替代说明}
-当前固件静态词法表未注册 \code{trigsimplify} 名称。化简三角或超越表达式请使用 \cmd{tsimplify(expr)}，或使用定向改写命令 \cmd{trigsin}（转为正弦）、\cmd{trigcos}（转为余弦）、\cmd{trigtan}（转为正切）与 \cmd{simplify}。\\
+本固件未提供 \code{trigsimplify} 命令。化简三角或超越表达式请使用 \cmd{tsimplify(expr)} 或 \cmd{simplify}；也可用 \cmd{trigsin}、\cmd{trigcos}、\cmd{trigtan} 分别转为正弦、余弦与正切形式。\\
 \textbf{示例}：\code{tsimplify(sin(x)\^{}2+cos(x)\^{}2)} $\Rightarrow$ \code{1}；\code{trigsin(cos(x)\^{}2)} $\Rightarrow$ \code{1-sin(x)\^{}2}。
 \end{funcdef}
 
@@ -60,12 +60,12 @@
 \end{funcdef}
 
 \begin{funcdef}{ifactor / isprime / nextprime}{ifactor(n) \;|\; isprime(n) \;|\; nextprime(n)}{Num}
-基于 LibTomMath 任意精度整数实现：\code{ifactor} 输出质因数分解乘积（列表格式见 \cmd{ifactors}）；\code{isprime} 做素性检验；\code{nextprime} 返回严格大于 \var{n} 的最小素数（前一个素数见 \cmd{prevprime}）。\\
+支持任意精度整数：\code{ifactor} 输出质因数分解乘积（列表格式见 \cmd{ifactors}），\code{isprime} 做素性检验，\code{nextprime} 返回严格大于 \var{n} 的最小素数（前一个素数见 \cmd{prevprime}）。\\
 \textbf{示例}：\code{ifactor(360)} $\Rightarrow$ \code{2\^{}3*3\^{}2*5}；\code{nextprime(100)} $\Rightarrow$ \code{101}。
 \end{funcdef}
 
 \begin{funcdef}{gcd / lcm}{gcd(a, b, ...) \;|\; lcm(a, b, ...)}{Num}
-计算整数或多项式的最大公约数（GCD）与最小公倍数（LCM），支持列表参数。扩展欧几里得算法见 \cmd{iegcd(a,b)}（整数）与 \cmd{egcd(p,q)}（多项式）。\\
+计算整数或多项式的最大公约数与最小公倍数，支持列表参数。整数与多项式的扩展欧几里得算法分别见 \cmd{iegcd(a,b)} 与 \cmd{egcd(p,q)}。\\
 \textbf{示例}：\code{gcd(48, 180)} $\Rightarrow$ \code{12}；\code{lcm(x\^{}2-1, x\^{}2-2*x+1)} $\Rightarrow$ \code{(x-1)\^{}2*(x+1)}。
 \end{funcdef}
 
@@ -95,14 +95,14 @@
 \end{funcdef}
 
 \begin{funcdef}{purge}{purge(var)}{Num}
-解除用户自定义变量或函数绑定，将其恢复为自由符号（词法内置命令；亦可在 \key{VARS} 弹窗按 \key{BS} 删除）。\\
+解除用户自定义变量或函数绑定，将其恢复为自由符号（亦可在 \key{VARS} 弹窗按 \key{BS} 删除）。\\
 \textbf{示例}：\code{a:=10; purge(a); a+1} $\Rightarrow$ \code{a+1}。
 \end{funcdef}
 
 \section{统计、概率分布、序列与随机数（统计 / \texttt{Stat}，14 项）}
 
 \begin{funcdef}{mean / stddev / variance / median}{mean(L[, W]) \;|\; stddev(L[, W]) \;|\; variance(L[, W]) \;|\; median(L[, W])}{Stat}
-对数据列表 \var{L}（可选权重/频数列表 \var{W}）计算算术平均值、总体标准差（分母 $n$；样本标准差见 \cmd{stddevp}/\cmd{stdDev}）、总体方差与中位数。\\
+对数据列表 \var{L}（可选权重/频数列表 \var{W}）计算算术平均值、总体标准差（分母 $n$）、总体方差与中位数；样本标准差见 \cmd{stddevp}/\cmd{stdDev}。\\
 \textbf{示例}：\code{mean([2,4,6,8])} $\Rightarrow$ \code{5}；\code{median([1,9,3,7])} $\Rightarrow$ \code{5}。
 \end{funcdef}
 
@@ -127,6 +127,6 @@
 \end{funcdef}
 
 \begin{funcdef}{rand / randint}{rand([n]) \;|\; randint(a, b)}{Stat}
-基于 TinyMT32 伪随机数生成器：\code{rand()} 返回 $[0,1)$ 均匀随机浮点数，\code{rand(n)} 返回 $0\text{..}n-1$ 随机整数；\code{randint(a,b)} 返回闭区间 $[a,b]$ 随机整数（设置随机种子见 \cmd{srand}）。\\
+伪随机数生成函数：\code{rand()} 返回 $[0,1)$ 均匀随机浮点数，\code{rand(n)} 返回 $0\text{..}n-1$ 随机整数；\code{randint(a,b)} 返回闭区间 $[a,b]$ 随机整数，可用 \cmd{srand} 设置随机种子。\\
 \textbf{示例}：\code{randint(1, 6)} $\Rightarrow$ 返回闭区间 $[1, 6]$ 内的随机整数。
 \end{funcdef}
