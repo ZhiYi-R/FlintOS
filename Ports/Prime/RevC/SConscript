@@ -1,0 +1,409 @@
+# -*- mode: python; coding: utf-8 -*-
+"""HP Prime Rev.C (Samsung S3C2416 / ARM926EJ-S) port SConscript."""
+
+Import(
+    "arm_env",
+    "host_env",
+    "BUILD_DIR",
+    "PYTHON3",
+    "PRIME_NAND_RO",
+    "PRIME_BL_GPIO",
+    "core_info",
+    "prime_frontend",
+    "compile_objs",
+    "glob_sources",
+)
+
+PRIME_OUT = f"{BUILD_DIR}/Prime/RevC"
+PRIME_OBJ = f"{PRIME_OUT}/obj"
+PRIME_GEN = f"{PRIME_OUT}/gen"
+
+ARM_CPU_FLAGS = [
+    "-mtune=arm926ej-s",
+    "-mcpu=arm926ej-s",
+    "-mlittle-endian",
+    "-mfloat-abi=soft",
+]
+
+PLOT_DEFINES = [
+    "CALC_PLOT_MAX_SAMPLES=320",
+    "CALC_PLOT_IMPL_W=320",
+    "CALC_PLOT_IMPL_H=198",
+]
+
+cjk_font_h = core_info["make_cjk_header"](
+    host_env,
+    f"#/{PRIME_GEN}/cjk_font_data.h",
+    extra_sources=list(prime_frontend["cjk_sources"])
+    + [
+        File("#/Ports/Prime/RevC/pal/pal_config.hpp"),
+        File("#/Ports/Prime/RevC/pal/pal_keymap.hpp"),
+    ],
+)
+timestamp_h = core_info["timestamp_h"]
+build_stamp_h = core_info["build_stamp_h"]
+
+# LibTomMath
+tm_env = arm_env.Clone()
+tm_env.Append(
+    CPPPATH=[Dir("#/External/LibTomMath")],
+    CFLAGS=["-std=gnu11"],
+    CCFLAGS=ARM_CPU_FLAGS + [
+        "-O2", "-marm", "-mthumb-interwork", "--specs=nano.specs",
+        "-fomit-frame-pointer", "-ffunction-sections", "-fdata-sections", "-w",
+    ],
+)
+tm_objs = compile_objs(tm_env, core_info["tommath_srcs"], f"{PRIME_OBJ}/tommath")
+lib_tommath = tm_env.StaticLibrary(target=f"#/{PRIME_OUT}/libtommath_prime.a", source=tm_objs)[0]
+
+# Giac CAS core
+GIAC_ISYSTEM = [
+    "-isystem", Dir("#/External/LibTomMath").abspath,
+    "-isystem", Dir("#/External/giac").abspath,
+]
+GIAC_DEFINES = ["HP39", "KHICAS", "HAVE_CONFIG_H"] + PLOT_DEFINES
+GIAC_CCFLAGS = ARM_CPU_FLAGS + [
+    "-Os", "-mthumb", "-mthumb-interwork", "--specs=nano.specs",
+    "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections",
+] + GIAC_ISYSTEM
+GIAC_CXXFLAGS = [
+    "-std=c++11", "-fpermissive", "-fno-use-cxa-atexit",
+    "-fno-rtti", "-fno-exceptions",
+]
+
+giac_env = arm_env.Clone()
+giac_env.Append(
+    CPPDEFINES=GIAC_DEFINES,
+    CCFLAGS=GIAC_CCFLAGS + ["-Wno-psabi", "-w"],
+    CXXFLAGS=GIAC_CXXFLAGS,
+)
+giac_objs = compile_objs(giac_env, core_info["giac_cas_srcs"], f"{PRIME_OBJ}/giac_cas")
+lib_giac = giac_env.StaticLibrary(target=f"#/{PRIME_OUT}/libgiac_prime.a", source=giac_objs)[0]
+
+SYS_CPPPATH = (
+    [Dir("#"), Dir("#/Include")]
+    + core_info["cpppath"]
+    + prime_frontend["cpppath"]
+    + [
+        Dir("#/Ports/Prime/RevC/pal"),
+        Dir("#/Ports/Prime/RevC/drivers"),
+        Dir("#/Ports/Prime/RevC/runtime"),
+        Dir("#/Ports/Prime/RevC/runtime/rtos"),
+        Dir("#/External/FreeRTOS-Kernel/include"),
+        Dir("#/External/FatFs/source"),
+        Dir(f"#/{PRIME_GEN}"),
+        Dir(f"#/{core_info['gen_dir']}"),
+    ]
+)
+
+calc_env = arm_env.Clone()
+calc_env.Replace(CPPPATH=SYS_CPPPATH)
+calc_env.Append(CPPDEFINES=GIAC_DEFINES, CCFLAGS=GIAC_CCFLAGS, CXXFLAGS=GIAC_CXXFLAGS)
+calc_objs = compile_objs(calc_env, core_info["core_calc_engine_srcs"], f"{PRIME_OBJ}/calc_engine")
+arm_env.Requires(calc_objs, [cjk_font_h, timestamp_h, build_stamp_h])
+
+all_sys_srcs = (
+    glob_sources("Ports/Prime/RevC/drivers")
+    + glob_sources("Ports/Prime/RevC/runtime")
+    + glob_sources("Ports/Prime/RevC/runtime/rtos", (".c", ".S"))
+    + glob_sources("Ports/Prime/RevC/pal")
+    + [
+        "External/FreeRTOS-Kernel/list.c",
+        "External/FreeRTOS-Kernel/queue.c",
+        "External/FreeRTOS-Kernel/stream_buffer.c",
+        "External/FreeRTOS-Kernel/tasks.c",
+        "External/FreeRTOS-Kernel/portable/MemMang/heap_3.c",
+        "External/FatFs/source/ff.c",
+        "External/FatFs/source/ffunicode.c",
+    ]
+    + core_info["core_system_srcs"]
+    + core_info["core_service_srcs"]
+    + core_info["core_app_srcs"]
+    + prime_frontend["srcs"]
+)
+
+ARM_MODE_SET = {
+    "Ports/Prime/RevC/runtime/startup.S",
+    "Ports/Prime/RevC/runtime/rtos/portISR.S",
+    "Ports/Prime/RevC/runtime/rtos/port.c",
+    "Ports/Prime/RevC/drivers/s3c2416_irq.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_board.cpp",
+}
+
+arm_srcs = [s for s in all_sys_srcs if s in ARM_MODE_SET]
+thumb_srcs = [s for s in all_sys_srcs if s not in ARM_MODE_SET]
+
+prime_defines = ["HP39", "FLINT_PRIME_REVC=1"] + PLOT_DEFINES
+if PRIME_NAND_RO:
+    prime_defines.append("FLINT_PRIME_NAND_RO=1")
+if PRIME_BL_GPIO:
+    prime_defines.append("FLINT_PRIME_BL_GPIO_ONLY=1")
+
+sys_base = arm_env.Clone()
+sys_base.Replace(CPPPATH=SYS_CPPPATH)
+sys_base.Append(
+    CPPDEFINES=prime_defines,
+    CFLAGS=["-std=gnu11"],
+    CCFLAGS=ARM_CPU_FLAGS + [
+        "-mthumb-interwork", "--specs=nano.specs", "-pipe",
+        "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations",
+    ],
+    CXXFLAGS=[
+        "-std=gnu++20", "-Wno-register", "-Wno-template-id-cdtor",
+        "-Wno-deprecated-enum-enum-conversion", "-fno-exceptions",
+        "-fno-rtti", "-fno-use-cxa-atexit", "-fno-threadsafe-statics",
+    ],
+)
+
+sys_arm_env = sys_base.Clone()
+sys_arm_env.Append(
+    CCFLAGS=["-marm", "-O2"],
+    ASPPFLAGS=ARM_CPU_FLAGS + [
+        "-marm", "-mthumb-interwork", "--specs=nano.specs",
+        "-O2", "-ffunction-sections", "-fdata-sections",
+    ],
+)
+
+sys_thumb_env = sys_base.Clone()
+sys_thumb_env.Append(CCFLAGS=["-mthumb", "-Os"])
+
+sys_objs = (
+    compile_objs(sys_arm_env, arm_srcs, f"{PRIME_OBJ}/sys")
+    + compile_objs(sys_thumb_env, thumb_srcs, f"{PRIME_OBJ}/sys")
+)
+arm_env.Requires(sys_objs, [cjk_font_h, timestamp_h, build_stamp_h])
+
+ld_script = File("#/Ports/Prime/RevC/ld/prime_revc.ld")
+map_file = File(f"#/{PRIME_OUT}/FlintOS-prime-revc.map")
+
+link_env = sys_base.Clone()
+link_env.Append(
+    LINKFLAGS=ARM_CPU_FLAGS + [
+        "--specs=nano.specs", "-nostartfiles", "-mthumb", "-mthumb-interwork",
+        f"-Wl,-T,{ld_script.abspath}",
+        "-Wl,--gc-sections",
+        "-Wl,--no-warn-rwx-segments",
+        f"-Wl,-Map,{map_file.abspath}",
+    ],
+    _LIBFLAGS=[
+        "-Wl,--start-group",
+        lib_giac.abspath,
+        lib_tommath.abspath,
+        "-lm", "-lstdc++_nano", "-lc_nano", "-lgcc",
+        "-Wl,--end-group",
+    ],
+)
+
+prime_elf = link_env.Program(
+    target=f"#/{PRIME_OUT}/FlintOS-prime-revc.elf",
+    source=sys_objs + calc_objs,
+)[0]
+link_env.Depends(prime_elf, [ld_script, lib_giac, lib_tommath])
+
+flintos_rom = link_env.Command(
+    target=f"#/{PRIME_OUT}/FLINTOS.ROM",
+    source=[prime_elf],
+    action=[
+        Action(
+            f'"{arm_env["OBJCOPY"]}" -O binary -R .bss "$SOURCE" "$TARGET"',
+            "  [OBJCOPY] $TARGET",
+        ),
+        Action(
+            f'"{arm_env["SIZE"]}" "$SOURCE"',
+            "  [SIZE]    $SOURCE",
+        ),
+    ],
+)[0]
+
+check_prime_image = host_env.Command(
+    target=f"#/{PRIME_OUT}/.check_prime_image.stamp",
+    source=[prime_elf, flintos_rom, File("#/Scripts/check_prime_revc_image.py")],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[2]}}" "${{SOURCES[0]}}" "${{SOURCES[1]}}" && touch "$TARGET"',
+        "  [CHECK]   check-prime-revc-image",
+    ),
+)[0]
+AlwaysBuild(check_prime_image)
+
+# ---------------------------------------------------------------------------
+# Stage-2 Loader (linked at 0x31C00000, padded to exact 1 MiB PRIME_OS.ROM).
+# Always compiled with FLINT_PRIME_NAND_RO=1 regardless of prime_nand_ro.
+# Ports/Prime/RevC/bootloader MUST precede runtime so ffconf.h is bare-metal RO.
+# ---------------------------------------------------------------------------
+LOADER_OBJ = f"{PRIME_OUT}/obj_loader"
+LOADER_CPPPATH = [
+    Dir("#"),
+    Dir("#/Include"),
+    Dir("#/Core"),
+    Dir("#/fonts"),
+    Dir("#/Ports/Prime/RevC/bootloader"),
+    Dir("#/Ports/Prime/RevC/drivers"),
+    Dir("#/Ports/Prime/RevC/pal"),
+    Dir("#/External/FatFs/source"),
+]
+
+loader_defines = ["FLINT_PRIME_REVC=1", "FLINT_PRIME_NAND_RO=1"]
+if PRIME_BL_GPIO:
+    loader_defines.append("FLINT_PRIME_BL_GPIO_ONLY=1")
+
+loader_base = arm_env.Clone()
+loader_base.Replace(CPPPATH=LOADER_CPPPATH)
+loader_base.Append(
+    CPPDEFINES=loader_defines,
+    CFLAGS=["-std=gnu11"],
+    CCFLAGS=ARM_CPU_FLAGS + [
+        "-mthumb-interwork", "--specs=nano.specs", "-pipe",
+        "-ffunction-sections", "-fdata-sections",
+    ],
+    CXXFLAGS=[
+        "-std=gnu++20", "-fno-exceptions", "-fno-rtti",
+        "-fno-use-cxa-atexit", "-fno-threadsafe-statics",
+    ],
+)
+
+loader_arm_env = loader_base.Clone()
+loader_arm_env.Append(
+    CCFLAGS=["-marm", "-O2"],
+    ASPPFLAGS=ARM_CPU_FLAGS + [
+        "-marm", "-mthumb-interwork", "--specs=nano.specs",
+        "-O2", "-ffunction-sections", "-fdata-sections",
+    ],
+)
+
+loader_thumb_env = loader_base.Clone()
+loader_thumb_env.Append(CCFLAGS=["-mthumb", "-Os"])
+
+loader_arm_srcs = [
+    "Ports/Prime/RevC/bootloader/loader_startup.S",
+    "Ports/Prime/RevC/drivers/s3c2416_board.cpp",
+]
+loader_thumb_srcs = [
+    "Ports/Prime/RevC/bootloader/loader_preamble.cpp",
+    "Ports/Prime/RevC/bootloader/loader_support.cpp",
+    "Ports/Prime/RevC/bootloader/loader_usb.cpp",
+    "Ports/Prime/RevC/bootloader/loader_main.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_lcd.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_nand.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_keypad.cpp",
+    "Ports/Prime/RevC/drivers/s3c2416_uart.cpp",
+    "fonts/vgafont.cpp",
+    "External/FatFs/source/ff.c",
+]
+
+loader_objs = (
+    compile_objs(loader_arm_env, loader_arm_srcs, LOADER_OBJ)
+    + compile_objs(loader_thumb_env, loader_thumb_srcs, LOADER_OBJ)
+)
+
+loader_ld = File("#/Ports/Prime/RevC/bootloader/ld_loader.ld")
+loader_map = File(f"#/{PRIME_OUT}/FlintOS-prime-revc-loader.map")
+
+loader_link_env = loader_base.Clone()
+loader_link_env.Append(
+    LINKFLAGS=ARM_CPU_FLAGS + [
+        "--specs=nano.specs", "-nostartfiles", "-mthumb", "-mthumb-interwork",
+        f"-Wl,-T,{loader_ld.abspath}",
+        "-Wl,--gc-sections",
+        "-Wl,--no-warn-rwx-segments",
+        f"-Wl,-Map,{loader_map.abspath}",
+    ],
+    _LIBFLAGS=[
+        "-Wl,--start-group",
+        "-lc_nano", "-lgcc",
+        "-Wl,--end-group",
+    ],
+)
+
+loader_elf = loader_link_env.Program(
+    target=f"#/{PRIME_OUT}/FlintOS-prime-revc-loader.elf",
+    source=loader_objs,
+)[0]
+loader_link_env.Depends(loader_elf, [loader_ld])
+
+loader_raw_bin = loader_link_env.Command(
+    target=f"#/{PRIME_OUT}/PRIME_OS.raw.bin",
+    source=[loader_elf],
+    action=[
+        Action(
+            f'"{arm_env["OBJCOPY"]}" -O binary -R .bss "$SOURCE" "$TARGET"',
+            "  [OBJCOPY] $TARGET",
+        ),
+        Action(
+            f'"{arm_env["SIZE"]}" "$SOURCE"',
+            "  [SIZE]    $SOURCE",
+        ),
+    ],
+)[0]
+
+
+def pad_to_1mib(target, source, env):
+    src_path = str(source[0])
+    dst_path = str(target[0])
+    with open(src_path, "rb") as f:
+        raw = f.read()
+    slot = 0x100000
+    if len(raw) > slot:
+        raise RuntimeError(f"Stage-2 loader {len(raw)} bytes exceeds 1 MiB slot ({slot})")
+    with open(dst_path, "wb") as f:
+        f.write(raw)
+        if len(raw) < slot:
+            f.write(b"\xFF" * (slot - len(raw)))
+    return None
+
+
+prime_os_rom = loader_link_env.Command(
+    target=f"#/{PRIME_OUT}/PRIME_OS.ROM",
+    source=[loader_raw_bin],
+    action=Action(pad_to_1mib, "  [PAD1M]   $TARGET"),
+)[0]
+
+check_prime_loader = host_env.Command(
+    target=f"#/{PRIME_OUT}/.check_prime_loader.stamp",
+    source=[loader_elf, prime_os_rom, File("#/Scripts/check_prime_revc_image.py")],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[2]}}" --loader "${{SOURCES[0]}}" "${{SOURCES[1]}}" && touch "$TARGET"',
+        "  [CHECK]   check-prime-revc-loader",
+    ),
+)[0]
+AlwaysBuild(check_prime_loader)
+
+prime_tool_script = File("#/Scripts/prime_tool.py")
+prime_flash_loader = host_env.Command(
+    target=f"#/{PRIME_OUT}/.prime_flash_loader.phony",
+    source=[prime_os_rom, prime_tool_script],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[1]}}" rec-flash "${{SOURCES[0]}}"',
+        "  [FLASH]   prime_flash_loader",
+    ),
+)[0]
+AlwaysBuild(prime_flash_loader)
+
+prime_boot = host_env.Command(
+    target=f"#/{PRIME_OUT}/.prime_boot.phony",
+    source=[flintos_rom, prime_tool_script],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[1]}}" boot "${{SOURCES[0]}}"',
+        "  [BOOT]    prime_boot",
+    ),
+)[0]
+AlwaysBuild(prime_boot)
+
+Alias("prime.elf", prime_elf)
+Alias("FLINTOS.ROM", flintos_rom)
+Alias("PRIME_OS.ROM", prime_os_rom)
+Alias("prime-loader.elf", loader_elf)
+Alias("check-prime-revc-image", check_prime_image)
+Alias("check-prime-revc-loader", check_prime_loader)
+Alias("prime_flash_loader", prime_flash_loader)
+Alias("prime_boot", prime_boot)
+
+result = {
+    "sys_elf": prime_elf,
+    "flintos_rom": flintos_rom,
+    "loader_elf": loader_elf,
+    "prime_os_rom": prime_os_rom,
+    "check_prime_image": check_prime_image,
+    "check_prime_loader": check_prime_loader,
+    "cjk_font_data_h": cjk_font_h,
+}
+Return("result")
