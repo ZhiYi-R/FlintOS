@@ -9,8 +9,7 @@
 #include <initializer_list>
 #include <cstring>
 
-enum StatsPage : uint8_t { STAT_OFF, STAT_X, STAT_Y, STAT_FIT, STAT_GRAPH,
-                           STAT_BOX_X, STAT_BOX_Y };
+enum StatsPage : uint8_t; /* defined in CalcStats.h */
 
 // Read-only, independent of the CAS worker and of the source of the values.
 // A move restores exactly the 24 pixels beneath the previous 7x7 outline,
@@ -24,15 +23,11 @@ struct Trace {
 // Shared key semantics and soft-key labels for the List stats view.
 // The caller owns F5 (another dataset / run again) and F6 (return).
 inline StatsPage select(unsigned key,StatsPage p,bool paired) {
-    if (key==KEY_F1)
-        return paired && (p==STAT_X || p==STAT_BOX_Y) ? STAT_BOX_X : STAT_X;
-    if (key==KEY_F2)
-        return !paired ? STAT_BOX_X : p==STAT_Y || p==STAT_BOX_X ? STAT_BOX_Y : STAT_Y;
-    if (key==KEY_NUM)
-        return p==STAT_BOX_X ? STAT_X : p==STAT_BOX_Y ? STAT_Y :
-               p==STAT_Y ? STAT_BOX_Y : STAT_BOX_X;
-    if (key==KEY_F3 && paired) return STAT_FIT;
-    if (key==KEY_F4 && paired) return STAT_GRAPH;
+    if (key==KEY_F1) return calc_stats::select_page(0, p, paired);
+    if (key==KEY_F2) return calc_stats::select_page(1, p, paired);
+    if (key==KEY_NUM) return calc_stats::select_page(-1, p, paired);
+    if (key==KEY_F3) return calc_stats::select_page(2, p, paired);
+    if (key==KEY_F4) return calc_stats::select_page(3, p, paired);
     return p;
 }
 
@@ -71,12 +66,11 @@ inline void rim(UI_Display *d,Trace &t,bool save) {
 }
 
 inline bool move(unsigned key,unsigned n,uint8_t &point) {
-    if (key==KEY_LEFT) point=point ? point-1 : n-1;
-    else if (key==KEY_RIGHT) point=point+1u==n ? 0 : point+1;
-    else if (key==KEY_UP) point=0;
-    else if (key==KEY_DOWN) point=n-1;
-    else return false;
-    return true;
+    if (key==KEY_LEFT) return calc_stats::move_point(-1, n, point);
+    if (key==KEY_RIGHT) return calc_stats::move_point(1, n, point);
+    if (key==KEY_UP) return calc_stats::move_point(-2, n, point);
+    if (key==KEY_DOWN) return calc_stats::move_point(2, n, point);
+    return false;
 }
 
 inline void cursor(UI_Display *d,const CalcStats &s,unsigned k,Trace &t,bool moving) {

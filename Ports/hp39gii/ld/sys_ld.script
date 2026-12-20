@@ -137,7 +137,9 @@ SECTIONS
 
 		/* UI & Calc front-end hot code together */
 		*UICore.o(.text .text.*)
+		*SystemState.o(.text .text.*)
 		*CalcApp.o(.text .text.*)
+		*CalcState.o(.text .text.*)
 		*CalcPretty.o(.text .text.*)
 		*CalcNaturalEdit.o(.text .text.*)
 		*(.text .text.* .gnu.linkonce.t.*)
@@ -171,6 +173,8 @@ SECTIONS
 		*(.rodata._ZN4giac*zeroE .rodata._ZN4giac*cst_pi* .rodata._ZN4giac*ref_x38* .rodata._ZN4giac*sqrt*_symb*)
 		*vgafont.o(.rodata .rodata.*)
 		*UICore.o(.rodata .rodata.*)
+		*SystemState.o(.rodata .rodata.*)
+		*CalcState.o(.rodata .rodata.*)
 		*CalcPretty.o(.rodata .rodata.*)
 		*CalcNaturalEdit.o(.rodata .rodata.*)
 		*CalcCatalog.o(.rodata .rodata.*)

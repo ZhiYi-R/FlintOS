@@ -23,7 +23,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT_PATH = ROOT / "fonts" / "Assets" / "unifont-17.0.04.otf"
-DEFAULT_SOURCE = ROOT / "Core" / "ui" / "UI_Chinese.h"
+DEFAULT_SOURCE = ROOT / "Frontends" / "classic" / "UI_Chinese.h"
 
 NATIVE = 16          # Unifont CJK cell rendered at 16 px
 SMALL = 12           # 4bpp antialiased CJK cell for 12 px UI chrome

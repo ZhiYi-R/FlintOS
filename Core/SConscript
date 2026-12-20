@@ -10,7 +10,9 @@ CORE_GEN_DIR = f"{BUILD_DIR}/Core/gen"
 
 CORE_CPPPATH = [
     Dir("#/Core"),
-    Dir("#/Core/ui"),
+    Dir("#/Core/input"),
+    Dir("#/Core/gfx"),
+    Dir("#/Core/system"),
     Dir("#/Core/services"),
     Dir("#/Core/apps"),
     Dir("#/Core/apps/calc"),
@@ -19,15 +21,12 @@ CORE_CPPPATH = [
 ]
 
 CJK_UI_SOURCES = [
-    File("#/Core/ui/UI_Chinese.h"),
-    File("#/Core/apps/calc/CalcApp.cpp"),
     File("#/Core/apps/calc/CalcCatalog.cpp"),
     File("#/Core/apps/calc/CalcNaturalEdit.cpp"),
-    File("#/Core/apps/calc/CalcStatsView.h"),
     File("#/Core/apps/calc/CalcEE.cpp"),
     File("#/Core/apps/calc/CalcEEDb.inl"),
     File("#/Core/apps/calc/CalcSysPlot.cpp"),
-    File("#/Core/apps/surface/SurfaceApp.cpp"),
+    File("#/Core/apps/calc/CalcState.cpp"),
 ]
 
 
@@ -170,22 +169,21 @@ core_info = {
     "timestamp_h": timestamp_h,
     "build_stamp_h": build_stamp_h,
     "make_cjk_header": make_cjk_header,
-    "core_ui_srcs": [
-        "Core/ui/UICore.cpp",
-        "fonts/vgafont.cpp",
+    "core_system_srcs": [
+        "Core/system/SystemState.cpp",
     ],
     "core_service_srcs": [
         "Core/services/SystemConfig.cpp",
     ],
     "core_app_srcs": [
-        "Core/apps/calc/CalcApp.cpp",
-        "Core/apps/surface/SurfaceApp.cpp",
         "Core/apps/calc/CalcCatalog.cpp",
         "Core/apps/calc/CalcEE.cpp",
         "Core/apps/calc/CalcSysPlot.cpp",
         "Core/apps/calc/CalcPretty.cpp",
         "Core/apps/calc/CalcNaturalEdit.cpp",
         "Core/apps/calc/CalcStorage.cpp",
+        "Core/apps/calc/CalcState.cpp",
+        "Core/apps/surface/SurfaceState.cpp",
     ],
     "core_calc_engine_srcs": [
         "Core/apps/calc/CalcEngine.cpp",

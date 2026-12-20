@@ -9,6 +9,7 @@ Import(
     "PYTHON3",
     "host_tools",
     "core_info",
+    "classic_frontend",
     "compile_objs",
     "glob_sources",
 )
@@ -29,7 +30,8 @@ HP39_GEN_DIR = f"{SYS_OUT}/gen"
 cjk_font_h = core_info["make_cjk_header"](
     host_env,
     f"#/{HP39_GEN_DIR}/cjk_font_data.h",
-    extra_sources=[
+    extra_sources=list(classic_frontend["cjk_sources"])
+    + [
         File("#/Ports/hp39gii/pal/pal_config.hpp"),
         File("#/Ports/hp39gii/pal/pal_keymap.hpp"),
     ],
@@ -105,6 +107,7 @@ lib_giac_cas = giac_env.StaticLibrary(
 SYS_CPPPATH = (
     [Dir("#"), Dir("#/Include")]
     + core_info["cpppath"]
+    + classic_frontend["cpppath"]
     + [
         Dir("#/Ports/hp39gii/pal"),
         Dir("#/Ports/hp39gii/runtime"),
@@ -145,9 +148,10 @@ all_sys_srcs = (
         "External/FatFs/source/ff.c",
         "External/FatFs/source/ffunicode.c",
     ]
-    + core_info["core_ui_srcs"]
+    + core_info["core_system_srcs"]
     + core_info["core_service_srcs"]
     + core_info["core_app_srcs"]
+    + classic_frontend["srcs"]
 )
 
 ARM_OS_SET = {

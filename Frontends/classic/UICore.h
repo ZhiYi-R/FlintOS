@@ -33,6 +33,9 @@ typedef struct UI_Rect {
 template <flint::pal::DisplaySpec Spec>
 class UI_DisplayBase {
 private:
+    static_assert(Spec.format == flint::pal::PixelFormat::Mono1bpp ||
+                      Spec.format == flint::pal::PixelFormat::Gray4bpp,
+                  "UI_DisplayBase supports Mono1bpp and Gray4bpp");
     static constexpr bool kIsMono1 = (Spec.format == flint::pal::PixelFormat::Mono1bpp);
 
     uint8_t *disp_buf;

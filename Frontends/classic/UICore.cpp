@@ -13,6 +13,8 @@
 
 #include "pal/pal.hpp"
 
+#include "input/InputHelpers.hpp"
+#include "system/SystemState.hpp"
 #include "UICore.h"
 #include "UI_Config.h"
 #include "UI_Language.h"
@@ -20,147 +22,61 @@
 #include "flint_emblem.h"
 #include "SystemConfig.h"
 #include "timestamp.h"
-#include "calc/CalcApp.h"
-#include "surface/SurfaceApp.h"
+#include "CalcApp.h"
+#include "SurfaceApp.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-enum UIPage {
-    PAGE_APPS  = 0,
-    PAGE_FILES = 1,
-    PAGE_TERM  = 2,
-    PAGE_SYS   = 3,
-    PAGE_SET   = 4,
-    PAGE_INFO  = 5,
-    PAGE_COUNT = 6
-};
+using flint::sys::FmEntry;
+using flint::sys::FmNotice;
+using flint::sys::InputContext;
+using flint::sys::Page;
+using flint::sys::SettingRow;
+using flint::sys::ShutdownStatus;
+using flint::sys::SideEffect;
+using flint::sys::StepResult;
+using flint::sys::SysCmdKind;
+using flint::sys::SysCommand;
+using flint::sys::ViewerError;
 
 static constexpr bool kCompact = flint::pal::display::kCompact;
 static constexpr bool kIsMono1 = (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp);
 static constexpr uint8_t kDarkSubCol = kIsMono1 ? UI_COL_WHITE : UI_COL_BORDER;
-static constexpr auto kContrast = flint::pal::display::kSpec.contrast;
 
-static constexpr uint32_t FM_PATH_MAX          = 2048U;
-static constexpr uint32_t FM_VISIBLE_ROWS      = kCompact ? 4U : 5U;
-static constexpr uint32_t FM_MAX_ENTRIES       = 256U;
-static constexpr uint32_t FM_NAME_ARENA_BYTES  = 4096U;
-static constexpr uint32_t VIEWER_MAX_BYTES     = 4096U;
-static constexpr uint32_t VIEWER_COLS          = 40U;
-static constexpr uint32_t VIEWER_VISIBLE_LINES = 11U;
+static flint::sys::ViewportMetrics makeClassicViewport() noexcept {
+    const uint16_t cols = (LCD_PIX_W > 18) ? static_cast<uint16_t>((LCD_PIX_W - 12) / 6) : 1U;
+    const uint16_t vis_full = static_cast<uint16_t>((UI_CONTENT_H - 6U) / 8U);
+    const uint16_t vis_trunc = static_cast<uint16_t>((UI_CONTENT_H - 14U) / 8U);
+    return flint::sys::ViewportMetrics{
+        .files_visible_rows = kCompact ? 4U : 5U,
+        .settings_visible_rows = kCompact ? 4U : 5U,
+        .viewer_cols = cols,
+        .viewer_visible_lines = (vis_full > 0U) ? vis_full : 1U,
+        .viewer_truncated_lines = (vis_trunc > 0U) ? vis_trunc : 1U,
+    };
+}
 
-enum SettingRow {
-    SET_LANGUAGE = 0,
-    SET_POWER,
-    SET_CONTRAST,
-    SET_AUTO_OFF,
-    SET_MEM_SWAP,
-    SET_AUTO_START,
-    SET_CLOCK,
-    SET_USB_CHARGE,
-    SET_ITEM_COUNT
-};
-static constexpr int SET_VISIBLE_ROWS = kCompact ? 4 : 5;
+static flint::sys::SystemState g_sys;
+static flint::input::StickyModifier g_mod;
 
 UI_Display *uidisp = NULL;
 SimpShell *console = NULL;
 volatile bool UIForceRefresh = false;
 
-static int curPage = PAGE_APPS;
-static int lastDesktopPage = PAGE_INFO; /* VIEWS target on Apps */
-static int home_sel = 0; /* row-major: Calc, Files, Term / 3D, Sys, Set */
-static int set_sel = 0;
-static int set_scroll = 0;
-static bool clock_edit_mode = false;
-static int clock_edit_field = 0; /* 0=HH, 1=MM, 2=SS */
-static uint32_t swap_reboot_notice_until = 0U;
-
-static int alpha = 0; /* 0=off, 1=A..Z, 2=a..z */
-static int shift = 0; /* 0=off, 1=shift */
-
-/* Auto-power-off & low-battery protection state */
-static uint32_t g_last_activity_ms = 0U;
-static uint8_t g_low_batt_secs = 0U;
-
-/* Terminal 4-entry command history */
-static constexpr int TERM_HIST_MAX = 4;
-static char term_hist[TERM_HIST_MAX][80];
-static int term_hist_count = 0;
-static int term_hist_pos = -1;
-
 void SystemNotifyUserActivity(void) {
-    g_last_activity_ms = flint::pal::os::ticks_ms();
-    if constexpr (flint::pal::caps().has_dvfs) {
-        flint::pal::power::perf_pulse_interactive();
-    }
+    g_sys.notify_user_activity();
 }
 
 bool SystemCheckAutoPowerOff(void) {
-    if constexpr (!flint::pal::caps().has_battery) {
-        return false;
-    } else {
-        const auto batt = flint::pal::power::battery_status();
-        /* Low-battery protection: board-reported low_battery sustained for 15 s */
-        if (batt.low_battery) {
-            if (++g_low_batt_secs >= 15U) {
-                return true;
-            }
-        } else {
-            g_low_batt_secs = 0U;
-        }
-
-        /* Idle timeout: full power-off on battery, in-place display-off standby on external power */
-        uint32_t mins = static_cast<uint32_t>(config_get_auto_off_min());
-        if (mins > 0U) {
-            uint32_t idle_ms = flint::pal::os::ticks_ms() - g_last_activity_ms;
-            if (idle_ms >= mins * 60000U) {
-                if (!batt.external_power) {
-                    return true;
-                }
-                config_flush_if_dirty();
-                (void)flint::pal::fs::sync_storage();
-                if (flint::pal::power::standby()) {
-                    flint::pal::input::drain();
-                    SystemNotifyUserActivity();
-                    g_low_batt_secs = 0U;
-                }
-            }
-        }
-        return false;
+    bool woke = false;
+    const bool should_off = g_sys.check_auto_power_off(&woke);
+    if (woke) {
+        flint::pal::input::drain();
     }
+    return should_off;
 }
-
-/* Cached filesystem disk stats for Sys dashboard */
-static uint32_t sys_disk_total_kb = 0U;
-static uint32_t sys_disk_used_kb = 0U;
-static bool sys_disk_valid = false;
-
-/* File Manager state (heap-allocated while on PAGE_FILES, freed on exit) */
-struct FmEntry {
-    char *name;
-    uint32_t size;
-    bool is_dir;
-};
-
-static char *fm_path_buf = NULL;
-static const char *fm_notice = NULL;
-static FmEntry *fm_entries = NULL;
-static char *fm_name_arena = NULL;
-static uint32_t fm_count = 0U;
-static uint32_t fm_sel = 0U;
-static uint32_t fm_scroll = 0U;
-
-/* Built-in Text Viewer state (heap-allocated only while open) */
-static bool viewer_active = false;
-static char *viewer_buf = NULL;
-static uint32_t viewer_len = 0U;
-static uint32_t viewer_file_size = 0U;
-static uint16_t *viewer_line_ofs = NULL;
-static uint32_t viewer_line_count = 0U;
-static uint32_t viewer_top = 0U;
-static char viewer_name[64];
-static const char *viewer_error = NULL;
 
 /* Forward declarations */
 void UI_Suspend(void);
@@ -177,10 +93,6 @@ static void drawPageSys(void);
 static void drawPageSet(void);
 static void drawPageInfo(void);
 static void initConsole(void);
-static void freeFileManager(void);
-static void closeFileViewer(void);
-static void openFileManager(void);
-static void switchPage(int newPage, bool redraw = true);
 static void performShutdown(void);
 static void clearDesktopModifiers(void);
 static void UI_keyScanner(void *arg);
@@ -219,109 +131,27 @@ static void refreshIndicator(void) {
     if constexpr (flint::pal::caps().has_indicators) {
         using namespace flint::pal::display;
         IndicatorState state{};
-        if (alpha == 1) state.alpha = AlphaState::Upper;
-        else if (alpha == 2) state.alpha = AlphaState::Lower;
+        if (g_mod.alpha() == flint::input::AlphaMode::Upper) state.alpha = AlphaState::Upper;
+        else if (g_mod.alpha() == flint::input::AlphaMode::Lower) state.alpha = AlphaState::Lower;
 
-        if (shift == 1) state.shift = ShiftState::Primary;
-        else if (shift == 2) state.shift = ShiftState::Secondary;
+        if (g_mod.shift() == flint::input::ShiftMode::Primary) state.shift = ShiftState::Primary;
+        else if (g_mod.shift() == flint::input::ShiftMode::Secondary) state.shift = ShiftState::Secondary;
 
         set_indicators(state);
     }
 }
 
-static void getTimeStrHMS(char *s, size_t max_len) {
-    uint32_t sec = flint::pal::power::rtc_get_sec();
-    snprintf(s, max_len, "%02lu:%02lu:%02lu",
-             static_cast<unsigned long>((sec / 3600U) % 24U),
-             static_cast<unsigned long>((sec / 60U) % 60U),
-             static_cast<unsigned long>(sec % 60U));
-}
-
-static void getTimeStrHM(char *s, size_t max_len) {
-    uint32_t sec = flint::pal::power::rtc_get_sec();
-    snprintf(s, max_len, "%02lu:%02lu",
-             static_cast<unsigned long>((sec / 3600U) % 24U),
-             static_cast<unsigned long>((sec / 60U) % 60U));
-}
-
-static void adjustClockField(int field, int delta) {
-    uint32_t sec = flint::pal::power::rtc_get_sec();
-    uint32_t days = sec / 86400U;
-    int hh = static_cast<int>((sec / 3600U) % 24U);
-    int mm = static_cast<int>((sec / 60U) % 60U);
-    int ss = static_cast<int>(sec % 60U);
-
-    if (field == 0) {
-        hh = (hh + delta + 24) % 24;
-    } else if (field == 1) {
-        mm = (mm + delta + 60) % 60;
-    } else {
-        ss = (ss + delta + 60) % 60;
-    }
-
-    uint32_t new_sec = days * 86400U + static_cast<uint32_t>(hh) * 3600U +
-                       static_cast<uint32_t>(mm) * 60U + static_cast<uint32_t>(ss);
-    flint::pal::power::rtc_set_sec(new_sec);
-}
-
-static void formatHumanSize(uint32_t bytes, char *out, size_t max_len) {
-    if (bytes < 1024U) {
-        snprintf(out, max_len, "%luB", static_cast<unsigned long>(bytes));
-    } else if (bytes < 1024U * 1024U) {
-        uint32_t kb = bytes / 1024U;
-        if (kb < 100U) {
-            uint32_t tenth = ((bytes % 1024U) * 10U) / 1024U;
-            snprintf(out, max_len, "%lu.%luK", static_cast<unsigned long>(kb), static_cast<unsigned long>(tenth));
-        } else {
-            snprintf(out, max_len, "%luK", static_cast<unsigned long>(kb));
-        }
-    } else {
-        uint32_t mb = bytes / (1024U * 1024U);
-        uint32_t tenth = ((bytes % (1024U * 1024U)) * 10U) / (1024U * 1024U);
-        snprintf(out, max_len, "%lu.%luM", static_cast<unsigned long>(mb), static_cast<unsigned long>(tenth));
-    }
-}
-
-static int ciStrCmp(const char *a, const char *b) {
-    if (a == NULL) return (b == NULL) ? 0 : -1;
-    if (b == NULL) return 1;
-    while (*a != '\0' && *b != '\0') {
-        int ca = tolower(static_cast<unsigned char>(*a));
-        int cb = tolower(static_cast<unsigned char>(*b));
-        if (ca != cb) return ca - cb;
-        a++;
-        b++;
-    }
-    return tolower(static_cast<unsigned char>(*a)) - tolower(static_cast<unsigned char>(*b));
-}
-
-static void sysRefreshDisk(void) {
-    flint::pal::fs::SpaceInfo info{};
-    if (flint::pal::fs::get_space(info) == flint::pal::fs::Status::Ok) {
-        sys_disk_total_kb = info.total_kb;
-        sys_disk_used_kb = (info.total_kb >= info.free_kb) ? (info.total_kb - info.free_kb) : 0U;
-        sys_disk_valid = true;
-    } else {
-        sys_disk_total_kb = 0U;
-        sys_disk_used_kb = 0U;
-        sys_disk_valid = false;
-    }
-}
-
 static void launchCalc(void) {
     /* Release file buffers before allocating Calc and always return to Apps. */
-    home_sel = 0;
-    switchPage(PAGE_APPS, false);
-    config_flush_if_dirty();
+    g_sys.prepare_launch_calc();
+    clearDesktopModifiers();
     drainKeyFifo();
     int ret = RunNativeCalc(uidisp);
     if (flint::pal::power::should_quit()) {
         return;
     }
     drainKeyFifo();
-    shift = 0;
-    alpha = 0;
-    refreshIndicator();
+    clearDesktopModifiers();
     if (ret == CALC_EXIT_SHUTDOWN) {
         performShutdown();
         return;
@@ -430,15 +260,15 @@ void UI_Resume(void) {
 
 // Chrome: Top Status Bar & Bottom Softkey Bar
 
-static const char *desktopTitle(int page) {
+static const char *desktopTitle(Page page) {
     switch (page) {
-    case PAGE_APPS:  return UI_TAB_APPS;
-    case PAGE_FILES: return UI_TAB_FILES;
-    case PAGE_TERM:  return UI_TAB_TERM;
-    case PAGE_SYS:   return UI_TAB_SYS;
-    case PAGE_SET:   return UI_TAB_SET;
-    case PAGE_INFO:  return UI_TAB_INFO;
-    default:         return UI_APP_TITLE;
+    case Page::Apps:  return UI_TAB_APPS;
+    case Page::Files: return UI_TAB_FILES;
+    case Page::Term:  return UI_TAB_TERM;
+    case Page::Sys:   return UI_TAB_SYS;
+    case Page::Set:   return UI_TAB_SET;
+    case Page::Info:  return UI_TAB_INFO;
+    default:          return UI_APP_TITLE;
     }
 }
 
@@ -479,11 +309,12 @@ static const char *displayFilePath(const char *path, char (&out)[48]) {
 }
 
 static const char *activeTopTitle(char (&escaped)[48]) {
-    if (curPage == PAGE_FILES) {
-        const char *path = (viewer_active && viewer_name[0] != '\0') ? viewer_name : fm_path_buf;
+    if (g_sys.page() == Page::Files) {
+        const char *vname = g_sys.viewer_name();
+        const char *path = (g_sys.viewer_active() && vname[0] != '\0') ? vname : g_sys.fm_path();
         return displayFilePath((path != NULL && *path != '\0') ? path : "/", escaped);
     }
-    return desktopTitle(curPage);
+    return desktopTitle(g_sys.page());
 }
 
 static void drawTopBar(void) {
@@ -498,7 +329,7 @@ static void drawTopBar(void) {
     int rx = LCD_PIX_W - (kCompact ? 2 : 5);
 
     char hm[8];
-    getTimeStrHM(hm, sizeof(hm));
+    flint::sys::SystemState::format_time_hm(hm, sizeof(hm));
     int hm_w = uidisp->measure_text_px(hm, 8);
     rx -= hm_w;
     uidisp->draw_text_raw(rx, ty8, 8, UI_COL_WHITE, -1, hm);
@@ -550,12 +381,12 @@ static void drawTopBar(void) {
             const uint8_t tf = UI_Display::hasNonAscii(title) ? 12 : 8;
             uidisp->draw_text_clipped(title_x, UI_TOPBAR_Y, max_title_w, tf, UI_COL_WHITE, -1, title);
         } else {
-            int ty = ui_is_zh() && curPage != PAGE_FILES ? (UI_TOPBAR_Y + 1) : UI_TOPBAR_Y;
+            int ty = ui_is_zh() && g_sys.page() != Page::Files ? (UI_TOPBAR_Y + 1) : UI_TOPBAR_Y;
             uidisp->draw_text_clipped(title_x, ty, max_title_w, 12, UI_COL_WHITE, -1, title);
-            if (curPage == PAGE_APPS) {
+            if (g_sys.page() == Page::Apps) {
                 const char *vkey = flint::pal::keymap::labels().views;
                 int x = 5 + uidisp->measure_text_px(UI_TAB_APPS, 12) + 12;
-                const char *target = desktopTitle(lastDesktopPage);
+                const char *target = desktopTitle(g_sys.last_desktop_page());
                 int label_x = x + uidisp->measure_text_px(vkey, 8) + 5;
                 if (label_x + uidisp->measure_text_px(target, 12) <= rx - 5) {
                     uidisp->draw_text_raw(x, UI_TOPBAR_Y + 3, 8, kDarkSubCol, -1, vkey);
@@ -575,7 +406,7 @@ static void drawSoftkeyBar(void) {
     const char *labels[UI_SOFTKEY_COUNT];
     int active_idx = -1;
 
-    if (curPage == PAGE_FILES && viewer_active) {
+    if (g_sys.page() == Page::Files && g_sys.viewer_active()) {
         labels[0] = UI_SK_TOP;
         labels[1] = UI_SK_PGUP;
         labels[2] = UI_SK_PGDN;
@@ -583,7 +414,7 @@ static void drawSoftkeyBar(void) {
         labels[4] = "";
         labels[5] = UI_SK_BACK;
         active_idx = -1;
-    } else if (curPage == PAGE_SET && clock_edit_mode) {
+    } else if (g_sys.page() == Page::Set && g_sys.clock_edit_mode()) {
         labels[0] = "-";
         labels[1] = "+";
         labels[2] = "<";
@@ -592,8 +423,10 @@ static void drawSoftkeyBar(void) {
         labels[5] = UI_SK_DONE;
         active_idx = 5;
     } else {
-        for (int i = 0; i < UI_SOFTKEY_COUNT; ++i) labels[i] = desktopTitle(i);
-        active_idx = curPage;
+        for (int i = 0; i < UI_SOFTKEY_COUNT; ++i) {
+            labels[i] = desktopTitle(static_cast<Page>(i));
+        }
+        active_idx = static_cast<int>(g_sys.page());
     }
 
     uidisp->beginFrame();
@@ -669,7 +502,7 @@ static void drawMicroIcon(int cx, int cy, int tile_idx, uint8_t col) {
 }
 
 static void drawAppTile(int y, bool surface) {
-    const bool selected = home_sel == (surface ? 3 : 0);
+    const bool selected = g_sys.home_sel() == (surface ? 3 : 0);
     const uint8_t fg = selected ? UI_COL_WHITE : UI_COL_INK;
     uidisp->draw_round_rect(6, y, 120, 40, selected ? UI_COL_INK : UI_COL_BORDER,
                             selected ? UI_COL_INK : UI_COL_SURFACE);
@@ -729,7 +562,7 @@ static void drawPageApps(void) {
             const int c = i % cols;
             const int tx = pad + c * (tw + pad);
             const int ty = UI_CONTENT_Y + pad + r * (th + pad);
-            const bool focused = (home_sel == i);
+            const bool focused = (g_sys.home_sel() == i);
             const uint8_t fg = focused ? UI_COL_WHITE : UI_COL_TEXT;
             uidisp->draw_round_rect(tx, ty, tw, th, UI_COL_INK, focused ? UI_COL_INK : UI_COL_SURFACE);
             const bool z = UI_Display::hasNonAscii(labels[i]);
@@ -754,7 +587,7 @@ static void drawPageApps(void) {
     for (int t = 0; t < 4; t++) {
         int tx = tx_col[t & 1];
         int ty = ty_row[t >> 1];
-        bool focused = (home_sel == (t < 2 ? t + 1 : t + 2));
+        bool focused = (g_sys.home_sel() == (t < 2 ? t + 1 : t + 2));
         uint8_t fg = focused ? UI_COL_WHITE : UI_COL_TEXT;
 
         if (focused) {
@@ -773,22 +606,22 @@ static void drawPageApps(void) {
     uidisp->endFrame();
 }
 
-static bool moveHomeFocus(int key) {
-    int before = home_sel;
+static SysCommand translateHomeMove(int key) {
     switch (key) {
-    case KEY_RIGHT: if (home_sel % 3 != 2) ++home_sel; break;
-    case KEY_LEFT:  if (home_sel % 3 != 0) --home_sel; break;
-    case KEY_UP:    if (home_sel >= 3) home_sel -= 3; break;
-    case KEY_DOWN:  if (home_sel < 3) home_sel += 3; break;
-    case KEY_HOME:  home_sel = 0; break;
-    default: break;
+    case KEY_RIGHT: return SysCommand::simple(SysCmdKind::NavRight);
+    case KEY_LEFT:  return SysCommand::simple(SysCmdKind::NavLeft);
+    case KEY_UP:    return SysCommand::simple(SysCmdKind::NavUp);
+    case KEY_DOWN:  return SysCommand::simple(SysCmdKind::NavDown);
+    case KEY_HOME:  return SysCommand::simple(SysCmdKind::HomeResetFocus);
+    default:        return {};
     }
-    return before != home_sel;
 }
 
 void SystemDrawCalcHome(int key, bool cancelling) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
-    moveHomeFocus(key);
+    if (g_sys.page() == Page::Apps) {
+        (void)g_sys.dispatch(translateHomeMove(key));
+    }
     uidisp->beginFrame();
     uidisp->draw_rect(0, UI_TOPBAR_Y, LCD_PIX_W, UI_TOPBAR_H, -1, UI_COL_INK);
     char top_buf[64];
@@ -814,230 +647,23 @@ void SystemDrawCalcHome(int key, bool cancelling) {
 
 // Page 1: File Manager + Built-in Text Viewer
 
-static void freeDirEntries(void) {
-    if (fm_entries != NULL) {
-        free(fm_entries);
-        fm_entries = NULL;
-    }
-    if (fm_name_arena != NULL) {
-        free(fm_name_arena);
-        fm_name_arena = NULL;
-    }
-    fm_count = 0U;
-    fm_sel = 0U;
-    fm_scroll = 0U;
-}
-
-static void closeFileViewer(void) {
-    viewer_active = false;
-    viewer_error = NULL;
-    free(viewer_buf);
-    viewer_buf = NULL;
-    free(viewer_line_ofs);
-    viewer_line_ofs = NULL;
-    viewer_len = 0U;
-    viewer_file_size = 0U;
-    viewer_line_count = 0U;
-    viewer_top = 0U;
-    viewer_name[0] = '\0';
-}
-
-static void freeFileManager(void) {
-    closeFileViewer();
-    freeDirEntries();
-    free(fm_path_buf);
-    fm_path_buf = NULL;
-    fm_notice = NULL;
-}
-
-static void sortDirEntries(void) {
-    for (uint32_t i = 1U; i < fm_count; i++) {
-        FmEntry key = fm_entries[i];
-        uint32_t j = i;
-        while (j > 0U) {
-            const FmEntry &prev = fm_entries[j - 1U];
-            bool swap_needed = false;
-            if (key.is_dir != prev.is_dir) {
-                swap_needed = key.is_dir;
-            } else if (ciStrCmp(key.name, prev.name) < 0) {
-                swap_needed = true;
-            }
-            if (!swap_needed) break;
-            fm_entries[j] = fm_entries[j - 1U];
-            j--;
-        }
-        fm_entries[j] = key;
+static const char *fmNoticeText(FmNotice notice) {
+    switch (notice) {
+    case FmNotice::Oom:       return UI_FILES_OOM;
+    case FmNotice::ReadErr:   return UI_FILES_READ_ERR;
+    case FmNotice::PathLong:  return UI_FILES_PATH_LONG;
+    case FmNotice::DeleteErr: return UI_FILES_DELETE_ERR;
+    case FmNotice::None:
+    default:                  return NULL;
     }
 }
 
-static void refreshDir(void) {
-    freeDirEntries();
-    fm_notice = NULL;
-    if (fm_path_buf == NULL || !flint::pal::fs::is_mounted()) {
-        return;
-    }
-
-    flint::pal::fs::Entry *fno = static_cast<flint::pal::fs::Entry *>(malloc(sizeof(flint::pal::fs::Entry)));
-    fm_entries = static_cast<FmEntry *>(malloc(FM_MAX_ENTRIES * sizeof(FmEntry)));
-    fm_name_arena = static_cast<char *>(malloc(FM_NAME_ARENA_BYTES));
-    if (fno == NULL || fm_entries == NULL || fm_name_arena == NULL) {
-        free(fno);
-        freeDirEntries();
-        fm_notice = UI_FILES_OOM;
-        return;
-    }
-
-    size_t arena_pos = 0U;
-    flint::pal::fs::Dir dir{};
-    flint::pal::fs::Status res = flint::pal::fs::opendir(dir, fm_path_buf);
-    if (res == flint::pal::fs::Status::Ok) {
-        while (fm_count < FM_MAX_ENTRIES) {
-            bool has_entry = false;
-            res = flint::pal::fs::readdir(dir, *fno, &has_entry);
-            if (res != flint::pal::fs::Status::Ok || !has_entry || fno->name[0] == '\0') {
-                break;
-            }
-            size_t nlen = strlen(fno->name);
-            if (arena_pos + nlen + 1U > FM_NAME_ARENA_BYTES) {
-                break;
-            }
-            char *name = fm_name_arena + arena_pos;
-            memcpy(name, fno->name, nlen + 1U);
-            arena_pos += nlen + 1U;
-            fm_entries[fm_count++] = {name, fno->size, fno->is_dir};
-        }
-        flint::pal::fs::Status close_res = flint::pal::fs::closedir(dir);
-        if (res == flint::pal::fs::Status::Ok) {
-            res = close_res;
-        }
-    }
-    if (res != flint::pal::fs::Status::Ok) {
-        fm_notice = UI_FILES_READ_ERR;
-    }
-
-    free(fno);
-    if (fm_count == 0U) {
-        freeDirEntries();
-    } else {
-        sortDirEntries();
-    }
-}
-
-static void openFileManager(void) {
-    freeFileManager();
-    fm_path_buf = static_cast<char *>(malloc(FM_PATH_MAX));
-    if (fm_path_buf == NULL) {
-        fm_notice = UI_FILES_OOM;
-        return;
-    }
-
-    fm_path_buf[0] = '/';
-    fm_path_buf[1] = '\0';
-    refreshDir();
-}
-
-static uint32_t viewerVisibleLines(void) {
-    bool truncated = (viewer_file_size > VIEWER_MAX_BYTES);
-    constexpr uint32_t line_h = 8U;
-    uint32_t avail_h = truncated ? (UI_CONTENT_H - 14U) : (UI_CONTENT_H - 6U);
-    uint32_t vis = avail_h / line_h;
-    return (vis > 0U) ? vis : 1U;
-}
-
-static uint32_t viewerAdvanceLine(uint32_t pos) {
-    const uint32_t max_px = static_cast<uint32_t>(LCD_PIX_W - 12);
-    uint32_t px = 0U;
-    while (pos < viewer_len) {
-        unsigned char ch = static_cast<unsigned char>(viewer_buf[pos]);
-        if (ch == '\r') {
-            pos++;
-            if (pos < viewer_len && viewer_buf[pos] == '\n') {
-                pos++;
-            }
-            break;
-        }
-        if (ch == '\n') {
-            pos++;
-            break;
-        }
-        if (px > 0U && px + 6U > max_px) {
-            break;
-        }
-        pos++;
-        px += 6U;
-    }
-    return pos;
-}
-
-static bool viewerBuildLineIndex(void) {
-    uint32_t lines = 0U;
-    uint32_t pos = 0U;
-    while (pos < viewer_len) {
-        lines++;
-        pos = viewerAdvanceLine(pos);
-    }
-
-    viewer_line_ofs = static_cast<uint16_t *>(malloc((lines + 1U) * sizeof(uint16_t)));
-    if (viewer_line_ofs == NULL) {
-        return false;
-    }
-
-    uint32_t idx = 0U;
-    pos = 0U;
-    while (pos < viewer_len && idx < lines) {
-        viewer_line_ofs[idx++] = static_cast<uint16_t>(pos);
-        pos = viewerAdvanceLine(pos);
-    }
-    viewer_line_ofs[idx] = static_cast<uint16_t>(viewer_len);
-    viewer_line_count = idx;
-    return true;
-}
-
-static void openFileViewer(const char *full_path, const char *display_name) {
-    closeFileViewer();
-    viewer_active = true;
-
-    if (display_name != NULL) {
-        strncpy(viewer_name, display_name, sizeof(viewer_name) - 1U);
-        viewer_name[sizeof(viewer_name) - 1U] = '\0';
-    }
-
-    flint::pal::fs::File fp{};
-    uint32_t bytes_read = 0U;
-    flint::pal::fs::Status res = flint::pal::fs::open(fp, full_path, flint::pal::fs::OpenMode::Read);
-    if (res == flint::pal::fs::Status::Ok) {
-        viewer_file_size = flint::pal::fs::size(fp);
-        uint32_t to_read = (viewer_file_size > VIEWER_MAX_BYTES) ? VIEWER_MAX_BYTES : viewer_file_size;
-        if (to_read > 0U) {
-            viewer_buf = static_cast<char *>(malloc(to_read + 1U));
-            res = (viewer_buf != NULL) ? flint::pal::fs::read(fp, viewer_buf, to_read, &bytes_read)
-                                       : flint::pal::fs::Status::IoError;
-        }
-        flint::pal::fs::Status close_res = flint::pal::fs::close(fp);
-        if (res == flint::pal::fs::Status::Ok) {
-            res = close_res;
-        }
-    }
-
-    if (res != flint::pal::fs::Status::Ok) {
-        free(viewer_buf);
-        viewer_buf = NULL;
-        viewer_error = UI_VIEWER_ERR;
-        return;
-    }
-    if (bytes_read == 0U) {
-        free(viewer_buf);
-        viewer_buf = NULL;
-        return;
-    }
-
-    viewer_len = static_cast<uint32_t>(bytes_read);
-    viewer_buf[viewer_len] = '\0';
-    if (!viewerBuildLineIndex()) {
-        free(viewer_buf);
-        viewer_buf = NULL;
-        viewer_len = 0U;
-        viewer_error = UI_FILES_OOM;
+static const char *viewerErrorText(ViewerError err) {
+    switch (err) {
+    case ViewerError::ReadErr: return UI_VIEWER_ERR;
+    case ViewerError::Oom:     return UI_FILES_OOM;
+    case ViewerError::None:
+    default:                   return NULL;
     }
 }
 
@@ -1045,36 +671,43 @@ static void drawPageViewer(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
-    if (viewer_error != NULL) {
+    const char *verr = viewerErrorText(g_sys.viewer_error());
+    if (verr != NULL) {
         const uint8_t ef = kCompact ? 8 : 12;
-        uidisp->draw_text_centered(4, UI_CONTENT_Y + (UI_CONTENT_H - ef) / 2, LCD_PIX_W - 8, ef, UI_COL_MUTED, -1, viewer_error);
+        uidisp->draw_text_centered(4, UI_CONTENT_Y + (UI_CONTENT_H - ef) / 2, LCD_PIX_W - 8, ef, UI_COL_MUTED, -1, verr);
         uidisp->endFrame();
         return;
     }
-    if (viewer_line_count == 0U || viewer_buf == NULL || viewer_line_ofs == NULL) {
+    const char *vbuf = g_sys.viewer_buf();
+    const uint16_t *line_ofs = g_sys.viewer_line_ofs();
+    const uint32_t line_count = g_sys.viewer_line_count();
+    if (line_count == 0U || vbuf == NULL || line_ofs == NULL) {
         const uint8_t ef = kCompact ? 8 : 12;
         uidisp->draw_text_centered(4, UI_CONTENT_Y + (UI_CONTENT_H - ef) / 2, LCD_PIX_W - 8, ef, UI_COL_MUTED, -1, UI_VIEWER_EMPTY);
         uidisp->endFrame();
         return;
     }
 
-    bool truncated = (viewer_file_size > VIEWER_MAX_BYTES);
+    const uint32_t vlen = g_sys.viewer_len();
+    const uint32_t vtop = g_sys.viewer_top();
+    const uint32_t vfsz = g_sys.viewer_file_size();
+    const bool truncated = (vfsz > flint::sys::SystemState::kViewerMaxBytes);
     constexpr uint32_t line_h = 8U;
-    uint32_t vis_lines = viewerVisibleLines();
+    const uint32_t vis_lines = g_sys.viewer_visible_lines();
 
     const int start_y = UI_CONTENT_Y + 3;
     for (uint32_t r = 0U; r < vis_lines; r++) {
-        uint32_t li = viewer_top + r;
-        if (li >= viewer_line_count) break;
-        uint32_t ofs = viewer_line_ofs[li];
-        uint32_t end = viewer_line_ofs[li + 1U];
-        if (end > viewer_len) end = viewer_len;
+        uint32_t li = vtop + r;
+        if (li >= line_count) break;
+        uint32_t ofs = line_ofs[li];
+        uint32_t end = line_ofs[li + 1U];
+        if (end > vlen) end = vlen;
 
         int x = 4;
         int y = start_y + static_cast<int>(r * line_h);
         int max_x = LCD_PIX_W - 8;
         for (uint32_t p = ofs; p < end && x < max_x; p++) {
-            unsigned char ch = static_cast<unsigned char>(viewer_buf[p]);
+            unsigned char ch = static_cast<unsigned char>(vbuf[p]);
             if (ch == '\r' || ch == '\n') break;
             if (ch == '\t') {
                 ch = ' ';
@@ -1089,7 +722,7 @@ static void drawPageViewer(void) {
     if (truncated) {
         char tbuf[64];
         char fsz[16];
-        formatHumanSize(viewer_file_size, fsz, sizeof(fsz));
+        flint::sys::SystemState::format_human_size(vfsz, fsz, sizeof(fsz));
         snprintf(tbuf, sizeof(tbuf), UI_VIEWER_PREVIEW_FMT, fsz);
         const bool zh_t = UI_Display::hasNonAscii(tbuf);
         const int bar_h = zh_t ? 14 : 11;
@@ -1099,19 +732,26 @@ static void drawPageViewer(void) {
                                    LCD_PIX_W - 10, zh_t ? 12 : 8, UI_COL_MUTED, -1, tbuf);
     }
 
-    if (viewer_line_count > vis_lines) {
+    if (line_count > vis_lines) {
         uidisp->draw_scrollbar(LCD_PIX_W - 5, UI_CONTENT_Y + 4, UI_CONTENT_H - 8,
-                               viewer_line_count, vis_lines, viewer_top);
+                               line_count, vis_lines, vtop);
     }
 
     uidisp->endFrame();
 }
 
 static void drawPageFiles(void) {
-    if (viewer_active) {
+    if (g_sys.viewer_active()) {
         drawPageViewer();
         return;
     }
+
+    const uint32_t fm_count = g_sys.fm_count();
+    const uint32_t fm_sel = g_sys.fm_sel();
+    const uint32_t fm_scroll = g_sys.fm_scroll();
+    const FmEntry *fm_entries = g_sys.fm_entries();
+    const char *notice = fmNoticeText(g_sys.fm_notice());
+    const uint32_t vis_rows = g_sys.viewport().files_visible_rows;
 
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
@@ -1134,12 +774,12 @@ static void drawPageFiles(void) {
                           count_font, UI_COL_MUTED, -1, count_buf);
     int max_path_w = LCD_PIX_W - (kCompact ? 6 : 14) - cw;
     if (max_path_w > 20) {
-        if (fm_count > 0U && fm_notice != NULL) {
+        if (fm_count > 0U && notice != NULL) {
             uidisp->draw_text_clipped(kCompact ? 2 : 5, UI_CONTENT_Y + (kCompact ? 0 : 1),
-                                      max_path_w, row_f, UI_COL_TEXT, -1, fm_notice);
+                                      max_path_w, row_f, UI_COL_TEXT, -1, notice);
         } else {
             char escaped[48];
-            const char *pstr = displayFilePath(fm_path_buf != NULL ? fm_path_buf : "/", escaped);
+            const char *pstr = displayFilePath(g_sys.fm_path(), escaped);
             const bool zh_path = UI_Display::hasNonAscii(pstr);
             const uint8_t pf = (zh_path && !kCompact) ? 12 : 8;
             uidisp->draw_text_clipped(kCompact ? 2 : 5,
@@ -1157,18 +797,18 @@ static void drawPageFiles(void) {
     }
 
     if (fm_count == 0U || fm_entries == NULL) {
-        const char *message = (fm_notice != NULL) ? fm_notice : UI_FILES_EMPTY;
+        const char *message = (notice != NULL) ? notice : UI_FILES_EMPTY;
         uidisp->draw_text_centered(4, UI_CONTENT_Y + hdr_h + (UI_CONTENT_H - hdr_h - row_f) / 2,
                                    LCD_PIX_W - 8, row_f, UI_COL_MUTED, -1, message);
         uidisp->endFrame();
         return;
     }
 
-    bool has_sb = (fm_count > FM_VISIBLE_ROWS);
+    bool has_sb = (fm_count > vis_rows);
     int row_right = has_sb ? (LCD_PIX_W - (kCompact ? 5 : 8)) : (LCD_PIX_W - 2);
     const int list_y0 = UI_CONTENT_Y + hdr_h;
 
-    for (uint32_t r = 0U; r < FM_VISIBLE_ROWS; r++) {
+    for (uint32_t r = 0U; r < vis_rows; r++) {
         uint32_t idx = fm_scroll + r;
         if (idx >= fm_count) break;
         int ry = list_y0 + static_cast<int>(r * static_cast<uint32_t>(row_h));
@@ -1193,7 +833,7 @@ static void drawPageFiles(void) {
         int name_right = row_right - (kCompact ? 2 : 5);
         if (!e.is_dir) {
             char sz_buf[16];
-            formatHumanSize(e.size, sz_buf, sizeof(sz_buf));
+            flint::sys::SystemState::format_human_size(e.size, sz_buf, sizeof(sz_buf));
             int sw = uidisp->measure_text_px(sz_buf, 8);
             uidisp->draw_text_raw(row_right - (kCompact ? 2 : 5) - sw, ry + ty_off, 8, muted, -1, sz_buf);
             name_right = row_right - (kCompact ? 5 : 10) - sw;
@@ -1212,436 +852,45 @@ static void drawPageFiles(void) {
 
     if (has_sb) {
         uidisp->draw_scrollbar(LCD_PIX_W - (kCompact ? 4 : 5), list_y0 + 1,
-                               static_cast<int>(FM_VISIBLE_ROWS) * row_h - 2,
-                               fm_count, FM_VISIBLE_ROWS, fm_scroll);
+                               static_cast<int>(vis_rows) * row_h - 2,
+                               fm_count, vis_rows, fm_scroll);
     }
 
     uidisp->endFrame();
 }
 
-static void fmEnsureVisible(void) {
-    if (fm_count == 0U) {
-        fm_sel = 0U;
-        fm_scroll = 0U;
-        return;
-    }
-    if (fm_sel >= fm_count) {
-        fm_sel = fm_count - 1U;
-    }
-    if (fm_sel < fm_scroll) {
-        fm_scroll = fm_sel;
-    } else if (fm_sel >= fm_scroll + FM_VISIBLE_ROWS) {
-        fm_scroll = fm_sel - FM_VISIBLE_ROWS + 1U;
-    }
-    if (fm_count > FM_VISIBLE_ROWS) {
-        uint32_t max_sc = fm_count - FM_VISIBLE_ROWS;
-        if (fm_scroll > max_sc) fm_scroll = max_sc;
-    } else {
-        fm_scroll = 0U;
-    }
-}
-
-static bool fmGoParent(void) {
-    if (fm_path_buf == NULL || fm_path_buf[1] == '\0') {
-        return false;
-    }
-
-    fm_path_buf[strlen(fm_path_buf) - 1U] = '\0';
-    strrchr(fm_path_buf, '/')[1] = '\0';
-    refreshDir();
-    return true;
-}
-
-static bool fmAppendPath(const char *name, size_t path_len, bool directory) {
-    size_t name_len = strlen(name);
-    if (name_len + (directory ? 2U : 1U) > FM_PATH_MAX - path_len) {
-        fm_notice = UI_FILES_PATH_LONG;
-        drawPageFiles();
-        return false;
-    }
-    memcpy(fm_path_buf + path_len, name, name_len);
-    path_len += name_len;
-    if (directory) {
-        fm_path_buf[path_len++] = '/';
-    }
-    fm_path_buf[path_len] = '\0';
-    return true;
-}
-
-static void fmActivateSelected(void) {
-    if (fm_count == 0U && fm_notice != NULL) {
-        if (fm_path_buf == NULL) {
-            openFileManager();
-        } else {
-            refreshDir();
-        }
-        renderFullUI();
-        return;
-    }
-    if (fm_count == 0U || fm_entries == NULL || fm_sel >= fm_count || fm_path_buf == NULL) {
-        return;
-    }
-    const FmEntry &entry = fm_entries[fm_sel];
-    if (entry.name == NULL || entry.name[0] == '\0') {
-        return;
-    }
-
-    size_t path_len = strlen(fm_path_buf);
-    if (!fmAppendPath(entry.name, path_len, entry.is_dir)) {
-        return;
-    }
-    if (entry.is_dir) {
-        refreshDir();
-    } else {
-        fm_notice = NULL;
-        openFileViewer(fm_path_buf, entry.name);
-        fm_path_buf[path_len] = '\0';
-    }
-    renderFullUI();
-}
-
-static void fmDeleteSelected(void) {
-    if (fm_count == 0U || fm_entries == NULL || fm_sel >= fm_count || fm_path_buf == NULL) {
-        return;
-    }
-    const FmEntry &entry = fm_entries[fm_sel];
-    if (entry.name == NULL || entry.name[0] == '\0' ||
-        strcmp(entry.name, ".") == 0 || strcmp(entry.name, "..") == 0) {
-        return;
-    }
-
-    size_t path_len = strlen(fm_path_buf);
-    if (!fmAppendPath(entry.name, path_len, false)) {
-        return;
-    }
-
-    const char *title = entry.is_dir ? UI_DEL_DIR_TITLE : UI_DEL_FILE_TITLE;
-    char escaped[48];
-    char hint_buf[48];
-    snprintf(hint_buf, sizeof(hint_buf), UI_DEL_CONFIRM_HINT,
-             flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
-    UI_Modal::drawCard(uidisp, title, displayFilePath(entry.name, escaped), hint_buf);
-    if (waitModalKey() != KEY_ENTER) {
-        fm_path_buf[path_len] = '\0';
-        renderFullUI();
-        return;
-    }
-
-    UI_Modal::drawCard(uidisp, title, UI_WAIT_TEXT, NULL);
-    flint::pal::fs::Status res = entry.is_dir
-        ? flint::pal::fs::remove_recursive(fm_path_buf)
-        : flint::pal::fs::remove(fm_path_buf);
-    fm_path_buf[path_len] = '\0';
-    sys_disk_valid = false;
-
-    uint32_t old_sel = fm_sel;
-    refreshDir();
-    fm_sel = old_sel;
-    fmEnsureVisible();
-    if (res != flint::pal::fs::Status::Ok && fm_notice == NULL) {
-        fm_notice = UI_FILES_DELETE_ERR;
-    }
-    renderFullUI();
-}
-
 // Page 2: Term (Interactive Console)
 
-static void normalizeTermPath(const char *arg, char *out, size_t max_len) {
-    if (out == NULL || max_len < 2U) return;
-    if (arg == NULL || arg[0] == '\0') {
-        out[0] = '/';
-        out[1] = '\0';
-        return;
+static void termSinkPuts(void *ctx, const char *s) {
+    SimpShell *sh = static_cast<SimpShell *>(ctx);
+    if (sh != NULL && s != NULL) {
+        sh->puts(s);
     }
-    size_t pos = 0U;
-    if (arg[0] != '/') {
-        out[pos++] = '/';
-    }
-    size_t alen = strlen(arg);
-    if (pos + alen >= max_len) {
-        alen = (max_len - 1U) - pos;
-    }
-    memcpy(out + pos, arg, alen);
-    pos += alen;
-    while (pos > 1U && out[pos - 1U] == '/') {
-        pos--;
-    }
-    out[pos] = '\0';
 }
 
-static void termExecCommand(SimpShell *sh, const char *cmdline) {
-    if (sh == NULL || cmdline == NULL) return;
-
-    while (*cmdline == ' ' || *cmdline == '\t') cmdline++;
-    if (*cmdline == '\0') return;
-
-    if (term_hist_count == 0 || strcmp(term_hist[term_hist_count - 1], cmdline) != 0) {
-        if (term_hist_count >= TERM_HIST_MAX) {
-            memmove(&term_hist[0], &term_hist[1], (TERM_HIST_MAX - 1) * sizeof(term_hist[0]));
-            term_hist_count = TERM_HIST_MAX - 1;
-        }
-        strncpy(term_hist[term_hist_count], cmdline, sizeof(term_hist[0]) - 1U);
-        term_hist[term_hist_count][sizeof(term_hist[0]) - 1U] = '\0';
-        term_hist_count++;
-    }
-    term_hist_pos = -1;
-
-    char cmd[24];
-    size_t clen = 0U;
-    while (cmdline[clen] != '\0' && cmdline[clen] != ' ' && cmdline[clen] != '\t' && clen + 1U < sizeof(cmd)) {
-        cmd[clen] = cmdline[clen];
-        clen++;
-    }
-    cmd[clen] = '\0';
-
-    const char *arg = cmdline + clen;
-    while (*arg == ' ' || *arg == '\t') arg++;
-    char argbuf[64];
-    size_t alen = strlen(arg);
-    while (alen > 0U && (arg[alen - 1U] == ' ' || arg[alen - 1U] == '\t')) alen--;
-    if (alen >= sizeof(argbuf)) alen = sizeof(argbuf) - 1U;
-    memcpy(argbuf, arg, alen);
-    argbuf[alen] = '\0';
-
-    if (strcmp(cmd, "off") == 0) {
-        sh->puts("Syncing & powering off...\n");
-        performShutdown();
-        return;
-    }
-    if (strcmp(cmd, "reboot") == 0) {
-        sh->puts("Syncing & rebooting...\n");
-        config_flush_if_dirty();
-        (void)flint::pal::fs::sync_storage();
-        flint::pal::os::sleep_ms(150);
-        flint::pal::power::reboot();
-        return;
-    }
-
-    if (uidisp != NULL) uidisp->beginFrame();
-
-    if (strcmp(cmd, "help") == 0) {
-        sh->puts("help clear ver free sys ps df\n"
-                 "ls [dir]  cat <file>  rm <path>\n"
-                 "sync  reboot  off\n");
-    } else if (strcmp(cmd, "ps") == 0) {
-        flint::pal::os::print_task_stats();
-        sh->printf("Tasks: %lu (stats -> UART)\n", static_cast<unsigned long>(flint::pal::os::task_count()));
-    } else if (strcmp(cmd, "clear") == 0) {
+static void termSinkClear(void *ctx) {
+    SimpShell *sh = static_cast<SimpShell *>(ctx);
+    if (sh != NULL) {
         sh->clear();
-    } else if (strcmp(cmd, "ver") == 0) {
-        sh->printf("FlintOS %s\n%s\n", BUILD_STAMP, _TIMEZ_);
-    } else if (strcmp(cmd, "free") == 0) {
-        flint::pal::sysinfo::MemStats mem{};
-        flint::pal::sysinfo::get_mem_stats(mem);
-        sh->printf("RAM:  %lu/%lu KB\n",
-                   static_cast<unsigned long>(mem.heap_used_bytes / 1024U),
-                   static_cast<unsigned long>(mem.heap_total_bytes / 1024U));
-        if constexpr (flint::pal::caps().has_zram) {
-            uint32_t ztot_kb = mem.zram_total_bytes / 1024U;
-            uint32_t zused_kb = mem.zram_used_bytes / 1024U;
-            sh->printf("ZRAM: %lu/%lu KB (%.2f)\n",
-                       static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb),
-                       static_cast<double>(mem.zram_comp_rate));
-        } else {
-            sh->puts("ZRAM: N/A\n");
-        }
-        if constexpr (flint::pal::caps().has_swap) {
-            char hbuf[24];
-            if (flint::pal::sysinfo::format_heap_detail(hbuf, sizeof(hbuf)) > 0U) {
-                sh->printf("Heap: %s swap:%s\n", hbuf, mem.swap_enabled ? "on" : "off");
-            } else {
-                sh->printf("Swap: %s\n", mem.swap_enabled ? "on" : "off");
-            }
-        } else {
-            sh->printf("Platform: %s\n", flint::pal::caps().platform_name);
-        }
-    } else if (strcmp(cmd, "sys") == 0) {
-        const char *ps_str = "N/A";
-        if constexpr (flint::pal::caps().has_power_save) {
-            char ps = config_get_power_save();
-            ps_str = (ps == 'S') ? "Auto" : ((ps == 'L') ? "Eco" : "Max");
-        }
-        char hms[12];
-        getTimeStrHMS(hms, sizeof(hms));
-        if constexpr (flint::pal::caps().has_dvfs) {
-            uint32_t mhz = flint::pal::power::cpu_freq_mhz();
-            auto st = flint::pal::power::perf_status();
-            char detail[24];
-            detail[0] = '\0';
-            flint::pal::power::format_perf_detail(detail, sizeof(detail));
-            sh->printf("CPU: %lu MHz (P%u/%u %u%%)\n",
-                       static_cast<unsigned long>(mhz),
-                       static_cast<unsigned>(st.level),
-                       static_cast<unsigned>(st.max_level),
-                       static_cast<unsigned>(st.busy_pct));
-            if (detail[0] != '\0') {
-                sh->printf("Pwr: %s (%s)\n", ps_str, detail);
-            } else {
-                sh->printf("Pwr: %s\n", ps_str);
-            }
-        } else {
-            uint32_t mhz = flint::pal::power::cpu_freq_mhz();
-            if (mhz > 0U) {
-                sh->printf("CPU: %lu MHz  Pwr: %s\n",
-                           static_cast<unsigned long>(mhz), ps_str);
-            } else {
-                sh->printf("CPU: %s  Pwr: %s\n",
-                           flint::pal::caps().platform_name, ps_str);
-            }
-        }
-
-        char temp_s[12];
-        if constexpr (flint::pal::caps().has_temp_sensor) {
-            snprintf(temp_s, sizeof(temp_s), "%ld C",
-                     static_cast<long>(flint::pal::power::core_temp_c()));
-        } else {
-            snprintf(temp_s, sizeof(temp_s), "N/A");
-        }
-        char batt_s[16];
-        if constexpr (!flint::pal::caps().has_battery) {
-            snprintf(batt_s, sizeof(batt_s), "N/A");
-        } else {
-            const auto batt = flint::pal::power::battery_status();
-            if (batt.external_power) {
-                snprintf(batt_s, sizeof(batt_s), "USB");
-            } else {
-                snprintf(batt_s, sizeof(batt_s), "%lu mV", static_cast<unsigned long>(batt.mv));
-            }
-        }
-        sh->printf("Temp: %s  Batt: %s\n", temp_s, batt_s);
-        sh->printf("Time: %s\n", hms);
-    } else if (strcmp(cmd, "df") == 0) {
-        if (!flint::pal::fs::is_mounted()) {
-            sh->puts("FS not mounted\n");
-        } else {
-            flint::pal::fs::SpaceInfo info{};
-            if (flint::pal::fs::get_space(info) == flint::pal::fs::Status::Ok) {
-                uint32_t used = (info.total_kb >= info.free_kb) ? (info.total_kb - info.free_kb) : 0U;
-                sh->printf("Used: %lu/%lu KB (%lu free)\n",
-                           static_cast<unsigned long>(used), static_cast<unsigned long>(info.total_kb),
-                           static_cast<unsigned long>(info.free_kb));
-            } else {
-                sh->puts("df failed\n");
-            }
-        }
-    } else if (strcmp(cmd, "ls") == 0) {
-        if (!flint::pal::fs::is_mounted()) {
-            sh->puts("FS not mounted\n");
-        } else {
-            char lpath[80];
-            normalizeTermPath(argbuf, lpath, sizeof(lpath));
-            flint::pal::fs::Dir dir{};
-            flint::pal::fs::Entry *fno = static_cast<flint::pal::fs::Entry *>(malloc(sizeof(flint::pal::fs::Entry)));
-            if (fno == NULL) {
-                sh->puts("OOM\n");
-            } else if (flint::pal::fs::opendir(dir, lpath) != flint::pal::fs::Status::Ok) {
-                sh->printf("ls: cannot open %s\n", lpath);
-            } else {
-                uint32_t n = 0U;
-                bool has_entry = false;
-                while (flint::pal::fs::readdir(dir, *fno, &has_entry) == flint::pal::fs::Status::Ok &&
-                       has_entry && fno->name[0] != '\0') {
-                    if (fno->is_dir) {
-                        sh->printf("[D] %.36s\n", fno->name);
-                    } else {
-                        char sz[12];
-                        formatHumanSize(fno->size, sz, sizeof(sz));
-                        sh->printf("    %-28.28s %7s\n", fno->name, sz);
-                    }
-                    n++;
-                    if (n >= 64U) {
-                        sh->puts("... (truncated)\n");
-                        break;
-                    }
-                }
-                if (n == 0U) {
-                    sh->puts("(empty)\n");
-                }
-                (void)flint::pal::fs::closedir(dir);
-            }
-            free(fno);
-        }
-    } else if (strcmp(cmd, "cat") == 0) {
-        if (argbuf[0] == '\0') {
-            sh->puts("usage: cat <path>\n");
-        } else if (!flint::pal::fs::is_mounted()) {
-            sh->puts("FS not mounted\n");
-        } else {
-            char fpath[80];
-            normalizeTermPath(argbuf, fpath, sizeof(fpath));
-            flint::pal::fs::File fp{};
-            char *buf = static_cast<char *>(malloc(513U));
-            if (buf == NULL) {
-                sh->puts("OOM\n");
-            } else if (flint::pal::fs::open(fp, fpath, flint::pal::fs::OpenMode::Read) != flint::pal::fs::Status::Ok) {
-                sh->printf("cat: cannot open %s\n", fpath);
-            } else {
-                uint32_t br = 0U;
-                flint::pal::fs::Status fr = flint::pal::fs::read(fp, buf, 512U, &br);
-                uint32_t fsz = flint::pal::fs::size(fp);
-                (void)flint::pal::fs::close(fp);
-                if (fr == flint::pal::fs::Status::Ok) {
-                    for (uint32_t i = 0U; i < br; i++) {
-                        unsigned char ch = static_cast<unsigned char>(buf[i]);
-                        if (ch == '\t') buf[i] = ' ';
-                        else if (ch != '\n' && ch != '\r' && (ch < 0x20U || ch > 0x7EU)) buf[i] = '.';
-                    }
-                    buf[br] = '\0';
-                    sh->puts(buf);
-                    if (br == 0U || buf[br - 1U] != '\n') {
-                        sh->puts("\n");
-                    }
-                    if (fsz > 512U) {
-                        sh->printf("... (%lu bytes total)\n", static_cast<unsigned long>(fsz));
-                    }
-                } else {
-                    sh->puts("cat: read error\n");
-                }
-            }
-            free(buf);
-        }
-    } else if (strcmp(cmd, "rm") == 0) {
-        if (argbuf[0] == '\0') {
-            sh->puts("usage: rm <path>\n");
-        } else if (!flint::pal::fs::is_mounted()) {
-            sh->puts("FS not mounted\n");
-        } else {
-            char *pbuf = static_cast<char *>(malloc(FM_PATH_MAX));
-            if (pbuf == NULL) {
-                sh->puts("OOM\n");
-            } else {
-                normalizeTermPath(argbuf, pbuf, FM_PATH_MAX);
-                if (strcmp(pbuf, "/") == 0 || strcmp(pbuf, "/.") == 0 || strcmp(pbuf, "/..") == 0) {
-                    sh->puts("rm: refused\n");
-                } else {
-                    flint::pal::fs::Status fr = flint::pal::fs::remove_recursive(pbuf);
-                    if (fr == flint::pal::fs::Status::Ok) {
-                        sys_disk_valid = false;
-                        sh->puts("OK\n");
-                    } else {
-                        sh->printf("rm: err %d\n", static_cast<int>(fr));
-                    }
-                }
-                free(pbuf);
-            }
-        }
-    } else if (strcmp(cmd, "sync") == 0) {
-        config_save();
-        if (flint::pal::fs::sync_storage() == flint::pal::fs::Status::Ok) {
-            sh->puts("Sync OK\n");
-        } else {
-            sh->puts("Sync FAILED\n");
-        }
-    } else {
-        sh->printf("Unknown: %s (try 'help')\n", cmd);
     }
+}
 
+static void onTermCommand(SimpShell *sh, const char *cmdline) {
+    if (sh == NULL || cmdline == NULL) return;
+    if (uidisp != NULL) uidisp->beginFrame();
+    flint::sys::TermOutput sink{sh, termSinkPuts, termSinkClear};
+    const SideEffect eff = g_sys.exec_term_command(cmdline, sink);
     if (uidisp != NULL) uidisp->endFrame();
+    if (eff == SideEffect::RequestShutdown) {
+        performShutdown();
+    } else if (eff == SideEffect::RequestReboot) {
+        g_sys.execute_reboot();
+    }
 }
 
 static void initConsole(void) {
     if (console == NULL) {
-        console = new SimpShell(uidisp, termExecCommand);
+        console = new SimpShell(uidisp, onTermCommand);
         if (console != NULL) {
             if (uidisp != NULL) uidisp->beginFrame();
             console->puts("FlintOS Terminal\n"
@@ -1691,10 +940,10 @@ static void drawPageSys(void) {
         }
         uidisp->draw_text_clipped(3, ly, LCD_PIX_W - 6, 8, UI_COL_TEXT, -1, line);
         ly += 11;
-        if (sys_disk_valid && sys_disk_total_kb > 0U) {
+        if (g_sys.sys_disk_valid() && g_sys.sys_disk_total_kb() > 0U) {
             snprintf(line, sizeof(line), "Disk %lu/%luM",
-                     static_cast<unsigned long>(sys_disk_used_kb / 1024U),
-                     static_cast<unsigned long>(sys_disk_total_kb / 1024U));
+                     static_cast<unsigned long>(g_sys.sys_disk_used_kb() / 1024U),
+                     static_cast<unsigned long>(g_sys.sys_disk_total_kb() / 1024U));
         } else {
             snprintf(line, sizeof(line), "Disk N/A");
         }
@@ -1749,12 +998,14 @@ static void drawPageSys(void) {
 
     /* 3. Disk */
     uint32_t dpct = 0U;
-    if (sys_disk_valid && sys_disk_total_kb > 0U) {
-        dpct = static_cast<uint32_t>((static_cast<uint64_t>(sys_disk_used_kb) * 100U) / static_cast<uint64_t>(sys_disk_total_kb));
-        uint32_t u_mb = sys_disk_used_kb / 1024U;
-        uint32_t u_dec = ((sys_disk_used_kb % 1024U) * 10U) / 1024U;
-        uint32_t t_mb = sys_disk_total_kb / 1024U;
-        uint32_t t_dec = ((sys_disk_total_kb % 1024U) * 10U) / 1024U;
+    if (g_sys.sys_disk_valid() && g_sys.sys_disk_total_kb() > 0U) {
+        const uint32_t used_kb = g_sys.sys_disk_used_kb();
+        const uint32_t total_kb = g_sys.sys_disk_total_kb();
+        dpct = static_cast<uint32_t>((static_cast<uint64_t>(used_kb) * 100U) / static_cast<uint64_t>(total_kb));
+        uint32_t u_mb = used_kb / 1024U;
+        uint32_t u_dec = ((used_kb % 1024U) * 10U) / 1024U;
+        uint32_t t_mb = total_kb / 1024U;
+        uint32_t t_dec = ((total_kb % 1024U) * 10U) / 1024U;
         snprintf(vbuf, sizeof(vbuf), "%lu.%lu/%lu.%lu MB",
                  static_cast<unsigned long>(u_mb), static_cast<unsigned long>(u_dec),
                  static_cast<unsigned long>(t_mb), static_cast<unsigned long>(t_dec));
@@ -1825,20 +1076,17 @@ static void drawPageSys(void) {
 
 // Page 4: Set (Scrollable Settings List)
 
-static void setEnsureVisible(void) {
-    if (set_sel < 0) set_sel = 0;
-    if (set_sel >= SET_ITEM_COUNT) set_sel = SET_ITEM_COUNT - 1;
-    if (set_sel < set_scroll) set_scroll = set_sel;
-    if (set_sel >= set_scroll + SET_VISIBLE_ROWS) set_scroll = set_sel - SET_VISIBLE_ROWS + 1;
-    int max_sc = SET_ITEM_COUNT - SET_VISIBLE_ROWS;
-    if (set_scroll < 0) set_scroll = 0;
-    if (set_scroll > max_sc) set_scroll = max_sc;
-}
-
 static void drawPageSet(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
 
-    const char *row_labels[SET_ITEM_COUNT] = {
+    constexpr int kSetCount = static_cast<int>(SettingRow::Count);
+    const int set_vis = static_cast<int>(g_sys.viewport().settings_visible_rows);
+    const int set_sel = g_sys.set_sel();
+    const int set_scroll = g_sys.set_scroll();
+    const bool clock_edit_mode = g_sys.clock_edit_mode();
+    const int clock_edit_field = g_sys.clock_edit_field();
+
+    const char *row_labels[kSetCount] = {
         UI_SET_LANG,
         UI_SET_PWR,
         UI_SET_CONTRAST,
@@ -1862,16 +1110,16 @@ static void drawPageSet(void) {
     const int lbl_max_w = kCompact ? (row_w / 2 - 2) : 128;
     const int val_clip_x = kCompact ? (row_x + row_w / 2 - 4) : 126;
 
-    for (int r = 0; r < SET_VISIBLE_ROWS; r++) {
+    for (int r = 0; r < set_vis; r++) {
         int idx = set_scroll + r;
-        if (idx >= SET_ITEM_COUNT) break;
+        if (idx >= kSetCount) break;
 
         int ry = list_y0 + r * row_h;
         bool focused = (idx == set_sel);
 
         if (focused) {
             uidisp->draw_round_rect(row_x, ry, row_w, row_h - 1, UI_COL_INK, UI_COL_FOCUS_BG);
-        } else if (r + 1 < SET_VISIBLE_ROWS) {
+        } else if (r + 1 < set_vis) {
             uidisp->draw_hline(row_x + 4, row_x + row_w - 4, ry + row_h - 1, kIsMono1 ? UI_COL_BORDER : UI_COL_SURFACE);
         }
 
@@ -1883,14 +1131,14 @@ static void drawPageSet(void) {
         uidisp->resetClip();
 
         uidisp->setClip(val_clip_x, ry, row_x + row_w - 2, ry + row_h - 2);
-        switch (idx) {
-        case SET_LANGUAGE: {
+        switch (static_cast<SettingRow>(idx)) {
+        case SettingRow::Language: {
             const char *lv = UI_LANG_NAME;
             int vw = uidisp->measure_text_px(lv, row_f);
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, fg, -1, lv);
             break;
         }
-        case SET_POWER: {
+        case SettingRow::Power: {
             const char *ps_val = uiCapNA();
             uint8_t col = muted;
             if constexpr (flint::pal::caps().has_power_save) {
@@ -1903,7 +1151,7 @@ static void drawPageSet(void) {
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, ps_val);
             break;
         }
-        case SET_CONTRAST: {
+        case SettingRow::Contrast: {
             char cbuf[16];
             uint8_t col = muted;
             if constexpr (flint::pal::caps().has_contrast) {
@@ -1916,7 +1164,7 @@ static void drawPageSet(void) {
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, cbuf);
             break;
         }
-        case SET_AUTO_OFF: {
+        case SettingRow::AutoOff: {
             char abuf[24];
             uint8_t col = muted;
             if constexpr (flint::pal::caps().has_battery) {
@@ -1934,7 +1182,7 @@ static void drawPageSet(void) {
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, abuf);
             break;
         }
-        case SET_MEM_SWAP: {
+        case SettingRow::MemSwap: {
             if constexpr (!flint::pal::caps().has_swap) {
                 const char *na = uiCapNA();
                 int vw = uidisp->measure_text_px(na, row_f);
@@ -1944,13 +1192,9 @@ static void drawPageSet(void) {
                 flint::pal::sysinfo::MemStats mem{};
                 flint::pal::sysinfo::get_mem_stats(mem);
                 uidisp->draw_toggle(rx_end - 22, ry + 3, mem.swap_enabled, focused);
-                bool show_reboot = false;
-                if (mem.swap_enabled && !config_get_enable_mem_swap()) {
-                    show_reboot = true;
-                } else if (swap_reboot_notice_until != 0U &&
-                           static_cast<int32_t>(swap_reboot_notice_until - flint::pal::os::ticks_ms()) > 0) {
-                    show_reboot = true;
-                }
+                const bool show_reboot =
+                    (mem.swap_enabled && !config_get_enable_mem_swap()) ||
+                    g_sys.swap_reboot_notice_active(flint::pal::os::ticks_ms());
                 if (show_reboot) {
                     const char *rb = UI_SET_SWAP_REBOOT;
                     int rw = uidisp->measure_text_px(rb, row_f);
@@ -1959,14 +1203,14 @@ static void drawPageSet(void) {
                 break;
             }
         }
-        case SET_AUTO_START: {
+        case SettingRow::AutoStart: {
             int am = config_get_auto_start();
             const char *am_val = (am == AUTO_START_CALC) ? UI_APP_CALC : UI_SET_PWR_OFF;
             int vw = uidisp->measure_text_px(am_val, row_f);
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, fg, -1, am_val);
             break;
         }
-        case SET_CLOCK: {
+        case SettingRow::Clock: {
             uint32_t sec = flint::pal::power::rtc_get_sec();
             char hh[4], mm[4], ss[4];
             snprintf(hh, sizeof(hh), "%02lu", static_cast<unsigned long>((sec / 3600U) % 24U));
@@ -1991,7 +1235,7 @@ static void drawPageSet(void) {
             }
             break;
         }
-        case SET_USB_CHARGE: {
+        case SettingRow::UsbCharge: {
             if constexpr (flint::pal::caps().has_usb_charge) {
                 uidisp->draw_toggle(rx_end - 22, ry + 3, config_get_enable_charge(), focused);
             } else {
@@ -2024,8 +1268,8 @@ static void drawPageSet(void) {
         uidisp->resetClip();
     }
 
-    uidisp->draw_scrollbar(LCD_PIX_W - (kCompact ? 4 : 5), list_y0, SET_VISIBLE_ROWS * row_h,
-                           SET_ITEM_COUNT, SET_VISIBLE_ROWS, static_cast<uint32_t>(set_scroll));
+    uidisp->draw_scrollbar(LCD_PIX_W - (kCompact ? 4 : 5), list_y0, set_vis * row_h,
+                           kSetCount, set_vis, static_cast<uint32_t>(set_scroll));
     uidisp->endFrame();
 }
 
@@ -2128,30 +1372,30 @@ static void drawPageInfo(void) {
     uidisp->endFrame();
 }
 
-// Master Render & Page Switching
+// Master Render & Dirty Dispatch
 
 static void renderContent(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
 
-    switch (curPage) {
-    case PAGE_APPS:
+    switch (g_sys.page()) {
+    case Page::Apps:
         drawPageApps();
         break;
-    case PAGE_FILES:
+    case Page::Files:
         drawPageFiles();
         break;
-    case PAGE_TERM:
+    case Page::Term:
         if (console != NULL) {
             console->refresh();
         }
         break;
-    case PAGE_SYS:
+    case Page::Sys:
         drawPageSys();
         break;
-    case PAGE_SET:
+    case Page::Set:
         drawPageSet();
         break;
-    case PAGE_INFO:
+    case Page::Info:
         drawPageInfo();
         break;
     default:
@@ -2168,38 +1412,30 @@ static void renderFullUI(void) {
     uidisp->endFrame();
 }
 
-static void clearDesktopModifiers(void) {
-    if (alpha || shift) {
-        alpha = shift = 0;
-        refreshIndicator();
+static void applyDirty(uint8_t dirty) {
+    if (dirty == flint::sys::kDirtyNone || uidisp == NULL || !uidisp->hasBuffer()) {
+        return;
     }
+    if (dirty == flint::sys::kDirtyFull && g_sys.page() == Page::Term) {
+        initConsole();
+    }
+    uidisp->beginFrame();
+    if (dirty & flint::sys::kDirtyTopBar) {
+        drawTopBar();
+    }
+    if (dirty & flint::sys::kDirtyContent) {
+        renderContent();
+    }
+    if (dirty & flint::sys::kDirtySoftkey) {
+        drawSoftkeyBar();
+    }
+    uidisp->endFrame();
 }
 
-static void switchPage(int newPage, bool redraw) {
-    if (newPage < 0 || newPage >= PAGE_COUNT) return;
-
-    if (curPage == PAGE_FILES && newPage != PAGE_FILES) {
-        freeFileManager();
+static void clearDesktopModifiers(void) {
+    if (g_mod.clear_all()) {
+        refreshIndicator();
     }
-    if (curPage == PAGE_SET && newPage != PAGE_SET) {
-        clock_edit_mode = false;
-        config_flush_if_dirty();
-    }
-    clearDesktopModifiers();
-    if (curPage != PAGE_APPS) lastDesktopPage = curPage;
-    curPage = newPage;
-
-    if (curPage == PAGE_FILES) {
-        openFileManager();
-    } else if (curPage == PAGE_TERM) {
-        initConsole();
-    } else if (curPage == PAGE_SYS) {
-        sysRefreshDisk();
-    } else if (curPage == PAGE_SET) {
-        setEnsureVisible();
-    }
-
-    if (redraw) renderFullUI();
 }
 
 // Shutdown Flow with Flash Sync Retry/Error Handling
@@ -2225,21 +1461,13 @@ static void performShutdown(void) {
         }
 
         printf("Trig Power Off\n");
-        config_flush_if_dirty();
-
-        if (flint::pal::fs::sync_storage() == flint::pal::fs::Status::Ok) {
-            flint::pal::os::sleep_ms(250);
-            flint::pal::power::power_off();
-            if (flint::pal::power::should_quit()) {
-                return;
-            }
-            /* Returned after waking from external-power display-off standby. */
+        const ShutdownStatus status = g_sys.try_sync_and_power_off();
+        if (status == ShutdownStatus::Quit) {
+            return;
+        }
+        if (status == ShutdownStatus::WokeFromStandby) {
             flint::pal::input::drain();
-            SystemNotifyUserActivity();
-            g_low_batt_secs = 0U;
-            shift = 0;
-            alpha = 0;
-            refreshIndicator();
+            clearDesktopModifiers();
             renderFullUI();
             return;
         }
@@ -2248,504 +1476,261 @@ static void performShutdown(void) {
         snprintf(retry_hint, sizeof(retry_hint), UI_RETRY_CANCEL,
                  flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
         UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, UI_SYNC_FAIL_MSG, retry_hint);
-        uint32_t k = waitModalKey();
-        if (k != KEY_ENTER) {
-            shift = 0;
-            alpha = 0;
-            refreshIndicator();
+        if (waitModalKey() != KEY_ENTER) {
+            clearDesktopModifiers();
             renderFullUI();
             return;
         }
     }
 }
 
-// Settings Input Handler
-
-static void handleSettingsAdjust(int dir) {
-    switch (set_sel) {
-    case SET_LANGUAGE: {
-        int cur = config_get_language();
-        config_set_language((cur == LANG_CHINESE) ? LANG_ENGLISH : LANG_CHINESE);
+static void launchSurface(void) {
+    clearDesktopModifiers();
+    drainKeyFifo();
+    int ret = RunSurfaceApp(uidisp);
+    if (flint::pal::power::should_quit()) {
+        return;
+    }
+    drainKeyFifo();
+    g_sys.on_return_from_surface();
+    clearDesktopModifiers();
+    if (ret == SURFACE_CALC) {
+        launchCalc();
+    } else if (ret == SURFACE_SHUTDOWN) {
+        performShutdown();
+    } else {
         renderFullUI();
-        break;
-    }
-    case SET_POWER: {
-        if constexpr (!flint::pal::caps().has_power_save) {
-            break;
-        } else {
-            char ps = config_get_power_save();
-            char next_ps = ' ';
-            if (dir >= 0) {
-                next_ps = (ps == ' ') ? 'S' : ((ps == 'S') ? 'L' : ' ');
-            } else {
-                next_ps = (ps == ' ') ? 'L' : ((ps == 'L') ? 'S' : ' ');
-            }
-            config_set_power_save(next_ps);
-            flint::pal::power::set_power_policy(
-                flint::pal::power::policy_from_config_char(next_ps));
-            renderFullUI();
-            break;
-        }
-    }
-    case SET_CONTRAST: {
-        if constexpr (!flint::pal::caps().has_contrast) {
-            break;
-        } else {
-            int cur = config_get_contrast();
-            int next = kContrast.clamp(cur + (dir >= 0 ? kContrast.step : -kContrast.step));
-            config_set_contrast(next);
-            flint::pal::display::set_contrast(static_cast<uint32_t>(next));
-            drawPageSet();
-            break;
-        }
-    }
-    case SET_AUTO_OFF: {
-        if constexpr (!flint::pal::caps().has_battery) {
-            break;
-        } else {
-            static constexpr uint8_t kAutoOffSteps[4] = { 0, 5, 10, 15 };
-            uint8_t cur = static_cast<uint8_t>(config_get_auto_off_min());
-            int idx = 0;
-            for (int i = 0; i < 4; i++) {
-                if (kAutoOffSteps[i] == cur) { idx = i; break; }
-            }
-            idx = (dir >= 0) ? ((idx + 1) & 3) : ((idx + 3) & 3);
-            config_set_auto_off_min(kAutoOffSteps[idx]);
-            drawPageSet();
-            break;
-        }
-    }
-    case SET_MEM_SWAP: {
-        if constexpr (!flint::pal::caps().has_swap) {
-            break;
-        } else {
-            flint::pal::sysinfo::MemStats mem{};
-            flint::pal::sysinfo::get_mem_stats(mem);
-            if (!mem.swap_enabled) {
-                flint::pal::sysinfo::set_swap_enabled(true);
-                config_set_enable_mem_swap(true);
-                swap_reboot_notice_until = 0U;
-            } else if (mem.swap_active) {
-                config_set_enable_mem_swap(false);
-                swap_reboot_notice_until = flint::pal::os::ticks_ms() + 2500U;
-            } else {
-                flint::pal::sysinfo::set_swap_enabled(false);
-                config_set_enable_mem_swap(false);
-                swap_reboot_notice_until = 0U;
-            }
-            renderFullUI();
-            break;
-        }
-    }
-    case SET_AUTO_START: {
-        int am = config_get_auto_start();
-        config_set_auto_start((am == AUTO_START_CALC) ? AUTO_START_OFF : AUTO_START_CALC);
-        drawPageSet();
-        break;
-    }
-    case SET_CLOCK: {
-        if constexpr (!flint::pal::caps().has_rtc_write) {
-            break;
-        } else {
-            clock_edit_mode = true;
-            clock_edit_field = 0;
-            uidisp->beginFrame();
-            drawPageSet();
-            drawSoftkeyBar();
-            uidisp->endFrame();
-            break;
-        }
-    }
-    case SET_USB_CHARGE: {
-        if constexpr (flint::pal::caps().has_usb_charge) {
-            if (config_get_enable_charge()) {
-                config_set_enable_charge(false);
-                flint::pal::power::set_usb_charge(false);
-            } else {
-                config_set_enable_charge(true);
-                flint::pal::power::set_usb_charge(true);
-            }
-            renderFullUI();
-        } else {
-            flint::pal::power::set_usb_charge(false);
-        }
-        break;
-    }
-    default:
-        break;
     }
 }
 
-// Key Dispatch
-
-static void handleTermKey(uint32_t key) {
-    if (console == NULL) return;
-
-    if ((key == KEY_UP || key == KEY_DOWN) && term_hist_count > 0) {
-        if (key == KEY_UP) {
-            if (term_hist_pos < 0) term_hist_pos = term_hist_count - 1;
-            else if (term_hist_pos > 0) term_hist_pos--;
-        } else {
-            if (term_hist_pos >= 0 && term_hist_pos + 1 < term_hist_count) term_hist_pos++;
-            else term_hist_pos = -1;
+static void applyStep(const StepResult &res) {
+    if (res.clear_modifiers) {
+        clearDesktopModifiers();
+    }
+    switch (res.effect) {
+    case SideEffect::LaunchCalc:
+        launchCalc();
+        return;
+    case SideEffect::LaunchSurface3D:
+        launchSurface();
+        return;
+    case SideEffect::RequestShutdown:
+        performShutdown();
+        return;
+    case SideEffect::RequestReboot:
+        g_sys.execute_reboot();
+        return;
+    case SideEffect::ConfirmDelete: {
+        const auto target = g_sys.pending_delete_target();
+        const char *title = target.is_dir ? UI_DEL_DIR_TITLE : UI_DEL_FILE_TITLE;
+        char escaped[48];
+        char hint_buf[48];
+        snprintf(hint_buf, sizeof(hint_buf), UI_DEL_CONFIRM_HINT,
+                 flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
+        UI_Modal::drawCard(uidisp, title,
+                           displayFilePath(target.name != nullptr ? target.name : "", escaped),
+                           hint_buf);
+        if (waitModalKey() != KEY_ENTER) {
+            applyDirty(g_sys.cancel_delete());
+            return;
         }
-        console->clearInput();
-        if (term_hist_pos >= 0 && term_hist_pos < term_hist_count) {
-            console->handleInput(term_hist[term_hist_pos]);
-        }
+        UI_Modal::drawCard(uidisp, title, UI_WAIT_TEXT, NULL);
+        applyDirty(g_sys.commit_delete());
         return;
     }
+    case SideEffect::TermClearInput:
+        initConsole();
+        if (console != NULL) console->clearInput();
+        return;
+    case SideEffect::TermBackspace:
+        initConsole();
+        if (console != NULL && console->cmd_len > 0U) console->handleInput("\b");
+        return;
+    case SideEffect::TermInsertText:
+        initConsole();
+        if (console != NULL && res.text_payload != nullptr) console->handleInput(res.text_payload);
+        return;
+    case SideEffect::TermRecallHistory:
+        initConsole();
+        if (console != NULL) {
+            console->clearInput();
+            if (res.text_payload != nullptr) console->handleInput(res.text_payload);
+        }
+        return;
+    case SideEffect::None:
+    default:
+        break;
+    }
+    applyDirty(res.dirty);
+}
 
-    if (key == KEY_ON || (key == KEY_BACKSPACE && shift != 0)) {
-        if (shift != 0) {
-            shift = 0;
+// Classic Frontend Key-to-Command Translator
+
+static SysCommand translateTermKey(flint::pal::Key key) {
+    using K = flint::pal::Key;
+    if (key == K::Up) {
+        return SysCommand::simple(SysCmdKind::TermHistoryPrev);
+    }
+    if (key == K::Down) {
+        return SysCommand::simple(SysCmdKind::TermHistoryNext);
+    }
+    if (key == K::On || (key == K::Backspace && g_mod.has_shift())) {
+        if (g_mod.consume_shift()) {
             refreshIndicator();
         }
-        console->clearInput();
-        return;
+        return SysCommand::simple(SysCmdKind::TermClearInput);
     }
-    if (key == KEY_LEFT) {
-        if (console->cmd_len > 0U) {
-            console->handleInput("\b");
-        }
-        return;
+    if (key == K::Left) {
+        return SysCommand::simple(SysCmdKind::TermBackspace);
     }
 
     using flint::pal::display::AlphaState;
     using flint::pal::display::ShiftState;
-    const ShiftState shift_st = (shift != 0) ? ShiftState::Primary : ShiftState::None;
-    const AlphaState alpha_st = (alpha == 1) ? AlphaState::Upper
-                              : (alpha == 2) ? AlphaState::Lower
-                                             : AlphaState::None;
+    const ShiftState shift_st = g_mod.has_shift() ? ShiftState::Primary : ShiftState::None;
+    const AlphaState alpha_st = (g_mod.alpha() == flint::input::AlphaMode::Upper) ? AlphaState::Upper
+                              : (g_mod.alpha() == flint::input::AlphaMode::Lower) ? AlphaState::Lower
+                                                                                  : AlphaState::None;
     bool consume_shift = false;
     const char *out = flint::pal::keymap::term_text(key, shift_st, alpha_st, &consume_shift);
-
-    if (consume_shift) {
-        shift = 0;
+    if (consume_shift && g_mod.consume_shift()) {
         refreshIndicator();
     }
-    if (out != NULL) {
-        console->handleInput(out);
-    }
+    return (out != nullptr) ? SysCommand::term_text(out) : SysCommand{};
 }
 
-static void keyMsg(uint32_t key, int state) {
-    bool is_trig = (state == KEY_TRIG);
-    bool is_rep = (state == KEY_LONG_PRESS);
-    if (!is_trig && !is_rep) {
-        return;
-    }
-    SystemNotifyUserActivity();
+static SysCommand translateClassicKey(InputContext ctx, flint::pal::Key key, bool is_trig) {
+    using K = flint::pal::Key;
 
-    if (is_trig && key == KEY_ON && shift != 0) {
-        performShutdown();
-        return;
+    if (is_trig && key == K::On && g_mod.has_shift()) {
+        return SysCommand::simple(SysCmdKind::RequestShutdown);
     }
-
-    if (is_trig && key == KEY_SHIFT) {
-        shift = shift ? 0 : 1;
+    if (is_trig && key == K::Shift) {
+        g_mod.toggle_primary_shift();
         refreshIndicator();
-        return;
+        return {};
     }
-    if (is_trig && key == KEY_ALPHA) {
-        alpha = (alpha == 0) ? 2 : ((alpha == 2) ? 1 : 0);
+    if (is_trig && key == K::Alpha) {
+        g_mod.cycle_alpha();
         refreshIndicator();
-        return;
+        return {};
+    }
+    if (is_trig && key == K::Apps) {
+        return SysCommand::simple(SysCmdKind::LaunchCalc);
+    }
+    if (is_trig && key == K::Home) {
+        return SysCommand::simple(SysCmdKind::GoHome);
+    }
+    if (is_trig && key == K::Views) {
+        return SysCommand::simple(SysCmdKind::Back);
     }
 
-    if (is_trig && key == KEY_APPS) {
-        launchCalc();
-        return;
-    }
-    if (is_trig && key == KEY_HOME) {
-        home_sel = 0;
-        switchPage(PAGE_APPS);
-        return;
-    }
-
-    if (is_trig && key == KEY_VIEWS) {
-        clearDesktopModifiers();
-        if (curPage == PAGE_FILES && viewer_active) {
-            closeFileViewer();
-            renderFullUI();
-            return;
-        }
-        if (curPage == PAGE_SET && clock_edit_mode) {
-            clock_edit_mode = false;
-            uidisp->beginFrame();
-            drawPageSet();
-            drawSoftkeyBar();
-            uidisp->endFrame();
-            return;
-        }
-        if (curPage == PAGE_FILES && fmGoParent()) {
-            renderFullUI();
-            return;
-        }
-        switchPage(curPage == PAGE_APPS ? lastDesktopPage : PAGE_APPS);
-        return;
-    }
-
-    /* ---- Sub-mode 1: Built-in Text Viewer ---- */
-    if (curPage == PAGE_FILES && viewer_active) {
-        uint32_t vis_lines = viewerVisibleLines();
-        uint32_t max_top = (viewer_line_count > vis_lines)
-                               ? (viewer_line_count - vis_lines) : 0U;
+    if (ctx == InputContext::FileViewer) {
         switch (key) {
-        case KEY_UP:
-            if (viewer_top > 0U) {
-                viewer_top--;
-                drawPageViewer();
-            }
-            break;
-        case KEY_DOWN:
-            if (viewer_top < max_top) {
-                viewer_top++;
-                drawPageViewer();
-            }
-            break;
-        case KEY_F1:
-            if (is_trig && viewer_top != 0U) {
-                viewer_top = 0U;
-                drawPageViewer();
-            }
-            break;
-        case KEY_F2:
-        case KEY_SUBTRACTION: {
-            uint32_t step = (vis_lines > 1U) ? (vis_lines - 1U) : 1U;
-            uint32_t next_top = (viewer_top > step) ? (viewer_top - step) : 0U;
-            if (next_top != viewer_top) {
-                viewer_top = next_top;
-                drawPageViewer();
-            }
-            break;
+        case K::Up:          return SysCommand::simple(SysCmdKind::NavUp);
+        case K::Down:        return SysCommand::simple(SysCmdKind::NavDown);
+        case K::F1:          return is_trig ? SysCommand::simple(SysCmdKind::ViewerTop) : SysCommand{};
+        case K::F2:
+        case K::Subtraction: return SysCommand::simple(SysCmdKind::PageUp);
+        case K::F3:
+        case K::Plus:        return SysCommand::simple(SysCmdKind::PageDown);
+        case K::F6:
+        case K::Left:
+        case K::Backspace:   return is_trig ? SysCommand::simple(SysCmdKind::Back) : SysCommand{};
+        default:             return {};
         }
-        case KEY_F3:
-        case KEY_PLUS: {
-            uint32_t step = (vis_lines > 1U) ? (vis_lines - 1U) : 1U;
-            uint32_t next_top = viewer_top + step;
-            if (next_top > max_top) next_top = max_top;
-            if (next_top != viewer_top) {
-                viewer_top = next_top;
-                drawPageViewer();
-            }
-            break;
-        }
-        case KEY_F6:
-        case KEY_LEFT:
-        case KEY_BACKSPACE:
-            if (is_trig) {
-                closeFileViewer();
-                renderFullUI();
-            }
-            break;
-        default:
-            break;
-        }
-        return;
     }
 
-    /* ---- Sub-mode 2: Inline Clock Edit in Settings ---- */
-    if (curPage == PAGE_SET && clock_edit_mode) {
+    if (ctx == InputContext::SetClockEdit) {
         switch (key) {
-        case KEY_F1:
-        case KEY_DOWN:
-        case KEY_SUBTRACTION:
-            adjustClockField(clock_edit_field, -1);
-            uidisp->beginFrame();
-            drawTopBar();
-            drawPageSet();
-            uidisp->endFrame();
-            break;
-        case KEY_F2:
-        case KEY_UP:
-        case KEY_PLUS:
-            adjustClockField(clock_edit_field, +1);
-            uidisp->beginFrame();
-            drawTopBar();
-            drawPageSet();
-            uidisp->endFrame();
-            break;
-        case KEY_F3:
-        case KEY_LEFT:
-            if (is_trig) {
-                clock_edit_field = (clock_edit_field + 2) % 3;
-                drawPageSet();
-            }
-            break;
-        case KEY_F4:
-        case KEY_RIGHT:
-            if (is_trig) {
-                clock_edit_field = (clock_edit_field + 1) % 3;
-                drawPageSet();
-            }
-            break;
-        case KEY_F6:
-        case KEY_ENTER:
-            if (is_trig) {
-                clock_edit_mode = false;
-                uidisp->beginFrame();
-                drawPageSet();
-                drawSoftkeyBar();
-                uidisp->endFrame();
-            }
-            break;
-        default:
-            break;
+        case K::F1:
+        case K::Down:
+        case K::Subtraction: return SysCommand::simple(SysCmdKind::ClockDec);
+        case K::F2:
+        case K::Up:
+        case K::Plus:        return SysCommand::simple(SysCmdKind::ClockInc);
+        case K::F3:
+        case K::Left:        return is_trig ? SysCommand::simple(SysCmdKind::ClockPrevField) : SysCommand{};
+        case K::F4:
+        case K::Right:       return is_trig ? SysCommand::simple(SysCmdKind::ClockNextField) : SysCommand{};
+        case K::F6:
+        case K::Enter:       return is_trig ? SysCommand::simple(SysCmdKind::ClockDone) : SysCommand{};
+        default:             return {};
         }
-        return;
     }
 
-    /* ---- Global Top-Level F1..F6 Direct Tab Switching ---- */
     if (is_trig) {
         switch (key) {
-        case KEY_F1: switchPage(PAGE_APPS);  return;
-        case KEY_F2: switchPage(PAGE_FILES); return;
-        case KEY_F3: switchPage(PAGE_TERM);  return;
-        case KEY_F4: switchPage(PAGE_SYS);   return;
-        case KEY_F5: switchPage(PAGE_SET);   return;
-        case KEY_F6: switchPage(PAGE_INFO);  return;
+        case K::F1: return SysCommand::switch_page(Page::Apps);
+        case K::F2: return SysCommand::switch_page(Page::Files);
+        case K::F3: return SysCommand::switch_page(Page::Term);
+        case K::F4: return SysCommand::switch_page(Page::Sys);
+        case K::F5: return SysCommand::switch_page(Page::Set);
+        case K::F6: return SysCommand::switch_page(Page::Info);
         default: break;
         }
     }
 
-    /* ---- Page-Specific Input ---- */
-    switch (curPage) {
-    case PAGE_APPS:
-        if (!is_trig) break;
+    switch (ctx) {
+    case InputContext::Apps:
+        if (!is_trig) return {};
         switch (key) {
-        case KEY_RIGHT: case KEY_LEFT: case KEY_DOWN: case KEY_UP:
-            if (moveHomeFocus(key)) drawPageApps();
-            break;
-        case KEY_3:
-        case KEY_ENTER:
-            if (key == KEY_3 || home_sel == 3) {
-                clearDesktopModifiers();
-                drainKeyFifo();
-                int ret = RunSurfaceApp(uidisp);
-                if (flint::pal::power::should_quit()) {
-                    return;
-                }
-                drainKeyFifo();
-                home_sel = 0;
-                refreshIndicator();
-                if (ret == SURFACE_CALC) launchCalc();
-                else if (ret == SURFACE_SHUTDOWN) performShutdown();
-                else renderFullUI();
-            } else if (home_sel == 0) {
-                launchCalc();
-            } else {
-                /* home_sel: 1->PAGE_FILES, 2->PAGE_TERM, 4->PAGE_SYS, 5->PAGE_SET */
-                switchPage(home_sel < 3 ? home_sel : home_sel - 1);
-            }
-            break;
-        default:
-            break;
+        case K::Right: return SysCommand::simple(SysCmdKind::NavRight);
+        case K::Left:  return SysCommand::simple(SysCmdKind::NavLeft);
+        case K::Down:  return SysCommand::simple(SysCmdKind::NavDown);
+        case K::Up:    return SysCommand::simple(SysCmdKind::NavUp);
+        case K::Num3:  return SysCommand::simple(SysCmdKind::LaunchSurface3D);
+        case K::Enter: return SysCommand::simple(SysCmdKind::Activate);
+        default:       return {};
         }
-        break;
 
-    case PAGE_FILES:
+    case InputContext::Files:
         switch (key) {
-        case KEY_UP:
-            if (fm_count > 0U && fm_sel > 0U) {
-                fm_sel--;
-                fmEnsureVisible();
-                drawPageFiles();
-            }
-            break;
-        case KEY_DOWN:
-            if (fm_count > 0U && fm_sel + 1U < fm_count) {
-                fm_sel++;
-                fmEnsureVisible();
-                drawPageFiles();
-            }
-            break;
-        case KEY_SUBTRACTION:
-            if (fm_count > 0U && fm_sel > 0U) {
-                fm_sel = (fm_sel > FM_VISIBLE_ROWS) ? (fm_sel - FM_VISIBLE_ROWS) : 0U;
-                fmEnsureVisible();
-                drawPageFiles();
-            }
-            break;
-        case KEY_PLUS:
-            if (fm_count > 0U && fm_sel + 1U < fm_count) {
-                fm_sel += FM_VISIBLE_ROWS;
-                if (fm_sel >= fm_count) fm_sel = fm_count - 1U;
-                fmEnsureVisible();
-                drawPageFiles();
-            }
-            break;
-        case KEY_LEFT:
-            if (is_trig && fmGoParent()) {
-                renderFullUI();
-            }
-            break;
-        case KEY_RIGHT:
-        case KEY_ENTER:
-            if (is_trig) {
-                fmActivateSelected();
-            }
-            break;
-        case KEY_BACKSPACE:
-            if (is_trig) {
-                shift = 0;
-                refreshIndicator();
-                fmDeleteSelected();
-            }
-            break;
-        default:
-            break;
+        case K::Up:          return SysCommand::simple(SysCmdKind::NavUp);
+        case K::Down:        return SysCommand::simple(SysCmdKind::NavDown);
+        case K::Subtraction: return SysCommand::simple(SysCmdKind::PageUp);
+        case K::Plus:        return SysCommand::simple(SysCmdKind::PageDown);
+        case K::Left:        return is_trig ? SysCommand::simple(SysCmdKind::FilesGoParent) : SysCommand{};
+        case K::Right:
+        case K::Enter:       return is_trig ? SysCommand::simple(SysCmdKind::Activate) : SysCommand{};
+        case K::Backspace:   return is_trig ? SysCommand::simple(SysCmdKind::FilesDeleteRequest) : SysCommand{};
+        default:             return {};
         }
-        break;
 
-    case PAGE_TERM:
-        if (is_trig || (is_rep && key == KEY_BACKSPACE)) {
-            handleTermKey(key);
+    case InputContext::Term:
+        if (is_trig || key == K::Backspace) {
+            return translateTermKey(key);
         }
-        break;
+        return {};
 
-    case PAGE_SYS:
-        if (is_trig && key == KEY_ENTER) {
-            sysRefreshDisk();
-            drawPageSys();
-        }
-        break;
+    case InputContext::Sys:
+        return (is_trig && key == K::Enter) ? SysCommand::simple(SysCmdKind::Activate) : SysCommand{};
 
-    case PAGE_SET:
+    case InputContext::Set:
         switch (key) {
-        case KEY_UP:
-            if (set_sel > 0) {
-                set_sel--;
-                setEnsureVisible();
-                drawPageSet();
-            }
-            break;
-        case KEY_DOWN:
-            if (set_sel + 1 < SET_ITEM_COUNT) {
-                set_sel++;
-                setEnsureVisible();
-                drawPageSet();
-            }
-            break;
-        case KEY_ENTER:
-        case KEY_RIGHT:
-            if (is_trig) {
-                handleSettingsAdjust(+1);
-            }
-            break;
-        case KEY_LEFT:
-            if (is_trig) {
-                handleSettingsAdjust(-1);
-            }
-            break;
-        default:
-            break;
+        case K::Up:    return SysCommand::simple(SysCmdKind::NavUp);
+        case K::Down:  return SysCommand::simple(SysCmdKind::NavDown);
+        case K::Enter:
+        case K::Right: return is_trig ? SysCommand::simple(SysCmdKind::SettingsAdjustNext) : SysCommand{};
+        case K::Left:  return is_trig ? SysCommand::simple(SysCmdKind::SettingsAdjustPrev) : SysCommand{};
+        default:       return {};
         }
-        break;
 
-    case PAGE_INFO:
+    case InputContext::Info:
     default:
-        break;
+        return {};
+    }
+}
+
+static void keyMsg(flint::pal::Key key, int state) {
+    const bool is_trig = (state == KEY_TRIG);
+    const bool is_rep = (state == KEY_LONG_PRESS);
+    if (!is_trig && !is_rep) {
+        return;
+    }
+    g_sys.notify_user_activity();
+    const SysCommand cmd = translateClassicKey(g_sys.input_context(), key, is_trig);
+    if (cmd.kind != SysCmdKind::None) {
+        applyStep(g_sys.dispatch(cmd));
     }
 }
 
@@ -2869,12 +1854,13 @@ static void checkFS(void) {
 
 // Main UI Task & FIFO Key Scanner
 
-static bool isRepeatableKey(uint32_t key) {
-    if (key == KEY_UP || key == KEY_DOWN || key == KEY_LEFT || key == KEY_RIGHT ||
-        key == KEY_BACKSPACE || key == KEY_PLUS || key == KEY_SUBTRACTION) {
+static bool isRepeatableKey(flint::pal::Key key) {
+    using K = flint::pal::Key;
+    if (key == K::Up || key == K::Down || key == K::Left || key == K::Right ||
+        key == K::Backspace || key == K::Plus || key == K::Subtraction) {
         return true;
     }
-    if (curPage == PAGE_SET && clock_edit_mode && (key == KEY_F1 || key == KEY_F2)) {
+    if (g_sys.input_context() == InputContext::SetClockEdit && (key == K::F1 || key == K::F2)) {
         return true;
     }
     return false;
@@ -2884,36 +1870,18 @@ void UI_Task(void *arg) {
     (void)arg;
 
     uidisp = new UI_Display(LCD_PIX_W, LCD_PIX_H, flint::pal::display::flush_rect);
+    g_sys.set_viewport(makeClassicViewport());
 
     checkFS();
     config_init();
-    g_last_activity_ms = flint::pal::os::ticks_ms();
-
-    if constexpr (flint::pal::caps().has_contrast) {
-        flint::pal::display::set_contrast(static_cast<uint32_t>(config_get_contrast()));
-    }
-    if constexpr (flint::pal::caps().has_power_save) {
-        flint::pal::power::set_power_policy(
-            flint::pal::power::policy_from_config_char(config_get_power_save()));
-    }
-    if constexpr (flint::pal::caps().has_usb_charge) {
-        flint::pal::power::set_usb_charge(config_get_enable_charge());
-    } else {
-        flint::pal::power::set_usb_charge(false);
-    }
-
-    if constexpr (flint::pal::caps().has_swap) {
-        if (config_get_enable_mem_swap()) {
-            flint::pal::sysinfo::set_swap_enabled(true);
-        }
-    }
+    g_sys.apply_boot_config();
 
     bool rendered = false;
-    int boot_app = config_get_auto_start();
     flint::pal::sysinfo::poll_events();
-    if (boot_app == AUTO_START_CALC &&
-        !flint::pal::input::is_key_down(flint::pal::Key::Home) &&
-        !flint::pal::input::is_key_down(flint::pal::Key::Views)) {
+    const bool skip_auto_calc =
+        flint::pal::input::is_key_down(flint::pal::Key::Home) ||
+        flint::pal::input::is_key_down(flint::pal::Key::Views);
+    if (g_sys.should_auto_start_calc(skip_auto_calc)) {
         launchCalc();
         rendered = true;
     }
@@ -2929,15 +1897,9 @@ void UI_Task(void *arg) {
 
 static void UI_keyScanner(void *arg) {
     (void)arg;
-    uint32_t held_key = 0xFFFFU;
-    uint32_t next_repeat_ms = 0U;
+    flint::input::KeyRepeater<flint::pal::Key, flint::pal::Key::None> repeater(260U, 55U);
     uint32_t last_sec = flint::pal::power::rtc_get_sec();
-    uint32_t last_hm = (last_sec / 60U) % 1440U;
-    uint32_t last_batt_dv = 0U;
-    if constexpr (flint::pal::caps().has_battery) {
-        const auto batt = flint::pal::power::battery_status();
-        last_batt_dv = batt.external_power ? 0U : (batt.mv / 100U);
-    }
+    g_sys.sync_1hz_baseline(last_sec);
     uint32_t last_blink_ms = flint::pal::os::ticks_ms();
 
     for (;;) {
@@ -2949,48 +1911,37 @@ static void UI_keyScanner(void *arg) {
 
         if (UIForceRefresh) {
             UIForceRefresh = false;
-            held_key = 0xFFFFU;
-            if (curPage == PAGE_SYS) {
-                sysRefreshDisk();
-            }
-            renderFullUI();
+            repeater.cancel();
+            applyDirty(g_sys.on_force_refresh());
         }
 
         flint::pal::KeyEvent ev{};
         while (flint::pal::input::pop_event(ev)) {
-            uint32_t key = static_cast<uint32_t>(ev.key);
             if (ev.pressed) {
-                keyMsg(key, KEY_TRIG);
+                keyMsg(ev.key, KEY_TRIG);
                 if (flint::pal::power::should_quit()) {
                     return;
                 }
-                if (isRepeatableKey(key)) {
-                    held_key = key;
-                    next_repeat_ms = flint::pal::os::ticks_ms() + 260U;
+                if (isRepeatableKey(ev.key)) {
+                    repeater.press(ev.key, flint::pal::os::ticks_ms());
                 } else {
-                    held_key = 0xFFFFU;
+                    repeater.cancel();
                 }
             } else {
-                if (key == held_key) {
-                    held_key = 0xFFFFU;
-                }
+                repeater.release(ev.key);
             }
         }
 
-        if (held_key != 0xFFFFU) {
-            if (flint::pal::input::is_key_down(held_key)) {
-                uint32_t now = flint::pal::os::ticks_ms();
-                if (static_cast<int32_t>(now - next_repeat_ms) >= 0) {
-                    next_repeat_ms = now + 55U;
-                    keyMsg(held_key, KEY_LONG_PRESS);
-                }
-            } else {
-                held_key = 0xFFFFU;
+        if (repeater.active()) {
+            const flint::pal::Key held = repeater.held();
+            const bool down = flint::pal::input::is_key_down(held);
+            if (repeater.poll(flint::pal::os::ticks_ms(), down)) {
+                keyMsg(held, KEY_LONG_PRESS);
             }
         }
 
         uint32_t now_ms = flint::pal::os::ticks_ms();
-        if (curPage == PAGE_TERM && console != NULL &&
+        if (g_sys.page() == Page::Term && console != NULL &&
             static_cast<uint32_t>(now_ms - last_blink_ms) >= 500U) {
             last_blink_ms = now_ms;
             console->toggleCursor();
@@ -2999,44 +1950,16 @@ static void UI_keyScanner(void *arg) {
         uint32_t cur_sec = flint::pal::power::rtc_get_sec();
         if (cur_sec != last_sec) {
             last_sec = cur_sec;
-            if (SystemCheckAutoPowerOff()) {
+            bool woke = false;
+            const StepResult tick_res = g_sys.tick_1hz(now_ms, cur_sec, &woke);
+            if (woke) {
+                flint::pal::input::drain();
+            }
+            if (tick_res.effect == SideEffect::RequestShutdown) {
                 performShutdown();
                 continue;
             }
-
-            uint32_t cur_hm = (cur_sec / 60U) % 1440U;
-            uint32_t cur_dv = 0U;
-            if constexpr (flint::pal::caps().has_battery) {
-                const auto batt = flint::pal::power::battery_status();
-                cur_dv = batt.external_power ? 0U : (batt.mv / 100U);
-            }
-            bool top_dirty = (cur_hm != last_hm || cur_dv != last_batt_dv);
-            if (top_dirty) {
-                last_hm = cur_hm;
-                last_batt_dv = cur_dv;
-            }
-
-            bool set_clock_vis = (curPage == PAGE_SET && SET_CLOCK >= set_scroll &&
-                                  SET_CLOCK < set_scroll + SET_VISIBLE_ROWS);
-            bool swap_expired = (curPage == PAGE_SET && swap_reboot_notice_until != 0U &&
-                                 static_cast<int32_t>(now_ms - swap_reboot_notice_until) >= 0);
-            if (swap_expired) {
-                swap_reboot_notice_until = 0U;
-            }
-
-            if ((top_dirty || curPage == PAGE_SYS || set_clock_vis || swap_expired) &&
-                uidisp != NULL && uidisp->hasBuffer()) {
-                uidisp->beginFrame();
-                if (top_dirty) {
-                    drawTopBar();
-                }
-                if (curPage == PAGE_SYS) {
-                    drawPageSys();
-                } else if (set_clock_vis || swap_expired) {
-                    drawPageSet();
-                }
-                uidisp->endFrame();
-            }
+            applyDirty(tick_res.dirty);
         }
 
         flint::pal::os::sleep_ms(10);

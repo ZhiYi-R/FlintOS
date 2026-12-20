@@ -207,7 +207,8 @@ host_tools = SConscript("tools/SConscript")
 Export("host_tools")
 
 core_info = SConscript("Core/SConscript")
-Export("core_info")
+classic_frontend = SConscript("Frontends/classic/SConscript")
+Export("core_info", "classic_frontend")
 
 port_sconscript = f"Ports/{TARGET_PORT}/SConscript"
 if not os.path.isfile(os.path.join(ROOT_DIR, port_sconscript)):

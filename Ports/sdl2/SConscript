@@ -4,7 +4,7 @@
 import shutil
 import subprocess
 
-Import("host_env", "BUILD_DIR", "SDL2_COMPACT", "core_info", "compile_objs")
+Import("host_env", "BUILD_DIR", "SDL2_COMPACT", "core_info", "classic_frontend", "compile_objs")
 
 SDL2_OUT = f"{BUILD_DIR}/sdl2-compact" if SDL2_COMPACT else f"{BUILD_DIR}/sdl2"
 SDL2_OBJ = f"{SDL2_OUT}/obj"
@@ -39,7 +39,8 @@ if sdl2_requested:
     sdl2_cjk_h = core_info["make_cjk_header"](
         host_env,
         f"#/{SDL2_GEN_DIR}/cjk_font_data.h",
-        extra_sources=[
+        extra_sources=list(classic_frontend["cjk_sources"])
+        + [
             File("#/Ports/sdl2/pal_config.hpp"),
             File("#/Ports/sdl2/pal_keymap.hpp"),
         ],
@@ -82,6 +83,7 @@ if sdl2_requested:
     SDL2_CPPPATH = (
         [Dir("#"), Dir("#/Ports/sdl2")]
         + core_info["cpppath"]
+        + classic_frontend["cpppath"]
         + [Dir(f"#/{SDL2_GEN_DIR}"), Dir(f"#/{core_info['gen_dir']}")]
     )
 
@@ -112,9 +114,10 @@ if sdl2_requested:
     app_env.ParseConfig(f"echo {sdl2_cflags}")
 
     app_srcs = (
-        core_info["core_ui_srcs"]
+        core_info["core_system_srcs"]
         + core_info["core_service_srcs"]
         + core_info["core_app_srcs"]
+        + classic_frontend["srcs"]
         + ["Ports/sdl2/pal_sdl2.cpp", "Ports/sdl2/main_sdl2.cpp"]
     )
     app_objs = compile_objs(app_env, app_srcs, f"{SDL2_OBJ}/app")

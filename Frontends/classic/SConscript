@@ -1,0 +1,19 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Classic 256x127 Gray4bpp / 131x64 Mono1bpp UI Frontend manifest."""
+
+classic_frontend = {
+    "cpppath": [Dir("#/Frontends/classic")],
+    "srcs": [
+        "Frontends/classic/UICore.cpp",
+        "Frontends/classic/CalcApp.cpp",
+        "Frontends/classic/SurfaceApp.cpp",
+        "fonts/vgafont.cpp",
+    ],
+    "cjk_sources": [
+        File("#/Frontends/classic/UI_Chinese.h"),
+        File("#/Frontends/classic/CalcApp.cpp"),
+        File("#/Frontends/classic/CalcStatsView.h"),
+        File("#/Frontends/classic/SurfaceApp.cpp"),
+    ],
+}
+Return("classic_frontend")
