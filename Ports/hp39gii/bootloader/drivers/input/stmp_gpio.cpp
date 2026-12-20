@@ -193,6 +193,17 @@ bool Keyboard::isKeyDown(Keys_t key) {
     return key_matrix[col][row] != 0u;
 }
 
+bool Keyboard::isAnyKeyDown() {
+    for (uint32_t y = 0u; y < 10u; y++) {
+        for (uint32_t x = 0u; x < kCols; x++) {
+            if (key_matrix[x][y] != 0u) {
+                return true;
+            }
+        }
+    }
+    return key_matrix[0][10] != 0u;
+}
+
 void Keyboard::scan() {
     // Fast-idle check: drive all 10 row lines LOW simultaneously and test if any column
     // pulls LOW. Skips 9/10 row scans when idle (~27 us vs ~270 us).

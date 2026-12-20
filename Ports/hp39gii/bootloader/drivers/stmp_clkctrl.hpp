@@ -15,6 +15,7 @@ public:
 
     static void setSlowMinFrac(uint8_t frac);
     static bool isSlowdownEnabled();
+    static int getSlowMode();
     static void enterSlow();
     static void exitSlow();
     static void exitSlowFromIsr();

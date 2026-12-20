@@ -727,6 +727,12 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
 
             case LL_SWI_PWR_POWEROFF:
                 Power::powerOff();
+                *currentCall.pRet = 0u;
+                break;
+
+            case LL_SWI_PWR_HIBERNATE:
+                Power::enterStandby();
+                *currentCall.pRet = 0u;
                 break;
 
             case LL_SWI_PWR_RESET:

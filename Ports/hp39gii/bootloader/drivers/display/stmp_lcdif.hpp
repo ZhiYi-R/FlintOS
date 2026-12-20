@@ -19,11 +19,14 @@ public:
     static void deviceInit();
     static void clean();
     static void setContrast(uint8_t contrast);
+    static void setSleep(bool sleep);
+    static bool isSleeping();
 
 private:
     static inline uint64_t LCDIFFreq = 0;
     static inline volatile bool opaFinish = false;
     static inline volatile uint32_t errCnt = 0;
+    static inline volatile bool sleeping = false;
     static inline int save_bat = 0;
     static inline int save_ind_bit = 0;
 

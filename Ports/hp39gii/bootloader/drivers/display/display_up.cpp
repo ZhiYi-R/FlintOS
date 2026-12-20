@@ -36,6 +36,7 @@ enum DispOpa {
     DISPOPA_FILL_BOX,
     DISPOPA_SET_INDICATE,
     DISPOPA_SET_CONTRAST,
+    DISPOPA_SET_SLEEP,
     DISPOPA_READ_VRAM
 };
 
@@ -198,6 +199,33 @@ void Display::setContrast(uint8_t contrast) {
     opa.parNum = 1;
     opa.pars[0] = contrast;
     (void)xQueueSend(opaQueue, &opa, portMAX_DELAY);
+}
+
+bool Display::isSleeping() {
+    return Lcdif::isSleeping();
+}
+
+void Display::setSleep(bool sleep, bool block) {
+    if (opaQueue == nullptr || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        Lcdif::setSleep(sleep);
+        return;
+    }
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_SET_SLEEP;
+    opa.parNum = 2;
+    opa.pars[0] = sleep ? 1u : 0u;
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, 0);
+        opa.pars[1] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
+    } else {
+        opa.pars[1] = 0u;
+    }
+    if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+    if (block) {
+        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+    }
 }
 
 void Display::putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, uint8_t fontSize) {
@@ -372,7 +400,7 @@ void Display::task() {
     for (;;) {
         uint32_t curInd = ind.indicator;
         uint32_t curBat = ind.battery;
-        if ((ind.lastBattery != curBat) || (ind.lastIndicator != curInd)) {
+        if (!Lcdif::isSleeping() && ((ind.lastBattery != curBat) || (ind.lastIndicator != curInd))) {
             Lcdif::setIndicate(static_cast<int>(curInd), static_cast<int>(curBat));
             ind.lastBattery = curBat;
             ind.lastIndicator = curInd;
@@ -513,6 +541,24 @@ void Display::task() {
             case DISPOPA_SET_CONTRAST:
                 Lcdif::setContrast(static_cast<uint8_t>(curOpa.pars[0]));
                 break;
+
+            case DISPOPA_SET_SLEEP: {
+                bool sleep = (curOpa.pars[0] != 0u);
+                TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[1]);
+                Lcdif::setSleep(sleep);
+                if (!sleep) {
+                    uint32_t wakeInd = ind.indicator;
+                    uint32_t wakeBat = ind.battery;
+                    if ((ind.lastBattery != wakeBat) || (ind.lastIndicator != wakeInd)) {
+                        Lcdif::setIndicate(static_cast<int>(wakeInd), static_cast<int>(wakeBat));
+                        ind.lastBattery = wakeBat;
+                        ind.lastIndicator = wakeInd;
+                    }
+                }
+                if (waiter != nullptr) {
+                    xTaskNotifyGive(waiter);
+                }
+            } break;
 
             case DISPOPA_READ_VRAM: {
                 uint32_t x_start = curOpa.pars[0];

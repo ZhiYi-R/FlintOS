@@ -178,6 +178,10 @@ void arm_do_swi(uint32_t *pRegFrame) {
             pRegFrame[0 + 2] = 0U;
             break;
 
+        case LL_FAST_SWI_PWR_EXT_PRESENT:
+            pRegFrame[0 + 2] = Power::hasExternal5V() ? 1U : 0U;
+            break;
+
         case LL_FAST_SWI_MEM_COMPRATE:
             pRegFrame[0 + 2] = mem_cr_bits;
             break;

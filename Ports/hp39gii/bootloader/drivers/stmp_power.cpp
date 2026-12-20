@@ -16,6 +16,8 @@
 #include "stmp_clkctrl.hpp"
 #include "stmp_lradc.hpp"
 #include "stmp_rtc.hpp"
+#include "display_up.hpp"
+#include "keyboard_up.h"
 #include "interrupt_up.h"
 #include "hw_irq.h"
 #include "debug.h"
@@ -25,6 +27,7 @@
 #endif
 
 extern bool g_chargeEnable;
+extern TaskHandle_t pMainThread;
 
 namespace {
 using flint::power::GovernorInput;
@@ -112,6 +115,8 @@ volatile uint8_t g_pwr_5v_change_pending = 0u;
 uint8_t g_pwr_bo_cooldown_100ms = 0u;
 uint8_t g_pwr_bo_recent_events = 0u;
 uint8_t g_pwr_crit_bo_streak = 0u;
+volatile bool g_in_standby = false;
+volatile bool g_standby_abort = false;
 
 uint32_t __attribute__((target("arm"), noinline)) power_irq_save() {
     uint32_t cpsr;
@@ -175,6 +180,41 @@ void power_safe_ftl_sync() {
             strcmp(name, "MTD Svc") != 0) {
             (void)Ftl::sync();
         }
+    }
+}
+
+void power_safe_lcd_sleep(bool sleep) {
+    uint32_t cpsr = power_read_cpsr();
+    uint32_t mode = cpsr & 0x1Fu;
+    bool irq_enabled = ((cpsr & 0x80u) == 0u);
+
+    if ((mode == 0x1Fu || mode == 0x10u) &&
+        irq_enabled &&
+        (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) &&
+        (xTaskGetCurrentTaskHandle() != nullptr)) {
+        const char *name = pcTaskGetName(nullptr);
+        if (name != nullptr && strcmp(name, "Display Svc") != 0) {
+            Display::setSleep(sleep, true);
+        }
+    }
+}
+
+[[noreturn]] void power_do_battery_poweroff() {
+    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+    g_chargeEnable = false;
+
+    power_safe_lcd_sleep(true);
+    power_safe_ftl_sync();
+    Rtc::syncBeforePowerOff();
+    power_disable_irqs();
+
+    // Single atomic 32-bit write with UNLOCK=0x3E77 and PWD=1 (PWD_OFF MUST remain 0!).
+    reg::POWER_RESET::wr(
+        reg::POWER_RESET_::UNLOCK::val(reg::POWER_RESET_sym::UNLOCK__KEY) |
+        reg::POWER_RESET_::PWD::mask);
+
+    for (;;) {
+        __asm volatile("nop");
     }
 }
 
@@ -553,22 +593,98 @@ uint32_t Power::getChargeStatus() {
 #endif
 }
 
-void Power::powerOff() {
-    reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
-    g_chargeEnable = false;
+bool Power::hasExternal5V() {
+    return power_has_valid_5v();
+}
+
+int Power::getMode() {
+    uint32_t irq_state = power_irq_save();
+    GovernorMode m = g_governor.mode();
+    power_irq_restore(irq_state);
+    return (m == GovernorMode::Eco) ? 2 : ((m == GovernorMode::Auto) ? 1 : 0);
+}
+
+void Power::requestWakeFromStandby() {
+    g_standby_abort = true;
+}
+
+bool Power::isInStandby() {
+    return g_in_standby;
+}
+
+void Power::enterStandby() {
+    if (g_in_standby || (xTaskGetSchedulerState() != taskSCHEDULER_RUNNING)) {
+        return;
+    }
+    const char *name = (xTaskGetCurrentTaskHandle() != nullptr) ? pcTaskGetName(nullptr) : nullptr;
+    if (name != nullptr && (strcmp(name, "Keys Svc") == 0 || strcmp(name, "Display Svc") == 0)) {
+        return;
+    }
+
+    g_standby_abort = false;
+    g_in_standby = true;
 
     power_safe_ftl_sync();
-    Rtc::syncBeforePowerOff();
-    power_disable_irqs();
+    const int saved_mode = Power::getMode();
+    const int saved_slow = Clk::getSlowMode();
 
-    // Single atomic 32-bit write with UNLOCK=0x3E77 and PWD=1 (PWD_OFF MUST remain 0!).
-    reg::POWER_RESET::wr(
-        reg::POWER_RESET_::UNLOCK::val(reg::POWER_RESET_sym::UNLOCK__KEY) |
-        reg::POWER_RESET_::PWD::mask);
+    power_safe_lcd_sleep(true);
 
-    for (;;) {
-        __asm volatile("nop");
+    Clk::slowEnable(2);
+    Power::setMode(2);
+    (void)Power::serviceBoostNow();
+
+    // Wait for trigger keys (e.g. Shift+ON or ON+F3) to be released before arming wake.
+    for (uint32_t waited = 0u; waited < 2000u && !g_standby_abort && key_any_down(); waited += 20u) {
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
+    key_vm_fifo_clear();
+
+    const uint32_t start_seq = key_get_press_seq();
+    uint32_t no_5v_streak = 0u;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+        if (g_standby_abort) {
+            break;
+        }
+        if (!power_has_valid_5v()) {
+            no_5v_streak++;
+            if (no_5v_streak >= 3u) {
+                g_in_standby = false;
+                power_do_battery_poweroff();
+            }
+        } else {
+            no_5v_streak = 0u;
+        }
+        if (key_get_press_seq() != start_seq) {
+            break;
+        }
+    }
+
+    if (!g_standby_abort) {
+        for (uint32_t waited = 0u; waited < 400u && !g_standby_abort && key_any_down(); waited += 20u) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+    }
+    key_vm_fifo_clear();
+
+    Clk::slowEnable(saved_slow);
+    Power::setMode(saved_mode);
+    (void)Power::serviceBoostNow();
+    if (pMainThread != nullptr && xTaskGetCurrentTaskHandle() != pMainThread) {
+        xTaskNotifyGive(pMainThread);
+    }
+
+    power_safe_lcd_sleep(false);
+    g_in_standby = false;
+}
+
+void Power::powerOff() {
+    if (power_has_valid_5v()) {
+        Power::enterStandby();
+        return;
+    }
+    power_do_battery_poweroff();
 }
 
 void Power::init() {

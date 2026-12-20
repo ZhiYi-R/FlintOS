@@ -191,6 +191,10 @@ bool Clk::isSlowdownEnabled() {
     return (g_slowdown_enable != 0);
 }
 
+int Clk::getSlowMode() {
+    return g_slowdown_enable;
+}
+
 void Clk::enterSlow() {
     uint32_t irq_state = clkctrl_irq_save();
     if (g_slowdown_enable != 0) {

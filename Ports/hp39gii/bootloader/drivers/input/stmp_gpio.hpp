@@ -11,6 +11,7 @@ public:
     static void gpioInit();
     static void scan();
     static bool isKeyDown(Keys_t key);
+    static bool isAnyKeyDown();
     static Keys_t getChangedKey();
 
 private:

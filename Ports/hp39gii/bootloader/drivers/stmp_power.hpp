@@ -19,6 +19,11 @@ public:
     static void init();
     static void chargeEnable(bool enable);
     static uint32_t getChargeStatus();
+    static bool hasExternal5V();
+    static int getMode();
+    static void enterStandby();
+    static void requestWakeFromStandby();
+    static bool isInStandby();
     static void powerOff();
 
     static PowerPerfLevel_t getProfile();

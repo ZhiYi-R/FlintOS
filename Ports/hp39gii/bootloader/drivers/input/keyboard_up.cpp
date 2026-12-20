@@ -16,6 +16,7 @@ volatile uint32_t vm_key_fifo[kVmKeyFifoSize];
 volatile uint32_t vm_key_fifo_head = 0u;
 volatile uint32_t vm_key_fifo_tail = 0u;
 volatile bool g_on_combo_active = false;
+volatile uint32_t g_key_press_seq = 0u;
 
 void vm_key_fifo_push(uint32_t kval) {
     taskENTER_CRITICAL();
@@ -50,6 +51,20 @@ extern "C" uint32_t key_vm_fifo_pop(void) {
     return kval;
 }
 
+extern "C" void key_vm_fifo_clear(void) {
+    taskENTER_CRITICAL();
+    vm_key_fifo_tail = vm_key_fifo_head;
+    taskEXIT_CRITICAL();
+}
+
+extern "C" uint32_t key_get_press_seq(void) {
+    return g_key_press_seq;
+}
+
+extern "C" bool key_any_down(void) {
+    return Keyboard::isAnyKeyDown();
+}
+
 extern "C" bool key_vm_is_down(uint32_t key) {
     if (g_on_combo_active || (key > static_cast<uint32_t>(KEY_ON))) {
         return false;
@@ -63,6 +78,10 @@ static void key_process_event(uint32_t kval) {
 
     uint32_t ck = kval & 0xFFFFu;
     uint32_t cp = (kval >> 16) & 1u;
+
+    if (cp != 0u) {
+        g_key_press_seq = g_key_press_seq + 1u;
+    }
 
     switch (state) {
     case 0:

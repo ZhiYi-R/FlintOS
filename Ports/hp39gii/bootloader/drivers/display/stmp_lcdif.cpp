@@ -672,6 +672,30 @@ void Lcdif::setContrast(uint8_t contrast) {
     LCDIF_DAT8(contrast & 0x7Fu);
 }
 
+bool Lcdif::isSleeping() {
+    return sleeping;
+}
+
+void Lcdif::setSleep(bool sleep) {
+    if (sleep == sleeping) {
+        return;
+    }
+    if (sleep) {
+        LCDIF_CMD8(0x28); // Display OFF
+        LCDIF_CMD8(0x10); // Sleep IN (booster off, DDRAM/contrast retained)
+        sleeping = true;
+    } else {
+        LCDIF_CMD8(0x11); // Sleep OUT
+        if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+            vTaskDelay(pdMS_TO_TICKS(120));
+        } else {
+            portDelayms(120);
+        }
+        LCDIF_CMD8(0x29); // Display ON
+        sleeping = false;
+    }
+}
+
 void Lcdif::deviceInit() {
     DMAChainsInit();
     LCDIF_EnableDMAChannel(true);
@@ -756,6 +780,7 @@ void Lcdif::deviceInit() {
     LCDIF_DAT8(0xA0);
 
     LCDIF_CMD8(0x29); // Display on
+    sleeping = false;
 
     if (DISPLAY_INVERSE) {
         LCDIF_CMD8(0x21); // Display inversion on

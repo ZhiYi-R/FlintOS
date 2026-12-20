@@ -417,6 +417,11 @@ void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address) {
             pRegFrame -= 16;
         }
 
+        Power::requestWakeFromStandby();
+        if (Display::isSleeping()) {
+            Display::setSleep(false, true);
+        }
+
         Display::clean();
         Display::fillBox(4, 4, 252, 20, 0);
         Display::putStr(16, 5, "System Panic! ", 255, 0, 16);
@@ -510,6 +515,7 @@ static void edb_mscdata_timer_cb(TimerHandle_t) {
 
 void parseCDCCommand(char *cmd) {
     if (strcmp(cmd, "PING") == 0) {
+        Power::requestWakeFromStandby();
         Clk::slowEnable(false);
         Power::setMode(0);
 
@@ -774,6 +780,9 @@ void parseCDCCommand(char *cmd) {
     }
 
     if (strcmp(cmd, "MSCDATA") == 0) {
+        if (Display::isSleeping()) {
+            Display::setSleep(false, true);
+        }
         Display::clean();
         Display::putStr(0, 0, "USB MSC Mode.", 0, 255, 16);
         MscSetCmd("OK\n");
@@ -845,6 +854,11 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts) {
     }
 }
 
+extern volatile bool g_vm_in_pagefault;
+extern volatile bool g_llapi_fin;
+
+static volatile bool requestPowerOff = false;
+
 char cdc_path_loader_buffer[64];
 // Invoked when CDC interface received data from host
 void tud_cdc_rx_cb(uint8_t itf) {
@@ -871,7 +885,10 @@ void tud_cdc_rx_cb(uint8_t itf) {
             }
 
             if (strcmp(cdc_path_loader_buffer, "poweroff") == 0) {
-                Power::powerOff();
+                requestPowerOff = true;
+                if (pMainThread != nullptr) {
+                    xTaskNotifyGive(pMainThread);
+                }
                 goto fin;
             }
 
@@ -1038,7 +1055,9 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
                 if (Power::serviceBoostNow()) {
                     update_cpu_freq();
                 }
-                continue;
+                if (!requestPowerOff && !eraseDataMenu) {
+                    continue;
+                }
             }
         }
 
@@ -1099,7 +1118,26 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
             Display::setContrast(static_cast<uint8_t>(g_lcd_contrast));
         }
 
+        if (requestPowerOff) {
+            requestPowerOff = false;
+            if (Power::hasExternal5V()) {
+                for (uint32_t w = 0u; (w < 500u) && (g_vm_in_pagefault || !g_llapi_fin); w += 10u) {
+                    vTaskDelay(pdMS_TO_TICKS(10));
+                }
+                VMSuspend();
+                Power::enterStandby();
+                update_cpu_freq();
+                VMResume();
+            } else {
+                Power::powerOff();
+            }
+        }
+
         if (eraseDataMenu) {
+            Power::requestWakeFromStandby();
+            if (Display::isSleeping()) {
+                Display::setSleep(false, true);
+            }
 
             VMSuspend();
             Display::clean();
@@ -1232,7 +1270,11 @@ void __attribute__((target("arm"))) vMainThread(void *pvParameters) {
 int __attribute__((target("thumb"))) capt_ON_Key(int ck, int cp) {
 
     if (ck == KEY_F3 && cp) {
-        Power::powerOff();
+        requestPowerOff = true;
+        if (pMainThread != nullptr) {
+            xTaskNotifyGive(pMainThread);
+        }
+        return 1;
     }
 
     if ((ck == KEY_PLUS)) {
@@ -1263,6 +1305,10 @@ int __attribute__((target("thumb"))) capt_ON_Key(int ck, int cp) {
 
     if ((ck == KEY_F5) && cp) { // [ON] + [F5]
         eraseDataMenu = true;
+        Power::requestWakeFromStandby();
+        if (pMainThread != nullptr) {
+            xTaskNotifyGive(pMainThread);
+        }
         return 1;
     }
 
