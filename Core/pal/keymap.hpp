@@ -10,6 +10,7 @@
 
 #include "display.hpp"
 #include "input.hpp"
+#include "input/CalcInput.hpp"
 
 namespace flint::pal::keymap {
 
@@ -20,25 +21,7 @@ struct TermKeyEntry {
     const char *alpha_lower = nullptr;
 };
 
-enum class CalcAction : uint8_t {
-    None = 0,
-    Digit0, Digit1, Digit2, Digit3, Digit4,
-    Digit5, Digit6, Digit7, Digit8, Digit9,
-    Dot, Comma,
-    LParen, RParen,
-    LBracket, RBracket,
-    LBrace, RBrace,
-    Add, Sub, Mul, Div, Negate,
-    Fraction, Square, Power, Sqrt, NthRoot,
-    Reciprocal, Factorial,
-    Equal, Assign, Angle,
-    Sin, Cos, Tan, Asin, Acos, Atan,
-    Ln, Exp, Log10, Pow10,
-    VarX, ConstE, ConstPi, ConstImagI,
-    Abs, Sum, DegToRad, Ans,
-    OpenChars, OpenCas, OpenMatrixGrid, OpenListGrid, OpenHelp,
-    Copy, Paste, ShowMem,
-};
+using CalcAction = flint::input::CalcMathAction;
 
 struct ShortcutHintRow {
     const char *k1 = "";

@@ -28,7 +28,7 @@ inline bool reversible(uint32_t a, uint32_t b) {
 template<int Height> struct Projector {
     static constexpr int above = -1, below = Height, uncertain = -2;
     static constexpr int unit = 1<<20, guard = 4;
-    static_assert(Height>=2 && Height<=256,"bounded LCD height");
+    static_assert(Height>=2 && Height<=512,"bounded LCD height");
     uint32_t factor = 0;
     int bias = 0, top = 0;
 

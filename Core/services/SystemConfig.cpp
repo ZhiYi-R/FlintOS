@@ -4,7 +4,11 @@
  */
 
 #include "SystemConfig.h"
-#include "pal/pal.hpp"
+#include "pal/caps.hpp"
+#include "pal/display.hpp"
+#include "pal/fs.hpp"
+#include "pal/os.hpp"
+#include "pal/power.hpp"
 
 #include <ctype.h>
 #include <errno.h>

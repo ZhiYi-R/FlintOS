@@ -9,11 +9,17 @@
 #define CALC_EXPR_MAX          192U
 #define CALC_OUT_MAX           256U
 #define CALC_CONVERSION_MAX    64U
+#ifndef CALC_PLOT_MAX_SAMPLES
 #define CALC_PLOT_MAX_SAMPLES  256
+#endif
 #define CALC_PLOT_MAX_EDGES    12
+#ifndef CALC_PLOT_IMPL_W
 #define CALC_PLOT_IMPL_W       256
+#endif
+#ifndef CALC_PLOT_IMPL_H
 #define CALC_PLOT_IMPL_H       98
-#define CALC_PLOT_IMPL_BYTES   ((CALC_PLOT_IMPL_W / 8) * CALC_PLOT_IMPL_H) /* 3136 B (1 bit/px) */
+#endif
+#define CALC_PLOT_IMPL_BYTES   (((CALC_PLOT_IMPL_W + 7) / 8) * CALC_PLOT_IMPL_H)
 #define CALC_VAR_MAX           24
 #define CALC_PLOT_SLOTS        4
 
@@ -237,7 +243,7 @@ namespace giac { class gen; }
  *
  * UI_Task calls beginEval / beginPlotCompile / beginReset without blocking,
  * polls isBusy() / takeEvalResult() / takePlotResult(), and can call abortCurrent()
- * at any time (e.g. on KEY_ON) to interrupt runaway symbolic evaluations.
+ * at any time (e.g. on cancel) to interrupt runaway symbolic evaluations.
  *
  * Explicit RPN plots re-sample synchronously. Implicit rasterization, including
  * pan/zoom, runs on the larger worker stack and polls for cancellation.

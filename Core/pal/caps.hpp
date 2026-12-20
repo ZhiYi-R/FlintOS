@@ -11,6 +11,7 @@ namespace flint::pal {
 enum class PixelFormat : uint8_t {
     Mono1bpp = 1,
     Gray4bpp = 4,
+    Rgb565   = 16,
 };
 
 struct Palette {
@@ -82,6 +83,9 @@ struct DisplaySpec {
     }
 
     constexpr uint32_t stride_bytes() const noexcept {
+        if (format == PixelFormat::Rgb565) {
+            return static_cast<uint32_t>(width) * 2U;
+        }
         return (format == PixelFormat::Mono1bpp)
                    ? ((static_cast<uint32_t>(width) + 7U) / 8U)
                    : ((static_cast<uint32_t>(width) + 1U) / 2U);
@@ -95,7 +99,9 @@ struct DisplaySpec {
         if (width == 0U || height == 0U || flush_x_align == 0U) {
             return false;
         }
-        if (format != PixelFormat::Mono1bpp && format != PixelFormat::Gray4bpp) {
+        if (format != PixelFormat::Mono1bpp &&
+            format != PixelFormat::Gray4bpp &&
+            format != PixelFormat::Rgb565) {
             return false;
         }
         if (format == PixelFormat::Gray4bpp && (width % 2U) != 0U) {
