@@ -1,0 +1,24 @@
+# -*- mode: python; coding: utf-8 -*-
+"""HP Prime 320x240 RGB565 touch UI Frontend manifest."""
+
+prime_frontend = {
+    "cpppath": [Dir("#/Frontends/prime"), Dir("#/Frontends/common")],
+    "srcs": [
+        "Frontends/prime/PrimeDisplay.cpp",
+        "Frontends/prime/PrimeSystemUI.cpp",
+        "Frontends/prime/PrimeCalcApp.cpp",
+        "Frontends/prime/PrimeCalcPlots.cpp",
+        "Frontends/prime/PrimeCalcPopups.cpp",
+        "Frontends/prime/PrimeSurfaceApp.cpp",
+        "fonts/vgafont.cpp",
+    ],
+    "cjk_sources": [
+        File("#/Frontends/common/UI_Chinese.h"),
+        File("#/Frontends/prime/PrimeSystemUI.cpp"),
+        File("#/Frontends/prime/PrimeCalcApp.cpp"),
+        File("#/Frontends/prime/PrimeCalcPlots.cpp"),
+        File("#/Frontends/prime/PrimeCalcPopups.cpp"),
+        File("#/Frontends/prime/PrimeSurfaceApp.cpp"),
+    ],
+}
+Return("prime_frontend")
