@@ -1273,6 +1273,7 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                             g_vm_in_pagefault = false;
                         } else {
                             printf("search_vram_cache_page_by_vaddr failed\n");
+                            taskAccessFaultAddr(&currentFault, "VRAM cache miss.");
                         }
 #else
 
@@ -1298,12 +1299,16 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                             g_page_vram_fault_cnt++;
                             vTaskResume(currentFault.FaultTask);
                             g_vm_in_pagefault = false;
+                        } else {
+                            taskAccessFaultAddr(&currentFault, "VRAM cache miss.");
                         }
 #endif
                     } else {
                         taskAccessFaultAddr(&currentFault, "Memory can not be written.");
                         // INFO("Read Only Page!\n");
                     }
+                } else {
+                    taskAccessFaultAddr(&currentFault, "Unknown Map.");
                 }
                 // mmu_dumpMapInfo();
                 // vTaskResume(currentFault.FaultTask);
@@ -1312,6 +1317,7 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
             } break;
             default:
                 VM_ERR("Unknown Task Fault Reason.\n");
+                taskAccessFaultAddr(&currentFault, "Unhandled fault FSR.");
                 break;
             }
             swapping = 0;

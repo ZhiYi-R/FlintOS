@@ -1324,7 +1324,6 @@ extern "C" void __attribute__((target("arm"), noinline)) idle_wfi_on_irq_entry(v
         g_idle_wfi_active = 0u;
         uint32_t now_us = reg::DIGCTL_MICROSECONDS::rd();
         g_idle_accum_us = g_idle_accum_us + static_cast<uint32_t>(now_us - g_idle_wfi_start_us);
-        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 0;
     }
     Clk::exitSlowFromIsr();
 
@@ -1350,11 +1349,31 @@ void __attribute__((target("arm"), noinline)) waitIRQ(int r) {
     }
 
     // Keep CPSR.I=0 across WFI so both STMP3770 silicon and EmuGII wake cleanly;
-    // up_isr() calls idle_wfi_on_irq_entry() immediately before any preemption.
+    // INTERRUPT_WAIT stays set from Clk::init(). Mask IRQ briefly while recording
+    // idle entry state so up_isr() never sees a torn timestamp/active pair.
+    uint32_t cpsr;
+    uint32_t tmp;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "orr %1, %0, #0x80\n\t"
+        "msr cpsr_c, %1\n\t"
+        : "=&r"(cpsr), "=&r"(tmp)
+        :
+        : "memory"
+    );
     g_idle_wfi_start_us = reg::DIGCTL_MICROSECONDS::rd();
-    __asm volatile("" ::: "memory");
     g_idle_wfi_active = 1u;
-    reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
+    uint32_t cur;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "bic %0, %0, #0x80\n\t"
+        "and %1, %1, #0x80\n\t"
+        "orr %0, %0, %1\n\t"
+        "msr cpsr_c, %0\n\t"
+        : "=&r"(cur), "+r"(cpsr)
+        :
+        : "memory"
+    );
     asm volatile("mov r0, #0\n\t"
                  "mcr p15, 0, r0, c7, c0, 4\n\t"
                  "nop"

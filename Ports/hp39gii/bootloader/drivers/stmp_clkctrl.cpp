@@ -404,6 +404,10 @@ void Clk::init() {
     setCPUDivider(CPU_DIVIDE_NORMAL);
 
     enableUSBClock(true);
+
+    // STMP3770 datasheet p. 83: set INTERRUPT_WAIT once at init so ARM926 WFI
+    // gates CPU clock cleanly without non-atomic RMW races on CLKCTRL_CPU.
+    reg::CLKCTRL_CPU::set(reg::CLKCTRL_CPU_::INTERRUPT_WAIT::mask);
 }
 
 void Clk::getCoreFreqDIV(uint32_t *CPU_DIV, uint32_t *CPU_Frac, uint32_t *HCLK_DIV) {
