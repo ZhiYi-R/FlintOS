@@ -130,7 +130,7 @@ bool crash_log_create_file(const crash_log_t *log) {
     }
 
     int hdr_len = snprintf(g_crash_io_buf, sizeof(g_crash_io_buf),
-                           "=== ExistOS Crash Log ===\n"
+                           "=== FlintOS Crash Log ===\n"
                            "Timestamp: %lu\n"
                            "Type: %d\n"
                            "PC: 0x%08lX\n"

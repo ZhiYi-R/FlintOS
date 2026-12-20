@@ -22,10 +22,12 @@
 #include "UI_Config.h"
 #include "UI_Language.h"
 #include "UI_build_stamp.h"
+#include "flint_emblem.h"
 #include "SystemConfig.h"
 #include "../Crash/CrashLog.h"
 #include "ff.h"
 #include "SystemFs.h"
+#include "fs_delete.h"
 #include "timestamp.h"
 #include "Apps/user/calc/CalcApp.h"
 #include "Apps/user/surface/SurfaceApp.h"
@@ -1370,7 +1372,7 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
     } else if (strcmp(cmd, "clear") == 0) {
         sh->clear();
     } else if (strcmp(cmd, "ver") == 0) {
-        sh->printf("ExistOS %s\n%s\n", BUILD_STAMP, _TIMEZ_);
+        sh->printf("FlintOS %s\n%s\n", BUILD_STAMP, _TIMEZ_);
     } else if (strcmp(cmd, "free") == 0) {
         uint32_t zfree_b = 0U, ztot_b = 0U;
         (void)ll_mem_phy_info(&zfree_b, &ztot_b);
@@ -1535,7 +1537,7 @@ static void initConsole(void) {
         console = new SimpShell(uidisp, termExecCommand);
         if (console != NULL) {
             if (uidisp != NULL) uidisp->beginFrame();
-            console->puts("ExistOS Terminal\n"
+            console->puts("FlintOS Terminal\n"
                           "Type 'help' for commands.\n");
             console->prompt();
             if (uidisp != NULL) uidisp->endFrame();
@@ -1801,18 +1803,17 @@ static void drawPageSet(void) {
  * ============================================================================ */
 
 static void drawDeviceEmblem(int x, int y) {
-    uidisp->draw_round_rect(x, y, 28, 30, UI_COL_INK, UI_COL_INK);
-    uidisp->draw_round_rect(x + 3, y + 3, 22, 11, -1, UI_COL_WHITE);
-    uidisp->draw_hline(x + 5, x + 22, y + 9, UI_COL_BORDER);
-    uidisp->draw_vline(x + 14, y + 4, y + 12, UI_COL_BORDER);
-    uidisp->draw_line(static_cast<uint32_t>(x + 5), static_cast<uint32_t>(y + 11), static_cast<uint32_t>(x + 9), static_cast<uint32_t>(y + 6), UI_COL_INK);
-    uidisp->draw_line(static_cast<uint32_t>(x + 9), static_cast<uint32_t>(y + 6), static_cast<uint32_t>(x + 14), static_cast<uint32_t>(y + 8), UI_COL_INK);
-    uidisp->draw_line(static_cast<uint32_t>(x + 14), static_cast<uint32_t>(y + 8), static_cast<uint32_t>(x + 18), static_cast<uint32_t>(y + 10), UI_COL_INK);
-    uidisp->draw_line(static_cast<uint32_t>(x + 18), static_cast<uint32_t>(y + 10), static_cast<uint32_t>(x + 22), static_cast<uint32_t>(y + 5), UI_COL_INK);
-    for (int kr = 0; kr < 3; kr++) {
-        for (int kc = 0; kc < 3; kc++) {
-            uint8_t kcol = (kr == 2 && kc == 2) ? UI_COL_WHITE : UI_COL_BORDER;
-            uidisp->draw_rect(x + 4 + kc * 7, y + 16 + kr * 4, 5, 2, -1, kcol);
+    for (int row = 0; row < FLINTOS_EMBLEM_H; row++) {
+        const uint8_t *src = &kFlintEmblem4bpp[row * (FLINTOS_EMBLEM_W / 2)];
+        for (int col = 0; col < FLINTOS_EMBLEM_W; col++) {
+            uint8_t byte = src[col >> 1];
+            uint8_t nib = (col & 1) ? static_cast<uint8_t>(byte & 0x0FU)
+                                    : static_cast<uint8_t>(byte >> 4);
+            if (nib != 0x0FU) {
+                uidisp->draw_point(static_cast<uint32_t>(x + col),
+                                   static_cast<uint32_t>(y + row),
+                                   static_cast<uint8_t>(nib * 17U));
+            }
         }
     }
 }
@@ -1840,7 +1841,7 @@ static void drawPageInfo(void) {
     drawDeviceEmblem(12, emb_y);
     uidisp->draw_vline(48, emb_y, emb_y + 29, UI_COL_BORDER);
 
-    uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "ExistOS");
+    uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "FlintOS");
     uidisp->draw_text_clipped(104, zh ? 18 : 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
     uidisp->draw_text_clipped(56, zh ? 27 : 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
     const char *proj = UI_INFO_PROJECT;

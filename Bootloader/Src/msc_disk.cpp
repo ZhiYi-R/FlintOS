@@ -90,7 +90,7 @@ sector    item
 
 uint8_t msc_rec_disk_root[] =
     {
-        // first entry is volume label
+        // first entry is volume label (keep EOSRECDISK for Windows edb.exe compatibility)
         'E',
         'O',
         'S',
@@ -202,7 +202,7 @@ uint8_t MscCmdBuf[32];
 void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16], uint8_t product_rev[4]) {
     (void)lun;
 
-    const char vid[] = "ExistOS USB";
+    const char vid[] = "FlintOS USB";
     const char pid[] = "Mass Storage";
     const char rev[] = "1.0";
     size_t len = 0;

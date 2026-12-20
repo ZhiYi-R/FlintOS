@@ -132,7 +132,7 @@ static void test_modal_card_and_shell() {
     UI_Modal::drawCard(&display, "Delete File", "notes.txt", "[ENTER]Delete  [VIEWS]Cancel");
 
     SimpShell shell(&display);
-    shell.puts("ExistOS host test\nline 2\n");
+    shell.puts("FlintOS host test\nline 2\n");
     shell.refresh();
 }
 

@@ -3834,7 +3834,7 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
             int cy = (hist_inner_h >= 66) ? 22 : (CALC_HIST_Y0 + 2);
             int ch = (hist_inner_h >= 66) ? 62 : (hist_inner_h - 2);
             disp->draw_round_rect(8, cy, 240, ch, UI_COL_BORDER, UI_COL_SURFACE);
-            disp->draw_text_centered(12, cy + 2, 232, 12, UI_COL_INK, -1, "ExistOS CAS");
+            disp->draw_text_centered(12, cy + 2, 232, 12, UI_COL_INK, -1, "FlintOS CAS");
             if (ch >= 46) {
                 disp->draw_hline(24, 231, cy + 16, UI_COL_PILL_BG);
                 drawUiCentered(disp, 12, cy + 21, cy + 18, 232, UI_COL_MUTED, -1,
@@ -9255,7 +9255,7 @@ static void dispatchKey(CalcState *st, uint32_t key, bool is_repeat) {
     if (!is_repeat && key == KEY_APPS) {
         if (st->shift != 0) {
             st->shift = 0;
-            setToast(st, "ExistOS HP39gII | Giac CAS");
+            setToast(st, "FlintOS HP39gII | Giac CAS");
             refreshIndicators(st, false);
             st->dirty_mask |= CALC_DIRTY_TOP;
             return;

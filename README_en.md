@@ -1,8 +1,16 @@
-# ExistOS-For-HP39GII
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Images/flintos-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Images/flintos-banner-light.svg">
+    <img alt="FlintOS" src="Docs/Images/flintos-banner-light.svg" width="560">
+  </picture>
+</p>
 
-[中文 README](./README.md)
+<p align="center">
+  <a href="./README.md">中文 README</a>
+</p>
 
-An open-source firmware project for the HP39GII calculator. `ZhiYi-R/ExistOS-For-HP39GII` is an experimental refactoring fork of [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII).
+**FlintOS** is an open-source C++20 firmware and symbolic math operating system for the HP 39GII calculator (`ZhiYi-R/FlintOS`), diverged from [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII) (GPL-3.0).
 
 > **Important**: flashing custom firmware carries the risk of data loss or bricking the device. Back up important data and keep a recovery path available.
 
@@ -10,7 +18,7 @@ An open-source firmware project for the HP39GII calculator. `ZhiYi-R/ExistOS-For
 
 Main changes in this fork:
 
-- Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring 432 MHz 3-tier DVFS, brownout throttling, a 100 Hz keypad ring FIFO, and first-16 KB VROM hot-page pinning;
+- Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring 432 MHz 3-tier DVFS, brownout throttling, a 100 Hz keypad ring FIFO, and first-24 KB VROM hot-page pinning;
 - System provides a 4bpp double-buffered grayscale desktop UI (`Apps` / `Files`+Text Viewer / `Term` / `Sys` / `Set` / `Info`) with live Chinese / English language switching in Settings;
 - Build-time scripts generate both 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables from GNU Unifont and embed them in `.rodata`;
 - Built-in native **Calc** (HP Prime-style 2D natural math editing & rendering, `SHIFT+F1` visual template palette, symbolic CAS, 2D/implicit plotter, list statistics) and standalone **3D Surface Plotter (`SurfaceApp`)**; the pruned 40-file Giac CAS core and LibTomMath are built from source via Git submodules with no prebuilt `.libcpp` archives or GMP dependency;
@@ -26,12 +34,24 @@ Low-level and system features:
 - NAND/GPMI driver and dhara FTL;
 - FatFs (`FF_FS_TINY`) filesystem and dual-slot `SystemConfig` persistence;
 - FreeRTOS multitasking with `vTaskResumeAllFast()` fast resume path;
-- MMU virtual memory, ZRAM compressed swap, and first-16 KB VROM hot-page pinning;
+- MMU virtual memory, ZRAM compressed swap, and first-24 KB VROM hot-page pinning;
 - USB CDC serial debug console and USB MSC mass-storage mode;
 - Inline C++ LLAPI/SWI system service interface;
 - Bilingual (English / Chinese) 4bpp desktop UI, native Calc (CAS / 2D Plot / Stats), and standalone 3D Surface Plotter.
 
 USB NiMH battery charging is disabled at compile time by default (see “USB charging” below).
+
+## Screenshots
+
+Captured directly from the built firmware images via `Scripts/gen_screenshots.py` and `EmuGII.Cli` (256×127 4bpp grayscale, 2× nearest-neighbor upscaled to 512×254). All 10 screenshots live under [`Docs/Images/`](./Docs/Images/) and are embedded in the Chinese operation manual ([`Docs/manual/`](./Docs/manual/)).
+
+| Bootloader Splash | Desktop Launcher (Apps) |
+| :---: | :---: |
+| ![Bootloader Splash](./Docs/Images/screen_boot.png) | ![Desktop Launcher](./Docs/Images/screen_desktop_apps.png) |
+| **Calc 2D Natural Symbolic Integration** | **2D Function Plotter (Live Slope)** |
+| ![Calc Symbolic Integration](./Docs/Images/screen_calc_cas.png) | ![2D Function Plotter](./Docs/Images/screen_plot2d.png) |
+| **$s$-Domain Bode Plot** | **Standalone 3D Surface Plotter** |
+| ![s-Domain Bode Plot](./Docs/Images/screen_sysplot_bode.png) | ![3D Surface Plotter](./Docs/Images/screen_surface3d.png) |
 
 ## Build
 
@@ -77,8 +97,8 @@ Add its `bin` directory to `PATH`. CI builds with Arm GNU Toolchain 15.2.rel1, a
 ### Get the source
 
 ```bash
-git clone --recursive https://github.com/ZhiYi-R/ExistOS-For-HP39GII.git
-cd ExistOS-For-HP39GII
+git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+cd FlintOS
 ```
 
 If the repository was cloned without submodules:
@@ -112,7 +132,7 @@ Main output files:
 
 ```text
 build/Bootloader/OSLoader.sb   # bootloader / low-level service image
-build/System/ExistOS.sys       # main ExistOS image
+build/System/FlintOS.sys       # main FlintOS image
 build/Bootloader/rom.elf       # debug ELF
 build/System/sys.elf           # debug ELF
 build/compile_commands.json    # clangd compilation database
@@ -158,7 +178,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-### ExistOS is already installed
+### FlintOS or ExistOS is already installed
 
 Connect the calculator, then run:
 
@@ -167,9 +187,9 @@ scons edb_flash_loader
 scons edb_flash_sys
 ```
 
-These targets flash the new OSLoader and the main ExistOS image respectively.
+These targets flash the new OSLoader and the main FlintOS image respectively (`flint-edb` accepts both FlintOS and legacy ExistOS USB MSC devices).
 
-### No working ExistOS on the calculator
+### No working FlintOS / ExistOS on the calculator
 
 1. Remove all batteries so the calculator is fully powered off;
 2. hold `ON/C` while connecting USB;
@@ -187,7 +207,7 @@ These targets flash the new OSLoader and the main ExistOS image respectively.
 
 ### First boot
 
-On the first boot, the system asks to format the Flash data area. Confirming the format erases ExistOS user data and then enters the main UI.
+On the first boot, the system asks to format the Flash data area. Confirming the format erases FlintOS user data and then enters the main UI. When upgrading from ExistOS, `/existos_config.json` (or `.bak`) is read automatically and migrated to `/flintos_config.json` on the next save.
 
 ### System shortcuts
 
@@ -240,23 +260,23 @@ Do not distribute charging-enabled builds to users who may not understand this r
 
 Before restoring the official firmware, the whole Flash usually needs to be erased; otherwise the vendor flashing tool may stop during formatting.
 
-Enter the `ON + F5` menu in OSLoader or ExistOS and choose full-chip erase. **This operation is irreversible and erases all data in Flash.** Afterwards power the device on again and restore the official firmware with the vendor tool.
+Enter the `ON + F5` menu in OSLoader or FlintOS and choose full-chip erase. **This operation is irreversible and erases all data in Flash.** Afterwards power the device on again and restore the official firmware with the vendor tool.
 
 ## Developer notes
 
 - The fixed memory layout is part of the System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Script/sys_ld.script`, `System/Apps/user/calc/CasStubs.cpp`, and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
-- The pruned Giac CAS core (`giac_cas`) and LibTomMath (`tommath_hp39`) are tracked as Git submodules in `External/KhiCAS` and `External/LibTomMath` and built from source directly in `System/SConscript`.
+- All third-party dependencies are tracked as Git submodules under `External/` and `tools/`: customized forks use the `flint-*` prefix (`flint-khicas`, `flint-libtommath`, `flint-freertos`, `flint-fatfs`, `flint-edb`, `flint-sbtools`), while unmodified dependencies point directly to upstream (`dlbeer/dhara`, `hathach/tinyusb`, `mattconte/tlsf`, `RT-Thread-packages/miniLZO`), all built from source via SCons.
 - `Tests/host/SConscript` defines all native host regression tests and is run via `scons host-tests` or `scons check`.
 - `default.nix` and `shell.nix` declare the current build dependencies for Nix.
 
-## Contributors
+## Acknowledgments & Upstream
 
-Original and upstream contributors:
+FlintOS builds upon the work of many open-source projects:
 
-<https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors>
-
-Special thanks to giac/Xcas author [parisseb](https://github.com/parisseb).
+- **[ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII)** and all [original contributors](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors) for the original HP 39GII OS, Bootloader/VM/LLAPI foundation, and `edb-unix`;
+- **Bernard Parisse ([parisseb](https://github.com/parisseb))** for the Giac / Xcas / KhiCAS CAS engine;
+- **Third-party libraries and tools**: [FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel) (MIT), ChaN's [FatFs](https://github.com/abbrev/fatfs) (FatFs License), Ha Thach's [TinyUSB](https://github.com/hathach/tinyusb) (MIT), Daniel Beer's [Dhara FTL](https://github.com/dlbeer/dhara) (ISC), Matt Conte's [TLSF](https://github.com/mattconte/tlsf) (BSD), Markus Oberhumer's [miniLZO](http://www.oberhumer.com/opensource/lzo/) (GPL-2.0+), Tom St Denis's [LibTomMath](https://github.com/libtom/libtommath) (Public Domain), Amaury Pouly & Rockbox (`sbtools`, GPL-2.0+), and GNU Unifont.
 
 ## License
 

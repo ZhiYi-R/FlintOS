@@ -1,5 +1,5 @@
 # -*- mode: python; coding: utf-8 -*-
-"""ExistOS System (sys.elf / ExistOS.sys) SConscript."""
+"""FlintOS System (sys.elf / FlintOS.sys) SConscript."""
 
 from datetime import datetime, timezone
 import os
@@ -238,10 +238,9 @@ SYS_CPPPATH = [
     Dir("#/fonts"),
     Dir("#/System/Utils"),
     Dir("#/System/Fs"),
-    Dir("#/External/FreeRTOS/System/core"),
-    Dir("#/External/FreeRTOS/System/port"),
-    Dir("#/External/FreeRTOS/System/include"),
-    Dir("#/External/FatFs"),
+    Dir("#/System/rtos"),
+    Dir("#/External/FreeRTOS-Kernel/include"),
+    Dir("#/External/FatFs/source"),
     Dir(f"#/{CJK_GEN_DIR}"),
     Dir(f"#/{SYS_OUT}"),
 ]
@@ -276,11 +275,18 @@ all_sys_srcs = (
     + glob_sources("fonts", (".cpp",))
     + glob_sources("System/UI/Lang")
     + glob_sources("System/Utils")
-    + glob_sources("External/FreeRTOS/System/core", (".c",))
-    + glob_sources("External/FreeRTOS/System/port", (".c",))
-    + glob_sources("External/FreeRTOS/System/memory", (".c",))
+    + [
+        "External/FreeRTOS-Kernel/list.c",
+        "External/FreeRTOS-Kernel/queue.c",
+        "External/FreeRTOS-Kernel/stream_buffer.c",
+        "External/FreeRTOS-Kernel/tasks.c",
+    ]
+    + glob_sources("System/rtos", (".c",))
     + glob_sources("System/Fs")
-    + glob_sources("External/FatFs", (".c",))
+    + [
+        "External/FatFs/source/ff.c",
+        "External/FatFs/source/ffunicode.c",
+    ]
     + glob_sources("System/Crash")
     + [
         "System/Apps/user/calc/CalcApp.cpp",
@@ -300,18 +306,18 @@ ARM_OS_SET = {
     "System/Core/init.cpp",
     "System/Utils/sys_llapi.cpp",
     "System/Crash/CrashLog.cpp",
-    "External/FreeRTOS/System/port/port.c",
-    "External/FreeRTOS/System/port/portISR.c",
+    "System/rtos/port.c",
+    "System/rtos/portISR.c",
 }
 
 # Ultra-hot System kernel, allocator lock, and 2D math typesetter/editor
 ARM_O2_SET = {
     "System/Core/SysIRQ.cpp",
     "System/Utils/newlib_stub.cpp",
-    "External/FreeRTOS/System/core/tasks.c",
-    "External/FreeRTOS/System/core/queue.c",
-    "External/FreeRTOS/System/core/list.c",
-    "External/FreeRTOS/System/memory/memMang.c",
+    "External/FreeRTOS-Kernel/tasks.c",
+    "External/FreeRTOS-Kernel/queue.c",
+    "External/FreeRTOS-Kernel/list.c",
+    "System/rtos/memMang.c",
     "System/Apps/user/calc/CalcPretty.cpp",
     "System/Apps/user/calc/CalcNaturalEdit.cpp",
 }
@@ -374,7 +380,7 @@ sys_objs = (
 arm_env.Requires(sys_objs, [cjk_font_h, timestamp_h, build_stamp_h])
 
 # ---------------------------------------------------------------------------
-# Link sys.elf and extract ExistOS.sys
+# Link sys.elf and extract FlintOS.sys
 # ---------------------------------------------------------------------------
 sys_ld_script = File("#/Script/sys_ld.script")
 sys_map = File(f"#/{SYS_OUT}/sys.map")
@@ -414,8 +420,8 @@ sys_link_env.Depends(sys_elf, [sys_ld_script, lib_giac_cas, lib_tommath])
 sys_link_env.Clean(sys_elf, sys_map)
 sys_link_env.AddPostAction(sys_elf, Action("$SIZE $TARGET", "  [SIZE]    $TARGET"))
 
-existos_sys = sys_link_env.Command(
-    target=f"#/{SYS_OUT}/ExistOS.sys",
+flintos_sys = sys_link_env.Command(
+    target=f"#/{SYS_OUT}/FlintOS.sys",
     source=sys_elf,
     action=Action(
         "$OBJCOPY -I elf32-little -O binary -R .note -R .comment -S $SOURCE $TARGET",
@@ -434,19 +440,19 @@ check_memory_layout = sys_link_env.Command(
 AlwaysBuild(check_memory_layout)
 
 Alias("sys.elf", sys_elf)
-Alias("ExistOS.sys", existos_sys)
+Alias("FlintOS.sys", flintos_sys)
 Alias("check-memory-layout", check_memory_layout)
 
 edb_flash_sys = Alias(
     "edb_flash_sys",
-    [existos_sys, host_tools["edb"]],
-    Action(f'"{host_tools["edb"].abspath}" -r -s -f "{existos_sys.abspath}" 1984'),
+    [flintos_sys, host_tools["edb"]],
+    Action(f'"{host_tools["edb"].abspath}" -r -s -f "{flintos_sys.abspath}" 1984'),
 )
 AlwaysBuild(edb_flash_sys)
 
 result = {
     "sys_elf": sys_elf,
-    "existos_sys": existos_sys,
+    "flintos_sys": flintos_sys,
     "check_memory_layout": check_memory_layout,
     "cjk_font_data_h": cjk_font_h,
 }

@@ -5,11 +5,11 @@
 
 \section{硬件平台与系统规格}
 
-表~\ref{tab:hw-specs} 汇总了 HP 39GII 的硬件平台及 ExistOS-For-HP39GII 固件对应的系统配置。
+表~\ref{tab:hw-specs} 汇总了 HP 39GII 的硬件平台及 FlintOS 固件对应的系统配置。
 
 \begin{table}[htbp]
   \centering
-  \caption{HP 39GII 硬件平台与 ExistOS 系统规格}
+  \caption{HP 39GII 硬件平台与 FlintOS 系统规格}
   \label{tab:hw-specs}
   \begin{tabularx}{\linewidth}{@{}L{34mm}X@{}}
     \toprule
@@ -60,7 +60,7 @@ Bootloader 根据供电来源与电池电压动态选择 CPU 性能档位（表~
 
 \section{虚拟内存与 NAND Flash 分区}
 
-HP 39GII 片上 SRAM 容量为 512\,KiB。ExistOS 利用 ARM926EJ-S MMU 的 1\,KiB Tiny Page 机制实现了按需分页与 MiniLZO 压缩交换，将系统代码、运行堆与用户存储分布于片上 SRAM 与 128\,MiB NAND Flash 之间（图~\ref{fig:mem-layout}）。
+HP 39GII 片上 SRAM 容量为 512\,KiB。FlintOS 利用 ARM926EJ-S MMU 的 1\,KiB Tiny Page 机制实现了按需分页与 MiniLZO 压缩交换，将系统代码、运行堆与用户存储分布于片上 SRAM 与 128\,MiB NAND Flash 之间（图~\ref{fig:mem-layout}）。
 
 \begin{figure}[htbp]
   \centering
@@ -92,7 +92,7 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。ExistOS 利用 ARM926EJ-S MMU 的 1\,K
     \node[box, fill=exCodeBg, minimum width=4.6cm, minimum height=0.72cm] (nand_ldr) at (14.05, 3.80)
       {\textbf{Block 0..23}：NCB / LDLB / DBBT\\+ \texttt{OSLoader.sb}（Block 22）};
     \node[box, fill=exTint, minimum width=4.6cm, minimum height=1.12cm] (nand_sys) at (14.05, 2.75)
-      {\textbf{Block 31..159（16.125 MiB）}\\Raw VROM：\texttt{ExistOS.sys}（页 1984 起）};
+      {\textbf{Block 31..159（16.125 MiB）}\\Raw VROM：\texttt{FlintOS.sys}（页 1984 起）};
     \node[box, fill=exWarnBg, minimum width=4.6cm, minimum height=0.86cm] (nand_swap) at (14.05, 1.62)
       {\textbf{Block 160..1023 $\rightarrow$ Dhara FTL}\\扇区 0..4095（8\,MiB）：VM Swap};
     \node[box, fill=exTipBg, minimum width=4.6cm, minimum height=0.90cm] (nand_fs) at (14.05, 0.55)
@@ -104,7 +104,7 @@ HP 39GII 片上 SRAM 容量为 512\,KiB。ExistOS 利用 ARM926EJ-S MMU 的 1\,K
     \draw[-{Latex[length=2mm]}, exBlue, thick] (nand_sys.west) -- ([yshift=-3mm]virt_vrom.east);
     \draw[-{Latex[length=2mm]}, exWarn, thick, dashed] (nand_swap.west) -- (virt_swap.east);
   \end{tikzpicture}
-  \caption{ExistOS-For-HP39GII 片上 SRAM、虚拟地址空间与 128\,MiB NAND Flash 映射结构}
+  \caption{FlintOS 片上 SRAM、虚拟地址空间与 128\,MiB NAND Flash 映射结构}
   \label{fig:mem-layout}
 \end{figure}
 

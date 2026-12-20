@@ -1,17 +1,17 @@
 % !TeX program = xelatex
 % ============================================================================
-% ExistOS-For-HP39GII 函数手册（主文档）
+% FlintOS 函数手册（主文档）
 % ============================================================================
 \documentclass[10.5pt,a4paper,oneside,openany]{book}
-\usepackage{existos-manual}
+\usepackage{flintos-manual}
 
-\setmanualshorttitle{ExistOS-For-HP39GII 函数手册}
+\setmanualshorttitle{FlintOS 函数手册}
 
 \hypersetup{
-  pdftitle={ExistOS-For-HP39GII 函数手册},
-  pdfauthor={ExistOS-For-HP39GII Project},
+  pdftitle={FlintOS 函数手册},
+  pdfauthor={FlintOS Project},
   pdfsubject={HP 39GII 开源固件 CAS 函数、绘图引擎规范与 196 条电子工程公式参考手册},
-  pdfkeywords={ExistOS, HP 39GII, Giac CAS, 函数手册, 符号计算, EE 公式, RPN 绘图, Bode}
+  pdfkeywords={FlintOS, ExistOS, HP 39GII, Giac CAS, 函数手册, 符号计算, EE 公式, RPN 绘图, Bode}
 }
 
 \begin{document}
@@ -19,17 +19,17 @@
 % --- 封面 ---
 \frontmatter
 \makemanualcover
-  {ExistOS-For-HP39GII\\函数手册}
+  {FlintOS\\函数手册}
   {内置 Giac CAS 命令详解、原生 2D/3D/$s$ 域绘图与统计引擎规范、196 条电子工程公式清单与固件符号索引}
   {DOC-FN-01}
   {运算语法、Calc 125 项目录命令、Giac 进阶函数、原生绘图/分析引擎、196 条 EE 公式与完整符号索引}
-  {\texttt{ZhiYi-R/ExistOS-For-HP39GII} 仓库 \texttt{main} 分支}
+  {\texttt{ZhiYi-R/FlintOS} 仓库 \texttt{main} 分支}
 
 % --- 前言与收录范围 ---
 \chapter*{收录范围与阅读说明}
 \addcontentsline{toc}{chapter}{收录范围与阅读说明}
 
-本手册为 \textbf{ExistOS-For-HP39GII} 固件的函数与公式参考手册。ExistOS 所内置的 Giac 1.4.9 为面向嵌入式平台裁剪的版本，移除了 3D 几何、LaTeX/MathML 导出、PARI/GP 接口及 Logo 海龟绘图等桌面模块。本手册仅以当前分支实际编译进入固件的命令集合为基准，将可用命令与已移除的占位命令明确区分。
+本手册为 \textbf{FlintOS}（派生自上游 \texttt{ExistOS-Team/ExistOS-For-HP39GII}）固件的函数与公式参考手册。FlintOS 所内置的 Giac 1.4.9 为面向嵌入式平台裁剪的版本，移除了 3D 几何、LaTeX/MathML 导出、PARI/GP 接口及 Logo 海龟绘图等桌面模块。本手册仅以当前分支实际编译进入固件的命令集合为基准，将可用命令与已移除的占位命令明确区分。
 
 \section*{内容分类总览}
 

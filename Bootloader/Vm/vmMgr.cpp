@@ -22,9 +22,7 @@
 #include "vmMgr.h"
 
 #include "minilzo.h"
-extern "C" {
-#include "tlsf/tlsf.h"
-}
+#include "tlsf.h"
 
 typedef struct CachePageInfo_t {
     struct CachePageInfo_t *prev;
@@ -192,7 +190,7 @@ uint32_t g_page_vrom_soft_fault_cnt = 0;
 
 extern volatile bool g_vm_in_pagefault;
 
-//tlsf_t tlsf_pool;
+static tlsf_t tlsf_pool = nullptr;
 
 uint8_t *VMMGR_GetCacheAddress() {
 #if SEPARATE_VMM_CACHE
@@ -295,14 +293,10 @@ static void zram_tlsf_walker(void* ptr, size_t size, int used, void* user)
 
 void zram_info(uint32_t *free, uint32_t *total)
 {
-    zram_used = get_used_size(ZRAM);
-    //zram_free = get_max_size(ZRAM) - zram_used;
- //   tlsf_walk_pool(tlsf_get_pool(tlsf_pool), zram_tlsf_walker, NULL);
-    
+    zram_used = tlsf_pool ? tlsf_used_size(tlsf_pool) : 0u;
     zram_total = ZRAM_SIZE;
-    *free = ZRAM_SIZE - zram_used;
+    *free = (zram_used <= ZRAM_SIZE) ? (ZRAM_SIZE - zram_used) : 0u;
     *total = zram_total;
-
 }
 
 static inline uint32_t vrom_hash_idx(uint32_t va_2k) {
@@ -587,7 +581,7 @@ static inline int save_cache_page(uint8_t slot_idx) {
                 g_mem_comp_rate_ptr = 0;
             }
 
-            void *compressed_page = tlsf_realloc((void *)ZRAMAddress_Tab[ind], sz);
+            void *compressed_page = tlsf_realloc(tlsf_pool, (void *)ZRAMAddress_Tab[ind], sz);
             if(compressed_page)
             {
                 ZRAMAddress_Tab[ind] = (uint32_t)compressed_page;
@@ -1330,7 +1324,7 @@ void vmMgr_init() {
 #if SEPARATE_VMM_CACHE
     //cdmp_mem_init(ZRAM, sizeof(ZRAM));
     //tlsf_pool = tlsf_create_with_pool(ZRAM, sizeof(ZRAM));
-    init_memory_pool(sizeof(ZRAM), ZRAM);
+    tlsf_pool = tlsf_create_with_pool(ZRAM, sizeof(ZRAM));
     memset(ZRAMAddress_Tab, 0, sizeof(ZRAMAddress_Tab));
     memset(ZRAMCompressedSize_Tab, 0, sizeof(ZRAMCompressedSize_Tab));
 #endif

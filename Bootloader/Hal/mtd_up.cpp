@@ -13,7 +13,7 @@
 
 #include "mtd_up.hpp"
 #include "stmp_gpmi.hpp"
-#include "nand.h"
+#include "dhara/nand.h"
 #include "debug.h"
 
 uint32_t g_mtd_write_cnt = 0;

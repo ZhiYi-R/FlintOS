@@ -9,7 +9,7 @@
 #include "UICore.h"
 
 /*
- * HP Prime-style 2D structured natural math editor for ExistOS Calc.
+ * HP Prime-style 2D structured natural math editor for FlintOS Calc.
  *
  * Self-contained fixed-pool Row/Item tree (~8 KiB, zero dynamic heap
  * allocation) with:

@@ -335,6 +335,17 @@ void config_load(void) {
         g_last_generation = generation;
         g_last_slot = slot;
         g_config_slot_known = true;
+    } else if (res == FR_OK) {
+        /* Migrate legacy ExistOS config if no FlintOS config exists yet. */
+        uint32_t legacy_gen = 0;
+        if (read_config_file(LEGACY_CONFIG_FILE_PATH, &config, &legacy_gen) == FR_OK ||
+            read_config_file(LEGACY_CONFIG_BACKUP_FILE_PATH, &config, &legacy_gen) == FR_OK) {
+            config.dirty = true;
+            g_config = config;
+            g_last_generation = 0;
+            g_last_slot = -1;
+            g_config_slot_known = false;
+        }
     }
     config_unlock();
 }

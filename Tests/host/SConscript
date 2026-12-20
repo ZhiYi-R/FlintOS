@@ -40,7 +40,7 @@ test_systemfs = build_host_test(
     ["Tests/host/test_systemfs.cpp", "System/Drivers/SystemFs.cpp"],
     [
         HOST_STUBS,
-        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Core"),
         Dir("#/System/Fs"),
     ],
 )
@@ -50,7 +50,6 @@ test_vromloader = build_host_test(
     ["Tests/host/test_vromloader.cpp"],
     [
         HOST_STUBS,
-        Dir("#/External/FreeRTOS/System/include"),
         Dir("#/System/Core"),
     ],
 )
@@ -60,7 +59,7 @@ test_uicore = build_host_test(
     ["Tests/host/test_uicore.cpp", "fonts/vgafont.cpp"],
     [
         HOST_STUBS,
-        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Core"),
         Dir("#/System/Drivers"),
         Dir("#/System/UI/Core"),
         Dir("#/System/UI/Screens"),
@@ -80,7 +79,7 @@ test_natural_edit = build_host_test(
     ],
     [
         HOST_STUBS,
-        Dir("#/External/FreeRTOS/System/include"),
+        Dir("#/System/Core"),
         Dir("#/System/Drivers"),
         Dir("#/System/UI/Core"),
         Dir("#/System/UI/Screens"),

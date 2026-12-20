@@ -1,4 +1,4 @@
-"""Generate ASCII bitmap glyphs from Unifont for ExistOS UI.
+"""Generate ASCII bitmap glyphs from Unifont for FlintOS UI.
 
 Renders each printable ASCII glyph at Unifont's native 16 px, computes a single
 shared vertical ink band across all printable ASCII to preserve a common

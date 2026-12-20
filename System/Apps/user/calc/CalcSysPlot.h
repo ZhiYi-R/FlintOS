@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /*
- * Control & RF System Plotter Engine for ExistOS Calc (integrated into Plot).
+ * Control & RF System Plotter Engine for FlintOS Calc (integrated into Plot).
  * Pure C++, zero Giac latency, zero persistent SRAM (session allocated on demand):
  *   - Rational s-domain transfer function parser (supports SI suffixes 10k/10n, pi, powers)
  *   - Aberth-Ehrlich simultaneous polynomial root finder (up to 8th order)

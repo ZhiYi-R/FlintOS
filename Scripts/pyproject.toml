@@ -1,7 +1,7 @@
 [project]
-name = "existos-scripts"
+name = "flintos-scripts"
 version = "0.1.0"
-description = "Build-time font generators and ELF verification scripts for ExistOS"
+description = "Build-time font generators and ELF verification scripts for FlintOS"
 requires-python = ">=3.10"
 dependencies = ["pillow>=11.0"]
 
@@ -15,4 +15,4 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["."]
-only-include = ["gen_ascii.py", "gen_cjk_font.py", "gen_glyphs.py", "check_memory_layout.py", "check_mmu_asm.py"]
+only-include = ["gen_ascii.py", "gen_cjk_font.py", "gen_glyphs.py", "gen_logo.py", "gen_screenshots.py", "check_memory_layout.py", "check_mmu_asm.py"]

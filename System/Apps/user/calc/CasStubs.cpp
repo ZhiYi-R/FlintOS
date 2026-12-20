@@ -1,10 +1,10 @@
 /*
- * Minimal Giac CAS runtime & platform stubs for native ExistOS.
+ * Minimal Giac CAS runtime & platform stubs for native FlintOS.
  *
  * Completely replaces precompiled Libs/libkcasgui.libcpp, khicas_lib,
  * and libcas.libcpp(k_cppsdk.o), reclaiming ~23+ KB static RAM and ~795 KB VROM
  * while routing Giac abort checks (back_key_pressed) and console output
- * (xcas::dConsolePut) cleanly into ExistOS's native Calc engine.
+ * (xcas::dConsolePut) cleanly into FlintOS's native Calc engine.
  */
 
 #include <stdbool.h>

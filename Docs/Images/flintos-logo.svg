@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-label="FlintOS Logo">
+  <defs>
+    <clipPath id="flint-hex-clip">
+      <polygon points="128,16 225,72 225,184 128,240 31,184 31,72"/>
+    </clipPath>
+  </defs>
+  <g id="flint-crest">
+    <g clip-path="url(#flint-hex-clip)">
+      <polygon points="128,16 225,72 225,184 128,240 31,184 31,72" fill="#153454"/>
+      <polygon points="128,16 31,72 31,134 128,118" fill="#27517B"/>
+      <polygon points="128,16 68,51 108,76" fill="#2E5E8C"/>
+      <polygon points="31,134 31,184 128,152 128,118" fill="#1F456B"/>
+      <polygon points="31,184 86,216 128,178 128,152" fill="#153454"/>
+      <polygon points="86,216 128,240 128,178" fill="#285684"/>
+      <polygon points="128,16 225,72 128,108" fill="#122D4A"/>
+      <polygon points="225,72 225,184 176,156 128,108" fill="#234E7A"/>
+      <polygon points="225,184 176,212 176,156" fill="#16385B"/>
+      <polygon points="128,108 176,156 176,212 128,240" fill="#133151"/>
+    </g>
+    <polygon points="66,82.7 95,66 198,66 170,94 95,94 95,118 166,118 138,146 95,146 95,178 66,194.7" fill="#FFFFFF"/>
+    <path d="M162 143 Q165.2 166.7 188 170 Q165.2 173.3 162 197 Q158.8 173.3 136 170 Q158.8 166.7 162 143 Z" fill="#F5A623"/>
+  </g>
+</svg>

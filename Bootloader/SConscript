@@ -32,12 +32,13 @@ LOADER_CPPPATH = [
     Dir("#/Bootloader/boot/core"),
     Dir("#/Bootloader/boot/services"),
     Dir("#/fonts"),
-    Dir("#/External/FreeRTOS/Bootloader"),
-    Dir("#/External/FreeRTOS/Bootloader/include"),
-    Dir("#/External/FreeRTOS/Bootloader/porting"),
-    Dir("#/External/TinyUSB"),
-    Dir("#/External/TinyUSB/device"),
-    Dir("#/External/Dhara"),
+    Dir("#/Bootloader/rtos"),
+    Dir("#/External/FreeRTOS-Kernel/include"),
+    Dir("#/External/TinyUSB/src"),
+    Dir("#/External/TinyUSB/src/device"),
+    Dir("#/External/Dhara/include"),
+    Dir("#/External/tlsf"),
+    Dir("#/External/minilzo"),
 ]
 
 COMMON_ARM_FLAGS = [
@@ -72,22 +73,25 @@ def make_boot_lib(name, srcs, mode_flag="-mthumb", opt="-Os", extra_cc=None, cxx
 
 
 # FreeRTOS Bootloader kernel (ARM + LTO matching CMake INTERPROCEDURAL_OPTIMIZATION)
-kernel_srcs = (
-    glob_sources("External/FreeRTOS/Bootloader", (".c",))
-    + glob_sources("External/FreeRTOS/Bootloader/porting", (".c",))
-)
+kernel_srcs = [
+    "External/FreeRTOS-Kernel/event_groups.c",
+    "External/FreeRTOS-Kernel/list.c",
+    "External/FreeRTOS-Kernel/queue.c",
+    "External/FreeRTOS-Kernel/tasks.c",
+    "External/FreeRTOS-Kernel/timers.c",
+] + glob_sources("Bootloader/rtos", (".c",))
 lib_kernel = make_boot_lib("kernel", kernel_srcs, mode_flag="-marm", opt="-Os", extra_cc=["-flto"])
 
 # Third-party libraries
 tusb_srcs = (
-    glob_sources("External/TinyUSB", (".c",))
-    + glob_sources("External/TinyUSB/common", (".c",))
-    + glob_sources("External/TinyUSB/device", (".c",))
-    + glob_sources("External/TinyUSB/class/cdc", (".c",))
-    + glob_sources("External/TinyUSB/class/msc", (".c",))
+    glob_sources("External/TinyUSB/src", (".c",))
+    + glob_sources("External/TinyUSB/src/common", (".c",))
+    + glob_sources("External/TinyUSB/src/device", (".c",))
+    + glob_sources("External/TinyUSB/src/class/cdc", (".c",))
+    + glob_sources("External/TinyUSB/src/class/msc", (".c",))
 )
 lib_tusb = make_boot_lib("tusb", tusb_srcs)
-lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara", (".c",)))
+lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara/dhara", (".c",)))
 
 # HAL & Drivers (C++20, Thumb -Os)
 hal_srcs = glob_sources("Bootloader/Hal", (".cpp",)) + glob_sources("Bootloader/Hal/Hardware", (".cpp",))
@@ -98,10 +102,10 @@ lib_input = make_boot_lib("input", glob_sources("Bootloader/drivers/input", (".c
 lib_timer = make_boot_lib("timer", glob_sources("Bootloader/drivers/timer", (".cpp",)), cxx20=True)
 
 # VM Manager, MMU (ARM), TLSF, MiniLZO (-O3)
-lib_vmmgr = make_boot_lib("vmmgr", ["Bootloader/Vm/mapList.cpp", "Bootloader/Vm/vmMgr.cpp"], cxx20=True)
+lib_vmmgr = make_boot_lib("vmmgr", ["Bootloader/Vm/mapList.cpp", "Bootloader/Vm/vmMgr.cpp"], extra_cc=["-DTLSF_USED_SIZE_SUPPORT=1"], cxx20=True)
 lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Bootloader/Vm/mmu.cpp"], mode_flag="-marm", cxx20=True)
-lib_tlsf = make_boot_lib("tlsf", ["Bootloader/Vm/tlsf/tlsf.c"])
-lib_minilzo = make_boot_lib("minilzo", ["Bootloader/Vm/minilzo.c"], opt="-O3")
+lib_tlsf = make_boot_lib("tlsf", ["External/tlsf/tlsf.c"], extra_cc=["-DNDEBUG", "-DTLSF_USED_SIZE_SUPPORT=1"])
+lib_minilzo = make_boot_lib("minilzo", ["External/minilzo/minilzo.c"], opt="-O3", extra_cc=["-DD_BITS=10"])
 
 # Top-level OSLoader objects (ARM -Os)
 rom_env = boot_base.Clone()

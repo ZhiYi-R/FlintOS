@@ -3,7 +3,7 @@
 % ============================================================================
 \chapter{Calc 计算器与 2D 自然数学编辑}
 
-\textbf{Calc} 是 ExistOS 的内置科学计算、符号运算与绘图应用。符号计算与隐函数绘图运行在独立后台工作线程中，界面维持 100\,Hz 按键响应，耗时运算过程中随时可按 \key{ON/C} 中止。
+\textbf{Calc} 是 FlintOS 的内置科学计算、符号运算与绘图应用。符号计算与隐函数绘图运行在独立后台工作线程中，界面维持 100\,Hz 按键响应，耗时运算过程中随时可按 \key{ON/C} 中止。
 
 \section{主视图、视图切换与主菜单}
 
@@ -25,7 +25,7 @@ Calc 包含五个主视图：
 
 \section{模式与显示设置（模式设置）}
 
-在 Calc 下按 \shiftcombo{HOME}、\shiftcombo{SYMB} 或经主菜单第 8 项打开\textbf{模式设置}弹窗（同屏显示 6 行，可滚动浏览），全部 7 项设置均持久化至 \pathstr{/existos\_config.json}（表~\ref{tab:calc-modes}）。
+在 Calc 下按 \shiftcombo{HOME}、\shiftcombo{SYMB} 或经主菜单第 8 项打开\textbf{模式设置}弹窗（同屏显示 6 行，可滚动浏览），全部 7 项设置均持久化至 \pathstr{/flintos\_config.json}（表~\ref{tab:calc-modes}）。
 
 \begin{table}[htbp]
   \centering
@@ -87,6 +87,8 @@ Calc 包含五个主视图：
     \bottomrule
   \end{tabularx}
 \end{table}
+
+\flintscreenshotpair{screen_calc_cas.png}{2D 自然数学符号积分}{screen_calc_templates.png}{\texttt{SHIFT+F1} 4$\times$3 数学模板面板}{Calc 2D 自然数学排版、符号计算与可视化模板面板}{fig:screen-calc-cas}
 
 \subsection{光标移动、空框校验与结构化退格编辑}
 

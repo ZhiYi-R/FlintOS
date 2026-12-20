@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /*
- * Comprehensive Electrical Engineering Formula & Solver Suite for ExistOS Calc.
+ * Comprehensive Electrical Engineering Formula & Solver Suite for FlintOS Calc.
  * Pure C++ / .rodata-backed (0 B persistent RAM):
  *   - 7 domains: Circuits, Signals & Systems, Analog, RF/Microwave, Control, DSP, Power/Digital/Tools
  *   - Engineering SI suffix & imaginary 'j' input preprocessor (10k, 4.7u, 50+20j)

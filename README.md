@@ -1,8 +1,16 @@
-# ExistOS-For-HP39GII
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Docs/Images/flintos-banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="Docs/Images/flintos-banner-light.svg">
+    <img alt="FlintOS" src="Docs/Images/flintos-banner-light.svg" width="560">
+  </picture>
+</p>
 
-[English README](./README_en.md)
+<p align="center">
+  <a href="./README_en.md">English README</a>
+</p>
 
-一个面向 HP39GII 的开源固件项目。本仓库 `ZhiYi-R/ExistOS-For-HP39GII` 是基于 [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII) 的实验性重构分支。
+**FlintOS** 是一个面向 HP 39GII 图形计算器的开源 C++20 固件与符号计算系统（`ZhiYi-R/FlintOS`），派生并独立演进自 [ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII)（GPL-3.0）。
 
 > **重要提示**：刷写自定义固件存在设备变砖和数据丢失风险，操作前请保留恢复手段并备份重要数据。
 
@@ -10,7 +18,7 @@
 
 本分支主要包含以下改动：
 
-- Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类，支持 432 MHz 三档 DVFS、欠压保护、100 Hz 按键环形队列与 VROM 首页（前 16 KB）热点固定；
+- Bootloader 与 HAL 使用 C++20、类型安全寄存器模型和静态驱动类，支持 432 MHz 三档 DVFS、欠压保护、100 Hz 按键环形队列与 VROM 首页（前 24 KB）热点固定；
 - System 端采用全新 4bpp 灰度双缓冲桌面界面（`Apps`/`Files`+文本预览/`Term`/`Sys`/`Set`/`Info`），支持在设置中实时切换中/英文界面；
 - 构建时从 GNU Unifont 自动生成 12×12 4bpp 抗锯齿与 16×16 1bpp 双规格 CJK 字形表，嵌入固件只读数据段；
 - 内置原生 **Calc**（类 HP Prime 2D 自然数学输入与排版、`SHIFT+F1` 模板面板、符号计算、2D/隐函数绘图、列表统计）与独立 **3D 曲面绘图（Surface）** 应用；底层裁剪版 Giac CAS（40 文件）与 LibTomMath 均以 Git Submodule 形式从源码编译，不依赖预编译 `.libcpp` 静态库或 GMP；
@@ -26,12 +34,24 @@
 - NAND/GPMI 驱动与 dhara FTL；
 - FatFs（`FF_FS_TINY`）文件系统与双槽 `SystemConfig` 配置持久化；
 - FreeRTOS 多任务调度与 `vTaskResumeAllFast()` 快速恢复路径；
-- MMU 虚拟内存、ZRAM 压缩交换与 VROM 前 16 KB 热点页常驻；
+- MMU 虚拟内存、ZRAM 压缩交换与 VROM 前 24 KB 热点页常驻；
 - USB CDC 调试串口与 USB MSC 大容量存储模式；
 - LLAPI/SWI 内联 C++ 系统服务接口；
 - 中/英双语 4bpp 桌面 UI、原生 Calc（CAS / 2D 绘图 / 统计）与独立 3D 曲面绘图应用。
 
 USB 镍氢电池充电默认在编译期关闭，需显式开启（见下文“USB 充电”）。
+
+## 界面截图
+
+以下截图均由 `Scripts/gen_screenshots.py` 通过 `EmuGII.Cli` 从实际固件镜像实时采集（256×127 4bpp 灰度，2× 整数像素放大至 512×254）。完整 10 张截图位于 [`Docs/Images/`](./Docs/Images/) 并已嵌入中文操作手册 [`Docs/manual/`](./Docs/manual/)。
+
+| Bootloader 启动画面 | 桌面应用（Apps） |
+| :---: | :---: |
+| ![Bootloader 启动画面](./Docs/Images/screen_boot.png) | ![桌面应用](./Docs/Images/screen_desktop_apps.png) |
+| **Calc 2D 自然数学符号积分** | **2D 函数绘图（实时斜率）** |
+| ![Calc 符号积分](./Docs/Images/screen_calc_cas.png) | ![2D 函数绘图](./Docs/Images/screen_plot2d.png) |
+| **$s$ 域控制系统波特图** | **独立 3D 曲面绘图** |
+| ![s 域波特图](./Docs/Images/screen_sysplot_bode.png) | ![3D 曲面绘图](./Docs/Images/screen_surface3d.png) |
 
 ## 构建
 
@@ -77,8 +97,8 @@ https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-t
 ### 获取源码
 
 ```bash
-git clone --recursive https://github.com/ZhiYi-R/ExistOS-For-HP39GII.git
-cd ExistOS-For-HP39GII
+git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+cd FlintOS
 ```
 
 如果已经克隆但没有初始化子模块：
@@ -112,7 +132,7 @@ scons -j$env:NUMBER_OF_PROCESSORS
 
 ```text
 build/Bootloader/OSLoader.sb   # 引导程序/底层服务镜像
-build/System/ExistOS.sys       # ExistOS 主系统镜像
+build/System/FlintOS.sys       # FlintOS 主系统镜像
 build/Bootloader/rom.elf       # 调试用 ELF
 build/System/sys.elf           # 调试用 ELF
 build/compile_commands.json    # clangd 编译数据库
@@ -158,7 +178,7 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-### 已经安装过 ExistOS
+### 已经安装过 FlintOS 或 ExistOS
 
 连接计算器后：
 
@@ -167,9 +187,9 @@ scons edb_flash_loader
 scons edb_flash_sys
 ```
 
-这会分别刷入新的 OSLoader 和 ExistOS 主系统。
+这会分别刷入新的 OSLoader 和 FlintOS 主系统（`flint-edb` 同时兼容原版 ExistOS 与 FlintOS 的 USB MSC 设备）。
 
-### 计算器上没有可运行的 ExistOS
+### 计算器上没有可运行的 FlintOS / ExistOS
 
 1. 卸下所有电池，使计算器完全断电；
 2. 按住 `ON/C` 不放，同时连接 USB；
@@ -187,7 +207,7 @@ scons edb_flash_sys
 
 ### 初次启动
 
-首次启动时系统会提示格式化 Flash 数据区。确认后进入主界面。文件系统格式化会清除计算器中的 ExistOS 用户数据。
+首次启动时系统会提示格式化 Flash 数据区。确认后进入主界面。文件系统格式化会清除计算器中的 FlintOS 用户数据。从旧版 ExistOS 升级时，系统会自动读取旧配置文件 `/existos_config.json`（及 `.bak`）并在下次保存时迁移至 `/flintos_config.json`。
 
 ### 系统快捷键
 
@@ -240,23 +260,23 @@ scons -j$(nproc) usb_charging=1 build_dir=build-charging
 
 刷回原厂系统前通常需要擦除整片 Flash，否则原厂刷机工具可能卡在格式化阶段。
 
-在 OSLoader 或 ExistOS 中进入 `ON + F5` 菜单，选择全盘擦除。**该操作不可撤销，Flash 中全部数据都会丢失。**完成后重新上电，并使用原厂工具恢复官方固件。
+在 OSLoader 或 FlintOS 中进入 `ON + F5` 菜单，选择全盘擦除。**该操作不可撤销，Flash 中全部数据都会丢失。**完成后重新上电，并使用原厂工具恢复官方固件。
 
 ## 开发者说明
 
 - 固定内存布局属于 System 与 Giac CAS 的 ABI 约定：`0x02000000..0x02006FFF`（28 KB）保留给 giac `tab16`/`tab24`/`tab32` 固定 slab 池，System `.data`/`.bss` 从 `0x02007000` 开始；修改该区域需同步更新 `Script/sys_ld.script`、`System/Apps/user/calc/CasStubs.cpp` 与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- 裁剪版 Giac CAS 核心（`giac_cas`）和 LibTomMath（`tommath_hp39`）通过 Git Submodule 托管在 `External/KhiCAS` 与 `External/LibTomMath`，由 `System/SConscript` 直接从源码构建。
+- 所有第三方依赖均通过 Git Submodule 托管在 `External/` 与 `tools/` 下：定制 fork 使用 `flint-*` 命名（`flint-khicas`、`flint-libtommath`、`flint-freertos`、`flint-fatfs`、`flint-edb`、`flint-sbtools`），其余直连上游仓库（`dlbeer/dhara`、`hathach/tinyusb`、`mattconte/tlsf`、`RT-Thread-packages/miniLZO`），由 SCons 直接从源码构建。
 - `Tests/host/SConscript` 定义全部主机回归测试，可直接通过 `scons host-tests` 或 `scons check` 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 
-## 贡献者
+## 致谢与上游项目
 
-原项目及上游贡献者见：
+FlintOS 站在众多开源项目的基础上构建，在此诚挚感谢：
 
-<https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors>
-
-特别感谢 giac/Xcas 作者 [parisseb](https://github.com/parisseb)。
+- **[ExistOS-Team/ExistOS-For-HP39GII](https://github.com/ExistOS-Team/ExistOS-For-HP39GII)** 及全体[原项目贡献者](https://github.com/ExistOS-Team/ExistOS-For-HP39GII/graphs/contributors)：奠定了 HP 39GII 开源系统、Bootloader/VM/LLAPI 架构与 `edb-unix` 刷写工具的基础；
+- **Bernard Parisse（[parisseb](https://github.com/parisseb)）**：Giac / Xcas / KhiCAS 符号计算引擎作者；
+- **第三方基础库与工具**：[FreeRTOS](https://github.com/FreeRTOS/FreeRTOS-Kernel)（MIT）、ChaN 的 [FatFs](https://github.com/abbrev/fatfs)（FatFs License）、Ha Thach 的 [TinyUSB](https://github.com/hathach/tinyusb)（MIT）、Daniel Beer 的 [Dhara FTL](https://github.com/dlbeer/dhara)（ISC）、Matt Conte 的 [TLSF](https://github.com/mattconte/tlsf)（BSD）、Markus Oberhumer 的 [miniLZO](http://www.oberhumer.com/opensource/lzo/)（GPL-2.0+）、Tom St Denis 的 [LibTomMath](https://github.com/libtom/libtommath)（Public Domain）、Amaury Pouly 与 Rockbox 的 `sbtools`（GPL-2.0+）以及 GNU Unifont。
 
 ## 许可协议
 

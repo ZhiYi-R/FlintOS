@@ -3,7 +3,7 @@
 with pkgs;
 
 stdenv.mkDerivation {
-  pname = "existos-for-hp39gii";
+  pname = "flintos";
   version = "unstable";
   src = ./.;
 
@@ -39,6 +39,6 @@ stdenv.mkDerivation {
   installPhase = ''
     mkdir -p "$out"
     install -m0644 build/Bootloader/OSLoader.sb "$out/OSLoader.sb"
-    install -m0644 build/System/ExistOS.sys "$out/ExistOS.sys"
+    install -m0644 build/System/FlintOS.sys "$out/FlintOS.sys"
   '';
 }

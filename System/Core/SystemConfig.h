@@ -13,9 +13,12 @@ extern "C" {
 #endif
 
 /* Configuration file paths (dual-slot crash-safe rotation) */
-#define CONFIG_FILE_PATH        "/existos_config.json"
-#define CONFIG_TMP_FILE_PATH    "/existos_config.tmp"
-#define CONFIG_BACKUP_FILE_PATH "/existos_config.bak"
+#define CONFIG_FILE_PATH               "/flintos_config.json"
+#define CONFIG_TMP_FILE_PATH           "/flintos_config.tmp"
+#define CONFIG_BACKUP_FILE_PATH        "/flintos_config.bak"
+/* Legacy ExistOS config slots (read-only migration fallback) */
+#define LEGACY_CONFIG_FILE_PATH        "/existos_config.json"
+#define LEGACY_CONFIG_BACKUP_FILE_PATH "/existos_config.bak"
 
 /* Language constants */
 #define LANG_ENGLISH            0

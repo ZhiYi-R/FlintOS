@@ -1,13 +1,13 @@
 # -*- mode: python; coding: utf-8 -*-
 """
-ExistOS-For-HP39GII unified SCons build system.
+FlintOS unified SCons build system.
 
 Common usage:
-    scons -j$(nproc)                          # Build OSLoader.sb + ExistOS.sys + host tools
+    scons -j$(nproc)                          # Build OSLoader.sb + FlintOS.sys + host tools
     scons -j$(nproc) check                    # Run all 5 build-time & host regression checks
     scons host-tests                          # Build & run native host regression tests
     scons edb_flash_loader                    # Flash OSLoader.sb via edb
-    scons edb_flash_sys                       # Flash ExistOS.sys via edb
+    scons edb_flash_sys                       # Flash FlintOS.sys via edb
     scons flash                               # Download OSLoader.sb into RAM via sbloader
     scons usb_charging=1 build_dir=build-chg  # Experimental NiMH USB charging build
     scons build_stamp="CI build 42"           # Custom UI build stamp
@@ -45,10 +45,10 @@ Help(vars.GenerateHelpText(seed))
 Help(
     """
 Targets / Aliases:
-  (default)             Build OSLoader.sb, ExistOS.sys, rom.elf, sys.elf (and host tools)
+  (default)             Build OSLoader.sb, FlintOS.sys, rom.elf, sys.elf (and host tools)
   check                 Run reg_verify, edb-host, host-tests, check-memory-layout, check-mmu-asm
   OSLoader.sb           Build Bootloader SB image
-  ExistOS.sys           Build ExistOS System image
+  FlintOS.sys           Build FlintOS System image
   reg_verify            Compile-time typed register model static_assert checks
   regmodel-regen        Regenerate Bootloader typed register model from git history
   check-mmu-asm         Verify Bootloader ELF segments and ARM926 CP15 c1/c2 sequences
@@ -58,7 +58,7 @@ Targets / Aliases:
   edb-host              Build native edb flashing utility
   flash                 Download OSLoader.sb to RAM via sbloader (HID recovery mode)
   edb_flash_loader      Flash OSLoader.sb to NAND page 1408 via edb
-  edb_flash_sys         Flash ExistOS.sys to NAND page 1984 via edb
+  edb_flash_sys         Flash FlintOS.sys to NAND page 1984 via edb
   mscmode               Switch calculator into USB MSC data mode via edb
   reboot                Reboot calculator via edb
 """
@@ -206,7 +206,7 @@ test_out = SConscript("Tests/host/SConscript")
 default_targets = [
     boot_out["osloader_sb"],
     boot_out["rom_elf"],
-    sys_out["existos_sys"],
+    sys_out["flintos_sys"],
     sys_out["sys_elf"],
 ]
 if not IS_WINDOWS:

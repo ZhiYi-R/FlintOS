@@ -22,7 +22,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#include "map.h"
+#include "dhara/map.h"
 #ifdef __cplusplus
 }
 #endif

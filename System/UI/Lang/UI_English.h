@@ -5,7 +5,7 @@
 
 #pragma once
 
-#define UI_APP_TITLE_EN             "ExistOS"
+#define UI_APP_TITLE_EN             "FlintOS"
 
 /* Top-level 6-key tabs */
 #define UI_TAB_APPS_EN              "Apps"
@@ -84,7 +84,7 @@
 #define UI_SHUTDOWN_MSG_EN          "Shutting down..."
 #define UI_SYNC_FAIL_MSG_EN         "Flash sync failed"
 #define UI_RETRY_CANCEL_EN          "[ENTER] Retry  [VIEWS] Cancel"
-#define UI_STORAGE_TITLE_EN         "ExistOS Storage"
+#define UI_STORAGE_TITLE_EN         "FlintOS Storage"
 #define UI_STORAGE_MODAL_EN         "Storage"
 #define UI_FS_UNINIT_EN             "Flash is not initialized."
 #define UI_FS_PRESS_FMT_EN          "Press [F2] to format."
@@ -95,7 +95,7 @@
 #define UI_FS_FMT_FAIL_EN           "Format failed (%d)."
 
 /* About */
-#define UI_INFO_PROJECT_EN          "Open Source Firmware"
+#define UI_INFO_PROJECT_EN          "HP39GII FW (based on ExistOS)"
 #define UI_INFO_K_HOME_EN           "Menu"
 #define UI_INFO_K_APPS_EN           "Calc"
 #define UI_INFO_K_VIEWS_EN          "Back/Last"

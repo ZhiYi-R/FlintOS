@@ -3,7 +3,7 @@
 % ============================================================================
 \chapter{\texorpdfstring{$s$}{s} 域控制系统与频域绘图}
 
-ExistOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 \textbf{8 阶}有理传递函数 $G(s) = N(s)/D(s)$ 的\textbf{波特图（Bode）}、\textbf{根轨迹（Root Locus）}与\textbf{奈奎斯特图（Nyquist）}绘制，并自动计算稳定裕度与开环极零点。
+FlintOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 \textbf{8 阶}有理传递函数 $G(s) = N(s)/D(s)$ 的\textbf{波特图（Bode）}、\textbf{根轨迹（Root Locus）}与\textbf{奈奎斯特图（Nyquist）}绘制，并自动计算稳定裕度与开环极零点。
 
 \section{进入方式与传递函数 \texorpdfstring{$G(s)$}{G(s)} 输入}
 
@@ -34,6 +34,8 @@ ExistOS 内置独立的 $s$ 域传递函数分析与绘图模块，支持最高 
 图面上下分窗显示对数幅频特性 $20\log_{10}|G(j\omega)|$（dB，限幅 $\pm 120$\,dB，虚线标出 0\,dB）与连续解缠绕相频特性 $\angle G(j\omega)$（度，虚线标出 $-180^\circ$）。横轴为对数频率网格（128 采样点，按极零点特征频率自动展开 3--8 个十倍频程）。系统通过 16 步二分法求取截止频率 $\omega_{gc}$、相角裕度 PM、穿越频率 $\omega_{pc}$ 与幅值裕度 GM（dB），并在图面角落显示摘要。
 
 按 \key{$\leftarrow$}/\key{$\rightarrow$} 扫频追踪（按住 \skey{SHIFT} 步进 $\pm 8$ 点），顶栏实时读出 $\omega$（或 $f$）、增益与相角；按 \key{$\uparrow$}/\key{$\downarrow$} 或 \shiftcombo{F5} 在角频率 $\omega$（rad/s）与频率 $f$（Hz）之间切换；按 \key{$+$}/\key{$-$} 缩放对数频率跨度（0.7$\times$/1.4$\times$）；按 \key{0} 或 \key{BS} 恢复自动量程。
+
+\flintscreenshot{screen_sysplot_bode.png}{$s$ 域控制系统波特图（默认三阶系统幅频/相频曲线与稳定裕度）}{fig:screen-sysplot-bode}
 
 \subsection{根轨迹（\softkey{F2}\;\texttt{根轨}）}
 引擎在跨越 7 个数量级的 96 个增益采样点上使用 Aberth-Ehrlich 算法求解特征方程 $D(s) + K\cdot N(s) = 0$，并按最近邻跟踪连续分支。图面以 \code{x} 标出开环极点、\code{o} 标出开环零点，粗线高亮当前分支并标示光标对应 $K$ 下的闭环极点；存在虚轴穿越时以 18 步二分法计算临界稳定增益 $K_{\text{crit}}$ 与振荡频率 $\omega_{\text{crit}}$（角标显示 \code{Kcr=...}）。

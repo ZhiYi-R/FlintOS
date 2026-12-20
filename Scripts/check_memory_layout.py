@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the ExistOS.sys ELF memory layout.
+"""Validate the FlintOS.sys ELF memory layout.
 
 This is a host-side regression check for the fixed KhiCAS/Giac slab at
 0x02000000..0x02007FFF. It intentionally uses only binutils and Python's

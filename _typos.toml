@@ -1,6 +1,7 @@
 [files]
 # 排除第三方库、构建产物、资源文件和工具链
 extend-exclude = [
+    "External/",
     "Libs/src/",
     "System/KLib/lvgl/",
     "System/KLib/mpy/",

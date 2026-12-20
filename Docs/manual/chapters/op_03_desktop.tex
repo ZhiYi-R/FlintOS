@@ -5,7 +5,7 @@
 
 \section{桌面布局、状态栏与全局按键}
 
-ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中实时切换中/英文界面。屏幕由上至下分为三层（图~\ref{fig:desktop-layout}）：
+FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中实时切换中/英文界面。屏幕由上至下分为三层（图~\ref{fig:desktop-layout}）：
 \begin{enumerate}
   \item \textbf{顶部状态栏（高 14\,px，深色反显）}：左侧显示当前页面标题或当前目录路径；右侧依次显示省电模式标识（\code{S} 或 \code{L}，关闭时不显示）、虚拟内存标识（\code{SWP}，仅开启 Swap 时显示）、电池电压（如 \code{1.4V}，纯 USB 供电显示 \code{USB}）与 24 小时制时钟 \code{HH:MM}。
   \item \textbf{主内容区（高 98\,px）}：显示应用入口、文件列表、终端输出、系统监控数据或设置列表。
@@ -17,7 +17,7 @@ ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
   \begin{tikzpicture}[font=\sffamily]
     \fill[exLcdFrame, rounded corners=4pt] (-0.22,-0.22) rectangle (10.46,5.60);
     \node[anchor=west, text=white, font=\sffamily\bfseries\scriptsize] at (0.0, 5.34)
-      {ExistOS 桌面主界面示意（256$\times$127 4bpp 灰度，中文模式）};
+      {FlintOS 桌面主界面示意（256$\times$127 4bpp 灰度，中文模式）};
     \fill[exLcdBg] (0,0) rectangle (10.24,5.08);
     \draw[exLcdFrame, line width=0.6pt] (0,0) rectangle (10.24,5.08);
 
@@ -67,7 +67,7 @@ ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 0.30) -- (11.15, 0.30)
       node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {15\,px F1--F6 软键栏};
   \end{tikzpicture}
-  \caption{ExistOS 桌面「应用（Apps）」启动器界面分区示意}
+  \caption{FlintOS 桌面「应用（Apps）」启动器界面分区示意}
   \label{fig:desktop-layout}
 \end{figure}
 
@@ -78,6 +78,8 @@ ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 \softkey{F1}\;\texttt{应用} 页以 3 列 $\times$ 2 行卡片排列系统入口：左侧两张大卡片分别启动\textbf{计算器（Calc）}与\textbf{3D绘图（3D Plot）}，右侧 2$\times$2 卡片分别进入文件、终端、系统与设置。使用方向键移动焦点并按 \key{ENTER} 打开；在桌面任意页面按 \key{APPS} 可直接进入计算器，在应用页按数字键 \key{3} 可直接启动 3D 绘图。
 
 若 Calc 正在执行耗时计算而用户按 \key{HOME} 返回桌面，计算会在后台继续运行，应用页底部显示 \code{计算中 | APPS:返回} 与 \code{ON:取消 | 完成后切换应用}。此时按 \key{APPS} 可切回 Calc 查看结果，按 \key{ON/C} 可中止该次计算后再打开其他应用。
+
+\flintscreenshot{screen_desktop_apps.png}{FlintOS 4bpp 中文桌面「应用（Apps）」实机画面}{fig:screen-desktop-apps}
 
 \section{文件（Files）管理器与文本预览器}
 
@@ -187,11 +189,13 @@ ExistOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
   \end{tabularx}
 \end{table}
 
-系统设置与 Calc 偏好（角度制、精确/近似模式、2D 显示与自然输入、有效位数等）共用根目录下的 \pathstr{/existos\_config.json} 与 \pathstr{/existos\_config.bak} 两个交替写入的配置文件，每次保存递增 32 位序号并刷新缓存；若写入中途断电，下次启动会自动回退至上一完整副本。
+系统设置与 Calc 偏好（角度制、精确/近似模式、2D 显示与自然输入、有效位数等）共用根目录下的 \pathstr{/flintos\_config.json} 与 \pathstr{/flintos\_config.bak} 两个交替写入的配置文件，每次保存递增 32 位序号并刷新缓存；若写入中途断电，下次启动会自动回退至上一完整副本。
 
 \section{关于（Info）、USB CDC 调试与崩溃排查}
 
 \softkey{F6}\;\texttt{关于} 页展示固件构建标识、UTC 编译时间以及常用桌面与 Bootloader 快捷键速查。
+
+\flintscreenshotpair{screen_sys.png}{系统状态监控（Sys）}{screen_info.png}{关于与快捷键速查（Info）}{FlintOS 系统监控页与关于页实机画面}{fig:screen-sys-info}
 
 \subsection{USB CDC-ACM 虚拟串口通道}
 

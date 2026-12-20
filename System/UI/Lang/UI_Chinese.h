@@ -7,7 +7,7 @@
 
 #pragma once
 
-#define UI_APP_TITLE_CN             "ExistOS"
+#define UI_APP_TITLE_CN             "FlintOS"
 
 /* Top-level 6-key tabs (2 chars = 24px, fits 40px softkey cleanly) */
 #define UI_TAB_APPS_CN              "应用"
@@ -86,7 +86,7 @@
 #define UI_SHUTDOWN_MSG_CN          "正在关机..."
 #define UI_SYNC_FAIL_MSG_CN         "闪存同步失败"
 #define UI_RETRY_CANCEL_CN          "[ENTER]重试  [VIEWS]取消"
-#define UI_STORAGE_TITLE_CN         "ExistOS 存储"
+#define UI_STORAGE_TITLE_CN         "FlintOS 存储"
 #define UI_STORAGE_MODAL_CN         "存储"
 #define UI_FS_UNINIT_CN             "文件系统未初始化"
 #define UI_FS_PRESS_FMT_CN          "按 [F2] 键格式化"
@@ -97,7 +97,7 @@
 #define UI_FS_FMT_FAIL_CN           "格式化失败 (%d)"
 
 /* About */
-#define UI_INFO_PROJECT_CN          "HP39GII 开源固件项目"
+#define UI_INFO_PROJECT_CN          "HP39GII 固件 (基于ExistOS)"
 #define UI_INFO_K_HOME_CN           "主页"
 #define UI_INFO_K_APPS_CN           "计算器"
 #define UI_INFO_K_VIEWS_CN          "返回/切换"

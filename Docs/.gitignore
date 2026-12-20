@@ -2,6 +2,8 @@
 !.gitignore
 !manual/
 !manual/**
+!Images/
+!Images/**
 manual/*.aux
 manual/*.bbl
 manual/*.bcf

@@ -20,8 +20,8 @@
 
 \begin{lstlisting}[language=bash]
 # 1. 克隆仓库及子模块
-git clone --recursive https://github.com/ZhiYi-R/ExistOS-For-HP39GII.git
-cd ExistOS-For-HP39GII
+git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+cd FlintOS
 
 # 已克隆但未初始化子模块时执行：
 git submodule update --init --recursive
@@ -58,7 +58,7 @@ scons -j$(nproc)
     \midrule
     \pathstr{build/Bootloader/OSLoader.sb} & Bootloader 与底层硬件服务镜像（刷入 Block 22）。 \\
     \rowcolor{exRowAlt}
-    \pathstr{build/System/ExistOS.sys} & ExistOS 主系统原始二进制镜像（刷入 Block 31 / 页 1984）。 \\
+    \pathstr{build/System/FlintOS.sys} & FlintOS 主系统原始二进制镜像（刷入 Block 31 / 页 1984）。 \\
     \pathstr{build/Bootloader/rom.elf} / \pathstr{sys.elf} & 带调试符号的 ELF 文件（配合 \pathstr{build/compile\_commands.json} 使用）。 \\
     \bottomrule
   \end{tabularx}
@@ -74,17 +74,17 @@ sudo cp 99-hp39gii.rules /etc/udev/rules.d/
 sudo udevadm control --reload-rules && sudo udevadm trigger
 \end{lstlisting}
 
-\subsection{已安装 ExistOS 的常规更新}
+\subsection{已安装 FlintOS 或 ExistOS 的常规更新}
 
-在计算器运行 OSLoader 或 ExistOS（或开机按住 \key{F3} 停在 EDB 待命界面）时连接 USB，执行：
+在计算器运行 OSLoader、FlintOS 或原版 ExistOS（或开机按住 \key{F3} 停在 EDB 待命界面）时连接 USB，执行：
 \begin{lstlisting}[language=bash]
 scons edb_flash_loader    # 刷入 build/Bootloader/OSLoader.sb
-scons edb_flash_sys       # 刷入 build/System/ExistOS.sys（页 1984）
+scons edb_flash_sys       # 刷入 build/System/FlintOS.sys（页 1984）
 \end{lstlisting}
 
 \subsection{全新安装或启动故障恢复（ROM HID 注入）}
 
-当计算器未安装 ExistOS 或原有固件无法启动时，通过 STMP3770 片内只读 ROM 引导恢复：
+当计算器未安装 FlintOS/ExistOS 或原有固件无法启动时，通过 STMP3770 片内只读 ROM 引导恢复：
 \begin{enumerate}
   \item 卸下全部 4 节 AAA 电池并断开 USB 线，使计算器完全断电；
   \item 按住 \key{ON/C} 键不放，同时插入 USB 线连接电脑；
@@ -95,9 +95,11 @@ scons edb_flash_sys       # 刷入 build/System/ExistOS.sys（页 1984）
 
 \section{首次启动格式化与 USB MSC 模式}
 
+\flintscreenshot{screen_boot.png}{FlintOS Bootloader 启动画面（256$\times$127 4bpp 灰度）}{fig:screen-boot}
+
 \subsection{首次启动存储初始化}
 
-首次启动或清空数据区后，若 FatFs 挂载失败，屏幕会弹出 \textbf{ExistOS 存储（ExistOS Storage）} 提示：
+首次启动或清空数据区后，若 FatFs 挂载失败，屏幕会弹出 \textbf{FlintOS 存储（FlintOS Storage）} 提示：
 \begin{itemize}
   \item 提示「文件系统未初始化 / 按 [F2] 键格式化」时，按 \key{F2} 执行格式化（2048\,B 扇区）并自动挂载；按 \key{ENTER} 重试挂载，按 \key{F6} 跳过挂载（跳过后配置与历史不会保存至闪存）。
   \item 出现其他错误码（如「挂载失败 (\%d)」）时，为避免误抹除现有数据，\key{F2} 不可用，仅提供 \key{ENTER} 重试与 \key{F6} 跳过。

@@ -38,6 +38,9 @@
 //--------------------------------------------------------------------
 // COMMON CONFIGURATION
 //--------------------------------------------------------------------
+#ifndef OPT_MCU_STMP3770
+#define OPT_MCU_STMP3770 12
+#endif
 #define CFG_TUSB_MCU  OPT_MCU_STMP3770
 // defined by board.mk
 #ifndef CFG_TUSB_MCU

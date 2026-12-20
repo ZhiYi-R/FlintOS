@@ -66,10 +66,10 @@ jobs:
       - name: Upload build outputs
         uses: actions/upload-artifact@v7
         with:
-          name: ExistOS-build-${{ github.run_number }}
+          name: FlintOS-build-${{ github.run_number }}
           if-no-files-found: error
           path: |
-            build/System/ExistOS.sys
+            build/System/FlintOS.sys
             build/Bootloader/OSLoader.sb
             build/System/sys.elf
             build/Bootloader/rom.elf
@@ -82,5 +82,5 @@ jobs:
           name: build ${{ github.run_number }}
           prerelease: false
           files: |
-            build/System/ExistOS.sys
+            build/System/FlintOS.sys
             build/Bootloader/OSLoader.sb

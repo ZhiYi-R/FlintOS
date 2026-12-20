@@ -86,7 +86,7 @@ uint32_t g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
 
 enum : UBaseType_t {
     // Guest VM task and periodic background services share priority 2 so
-    // time-slicing still runs battery/log updates while ExistOS.sys is active.
+    // time-slicing still runs battery/log updates while FlintOS.sys is active.
     PRIORITY_SYSTEM = 2,
     PRIORITY_BACKGROUND = 2,
     // Virtual IRQ delivery sits between System and LLAPI.
@@ -103,7 +103,7 @@ enum : UBaseType_t {
     PRIORITY_USB = 6,
     PRIORITY_FTL = 7,
     PRIORITY_MTD = 8,
-    // Boot splash runs on physical RAM only before handing off to ExistOS.sys.
+    // Boot splash runs on physical RAM only before handing off to FlintOS.sys.
     PRIORITY_DISPLAY_BOOT = configMAX_PRIORITIES - 1
 };
 
@@ -240,7 +240,7 @@ void __attribute__((target("arm"))) System(void *par) {
     // Display::clean();
 
     // Display::fillBox(32, 32, 224, 64, 128);
-    Display::flushArea(103, 32, 152, 56, (uint8_t *)&logo, false);
+    Display::flushArea(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, const_cast<uint8_t *>(logo), false);
     // Display::putStr(64, 42, "System Booting...", 255, 128, 16);
 
     for (int i = 90; i <= 120; ++i)
@@ -257,6 +257,7 @@ void __attribute__((target("arm"))) System(void *par) {
         Clk::slowEnable(false);
         tud_disconnect();
 
+        Display::fillBox(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, 255);
         Display::fillBox(32, 32, 224, 64, 128);
         Display::putStr(80, 42, "USB MSC Mode", 255, 128, 16);
         Display::putStr(42, 8, "Press [Views] to exit", 128, 255, 16);
@@ -275,8 +276,8 @@ void __attribute__((target("arm"))) System(void *par) {
                 tud_disconnect();
 
                 Display::fillBox(42, 8, 210, 24, 255);
-                Display::fillBox(32, 32, 224, 64, 255);
-                Display::flushArea(103, 32, 152, 56, (uint8_t *)&logo, false);
+                Display::fillBox(32, 24, 224, 64, 255);
+                Display::flushArea(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, const_cast<uint8_t *>(logo), false);
                 // Display::putStr(64, 42, "System Booting...", 255, 128, 16);
 
                 g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
@@ -296,6 +297,7 @@ void __attribute__((target("arm"))) System(void *par) {
         // Display::putStr(0, 16 * 0, "========[Exist OS Loader]======", 0, 255, 16);
         // Display::putStr(0, 16 * 1, "Could not find the System!", 0, 255, 16);
 
+        Display::fillBox(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, 255);
         Display::fillBox(32, 32, 224, 64, 128);
         Display::fillBox(48, 80, 208, 96, 255);
         Display::putStr(54, 42, (char *)((int)isInterrupted ? " Boot  Interrupted  " : "No System Installed "), 255, 128, 16);

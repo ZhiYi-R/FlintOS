@@ -188,8 +188,8 @@ char const* string_desc_arr [] =
   "HP",                     // 1: Manufacturer
   "HP 39GII",              // 2: Product
   "CNA00000000",                      // 3: Serials, should use chip ID
-  "ExistOS CDC",                 // 4: CDC Interface
-  "ExistOS MSC",                 // 5: MSC Interface
+  "FlintOS CDC",                 // 4: CDC Interface
+  "FlintOS MSC",                 // 5: MSC Interface
 };
 
 CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN static uint16_t _desc_str[32];
