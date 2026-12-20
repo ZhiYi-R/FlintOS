@@ -30,5 +30,5 @@
     <path d="M467.18 26 L493.7 26 Q506.18 26 506.18 38.48 L506.18 48.62 L492.14 48.62 L492.14 43.16 Q492.14 38.48 487.46 38.48 L471.08 38.48 Q465.62 38.48 465.62 43.94 L465.62 53.3 Q465.62 58.76 471.08 58.76 L490.58 58.76 Q506.18 58.76 506.18 74.36 L506.18 88.4 Q506.18 104 490.58 104 L464.06 104 Q451.58 104 451.58 91.52 L451.58 80.6 L465.62 80.6 L465.62 86.84 Q465.62 91.52 470.3 91.52 L486.68 91.52 Q492.14 91.52 492.14 86.06 L492.14 76.7 Q492.14 71.24 486.68 71.24 L467.18 71.24 Q451.58 71.24 451.58 55.64 L451.58 41.6 Q451.58 26 467.18 26 Z"/>
   </g>
   <rect x="170" y="111" width="32" height="3" rx="1.5" fill="#F5A623"/>
-  <text x="170" y="128" fill="#475569" font-family='"Inter", "Segoe UI", "Noto Sans", system-ui, -apple-system, sans-serif' font-size="14" font-weight="500" letter-spacing="0.2">Open-Source C++20 Firmware &amp; Symbolic CAS for HP 39GII</text>
+  <text x="170" y="128" fill="#475569" font-family='"Inter", "Segoe UI", "Noto Sans", system-ui, -apple-system, sans-serif' font-size="14" font-weight="500" letter-spacing="0.2">Open-Source C++20 OS &amp; Symbolic CAS for Calculators</text>
 </svg>

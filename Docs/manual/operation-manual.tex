@@ -10,7 +10,7 @@
 \hypersetup{
   pdftitle={FlintOS 操作手册},
   pdfauthor={FlintOS Project},
-  pdfsubject={HP 39GII 开源固件用户操作与系统管理手册},
+  pdfsubject={FlintOS 开源固件用户操作与系统管理手册（HP 39GII 端口参考）},
   pdfkeywords={FlintOS, ExistOS, HP 39GII, STMP3770, Giac CAS, 图形计算器, 操作手册}
 }
 
@@ -20,7 +20,7 @@
 \frontmatter
 \makemanualcover[刷写自定义固件会改写 NAND Flash，操作前请备份重要数据并熟悉第 2 章恢复流程。USB 充电功能在默认编译配置下处于关闭状态，禁止对碱性电池、一次性锂电池等不可充电电池启用充电。]
   {FlintOS\\操作手册}
-  {HP 39GII 开源固件安装、桌面系统、Calc 计算器、绘图分析、电子工程公式求解与 3D 曲面应用操作说明}
+  {开源图形计算器固件安装、桌面系统、Calc 计算器、绘图分析、电子工程公式求解与 3D 曲面应用操作说明}
   {DOC-OP-01}
   {硬件与存储结构、源码编译与刷机恢复、双语桌面系统、Calc、S 域绘图、统计与 EE 求解、3D 曲面应用}
   {\texttt{ZhiYi-R/FlintOS} 仓库 \texttt{main} 分支}
@@ -31,7 +31,7 @@
 
 本手册面向 \textbf{FlintOS}（\texttt{ZhiYi-R/FlintOS}，派生自上游 \texttt{ExistOS-Team/ExistOS-For-HP39GII}）固件的使用者与维护者，说明固件构建、刷机恢复、桌面系统操作以及内置应用的交互方式。
 
-FlintOS 在上游 ExistOS 基础上重构了 Bootloader 与 System 两层：Bootloader 采用 C++20 驱动模型与 432\,MHz 三档动态电压频率调节（DVFS）；System 端采用中/英双语 4bpp 灰度桌面与 FatFs 文件系统，内置原生 \textbf{Calc} 应用（2D 自然数学编辑、符号计算、2D 显式/隐函数绘图、$s$ 域频域绘图、列表统计、电子工程公式求解）和独立的 \textbf{3D 曲面绘图（Surface）} 应用，同时移除了旧版 KhiCAS 界面、MicroPython、Emu48、LittleFS 与 QuickLZ。感谢 ExistOS-Team、Giac/Xcas 作者 Bernard Parisse 及各开源组件作者。
+FlintOS 在上游 ExistOS 基础上重构了硬件无关核心（\texttt{Core/}）与平台适配层（\texttt{Ports/}）：HP 39GII 端口的 Bootloader 采用 C++20 驱动模型与按需睿频三档动态电压频率调节（DVFS）；System 端采用中/英双语桌面与 FatFs 文件系统，内置原生 \textbf{Calc} 应用（2D 自然数学编辑、符号计算、2D 显式/隐函数绘图、$s$ 域频域绘图、列表统计、电子工程公式求解）和独立的 \textbf{3D 曲面绘图（Surface）} 应用，同时移除了旧版 KhiCAS 界面、MicroPython、Emu48、LittleFS 与 QuickLZ。感谢 ExistOS-Team、Giac/Xcas 作者 Bernard Parisse 及各开源组件作者。
 
 配套文档分为两册：
 \begin{itemize}

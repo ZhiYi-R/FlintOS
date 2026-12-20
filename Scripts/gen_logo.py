@@ -372,7 +372,7 @@ def render_banner_svg(dark_mode: bool) -> str:
         f'  <rect x="{fmt(wm_x)}" y="111" width="32" height="3" rx="1.5" fill="{rule_color}"/>',
         f'  <text x="{fmt(wm_x)}" y="{fmt(sub_y)}" fill="{sub_color}" '
         f'font-family=\'{sub_font}\' font-size="14" font-weight="500" letter-spacing="0.2">'
-        "Open-Source C++20 Firmware &amp; Symbolic CAS for HP 39GII</text>",
+        "Open-Source C++20 OS &amp; Symbolic CAS for Calculators</text>",
         "</svg>",
         "",
     ])
