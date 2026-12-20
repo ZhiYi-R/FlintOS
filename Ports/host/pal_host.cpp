@@ -71,12 +71,16 @@ uint32_t cpu_freq_mhz() { return 0U; }
 int32_t core_temp_c() { return 0; }
 uint32_t rtc_get_sec() { return 0U; }
 void rtc_set_sec(uint32_t) {}
-void set_power_save(char) {}
+void set_power_policy(PowerPolicy) {}
 void set_usb_charge(bool) {}
 void perf_hint_acquire(PerfHint) {}
 void perf_hint_release(PerfHint) {}
 void perf_pulse_interactive() {}
 PerfStatus perf_status() { return {}; }
+size_t format_perf_detail(char *buf, size_t buf_size) {
+    if (buf != nullptr && buf_size > 0U) buf[0] = '\0';
+    return 0U;
+}
 void reboot() {}
 void power_off() {}
 bool should_quit() { return true; }

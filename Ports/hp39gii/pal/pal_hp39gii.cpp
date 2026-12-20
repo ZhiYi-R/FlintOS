@@ -5,6 +5,7 @@
 #include "pal/pal.hpp"
 
 #include <array>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -524,8 +525,8 @@ void rtc_set_sec(uint32_t sec) {
     ll_rtc_set_sec(sec);
 }
 
-void set_power_save(char mode) {
-    ll_cpu_slowdown_enable((mode == 'S') ? 1 : ((mode == 'L') ? 2 : 0));
+void set_power_policy(PowerPolicy policy) {
+    ll_cpu_slowdown_enable(static_cast<int>(policy));
 }
 
 void set_usb_charge(bool enable) {
@@ -557,12 +558,23 @@ void perf_pulse_interactive() {
 PerfStatus perf_status() {
     uint32_t raw = ll_perf_status();
     PerfStatus st{};
-    st.tier = static_cast<uint8_t>(raw & 0xFu);
-    st.max_tier = static_cast<uint8_t>((raw >> 4) & 0xFu);
+    st.level = static_cast<uint8_t>(raw & 0xFu);
+    st.max_level = static_cast<uint8_t>((raw >> 4) & 0xFu);
     st.busy_pct = static_cast<uint8_t>((raw >> 8) & 0xFFu);
-    st.vddd_mv = static_cast<uint16_t>((raw >> 16) & 0xFFFu);
-    st.bo_count = static_cast<uint8_t>((raw >> 28) & 0xFu);
     return st;
+}
+
+size_t format_perf_detail(char *buf, size_t buf_size) {
+    if (buf == nullptr || buf_size == 0U) {
+        return 0U;
+    }
+    uint32_t raw = ll_perf_status();
+    uint32_t vddd_mv = (raw >> 16) & 0xFFFu;
+    uint32_t bo_count = (raw >> 28) & 0xFu;
+    int n = snprintf(buf, buf_size, "%lumV BO:%lu",
+                     static_cast<unsigned long>(vddd_mv),
+                     static_cast<unsigned long>(bo_count));
+    return (n > 0) ? static_cast<size_t>(n) : 0U;
 }
 
 void reboot() {
