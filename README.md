@@ -106,14 +106,10 @@ https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-t
 ### 获取源码
 
 ```bash
-git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+git clone https://github.com/ZhiYi-R/FlintOS.git
 cd FlintOS
-```
-
-如果已经克隆但没有初始化子模块：
-
-```bash
-git submodule update --init --recursive
+# 仅拉取顶层子模块，不要加 --recursive（TinyUSB 内含 39 个无关 MCU SDK 嵌套子模块）
+git submodule update --init --depth 1
 ```
 
 ### 编译
@@ -142,13 +138,13 @@ scons -j$env:NUMBER_OF_PROCESSORS
 主要输出文件：
 
 ```text
-build/Bootloader/OSLoader.sb   # 引导程序/底层服务镜像
-build/System/FlintOS.sys       # FlintOS 主系统镜像
-build/Bootloader/rom.elf       # 调试用 ELF
-build/System/sys.elf           # 调试用 ELF
-build/compile_commands.json    # clangd 编译数据库
-build/sdl2/flintos-sdl2        # 可选桌面 SDL2 构建产物（scons sdl2）
-build/sdl2-compact/flintos-sdl2 # 131×64 1bpp 紧凑预览（scons sdl2 sdl2_compact=1）
+build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb   # HP 39GII 引导程序/底层服务镜像
+build/hp39gii/System/FlintOS-hp39gii.sys              # HP 39GII 主系统镜像
+build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf      # 调试用 ELF
+build/hp39gii/System/FlintOS-hp39gii-sys.elf          # 调试用 ELF
+build/compile_commands.json                           # clangd 编译数据库
+build/sdl2/flintos-sdl2                               # 可选桌面 SDL2 构建产物（scons sdl2）
+build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp 紧凑预览（scons sdl2 sdl2_compact=1）
 ```
 
 如需构建并运行原生桌面端（需安装 SDL2 开发包）：

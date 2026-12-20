@@ -38,7 +38,7 @@ stdenv.mkDerivation {
 
   installPhase = ''
     mkdir -p "$out"
-    install -m0644 build/Bootloader/OSLoader.sb "$out/OSLoader.sb"
-    install -m0644 build/System/FlintOS.sys "$out/FlintOS.sys"
+    install -m0644 build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb "$out/FlintOS-hp39gii-OSLoader.sb"
+    install -m0644 build/hp39gii/System/FlintOS-hp39gii.sys "$out/FlintOS-hp39gii.sys"
   '';
 }

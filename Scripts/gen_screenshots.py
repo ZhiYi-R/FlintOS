@@ -24,8 +24,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_LOADER = ROOT / "build" / "Bootloader" / "rom.elf"
-DEFAULT_SYS = ROOT / "build" / "System" / "FlintOS.sys"
+DEFAULT_LOADER = ROOT / "build" / "hp39gii" / "Bootloader" / "FlintOS-hp39gii-rom.elf"
+DEFAULT_SYS = ROOT / "build" / "hp39gii" / "System" / "FlintOS-hp39gii.sys"
 DEFAULT_OUT_DIR = ROOT / "Docs" / "Images"
 DEFAULT_CLI = ROOT.parent / "EmuGII" / "src" / "EmuGII.Cli" / "bin" / "Release" / "net10.0" / "EmuGII.Cli"
 

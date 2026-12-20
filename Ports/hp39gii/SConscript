@@ -15,7 +15,7 @@ Import(
 
 boot_out = SConscript("bootloader/SConscript")
 
-SYS_OUT = f"{BUILD_DIR}/System"
+SYS_OUT = f"{BUILD_DIR}/hp39gii/System"
 SYS_OBJ = f"{SYS_OUT}/obj"
 
 ARM_CPU_FLAGS = [
@@ -231,7 +231,7 @@ arm_env.Requires(sys_objs, [cjk_font_h, timestamp_h, build_stamp_h])
 # Link sys.elf and extract FlintOS.sys
 # ---------------------------------------------------------------------------
 sys_ld_script = File("#/Ports/hp39gii/ld/sys_ld.script")
-sys_map = File(f"#/{SYS_OUT}/sys.map")
+sys_map = File(f"#/{SYS_OUT}/FlintOS-hp39gii-sys.map")
 
 sys_link_env = sys_base.Clone()
 sys_link_env.Append(
@@ -261,7 +261,7 @@ sys_link_env.Append(
 )
 
 sys_elf = sys_link_env.Program(
-    target=f"#/{SYS_OUT}/sys.elf",
+    target=f"#/{SYS_OUT}/FlintOS-hp39gii-sys.elf",
     source=sys_objs + calc_engine_objs,
 )[0]
 sys_link_env.Depends(sys_elf, [sys_ld_script, lib_giac_cas, lib_tommath])
@@ -269,7 +269,7 @@ sys_link_env.Clean(sys_elf, sys_map)
 sys_link_env.AddPostAction(sys_elf, Action("$SIZE $TARGET", "  [SIZE]    $TARGET"))
 
 flintos_sys = sys_link_env.Command(
-    target=f"#/{SYS_OUT}/FlintOS.sys",
+    target=f"#/{SYS_OUT}/FlintOS-hp39gii.sys",
     source=sys_elf,
     action=Action(
         "$OBJCOPY -I elf32-little -O binary -R .note -R .comment -S $SOURCE $TARGET",
@@ -289,6 +289,7 @@ AlwaysBuild(check_memory_layout)
 
 Alias("sys.elf", sys_elf)
 Alias("FlintOS.sys", flintos_sys)
+Alias("FlintOS-hp39gii.sys", flintos_sys)
 Alias("check-memory-layout", check_memory_layout)
 
 edb_flash_sys = Alias(

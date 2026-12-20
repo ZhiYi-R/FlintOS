@@ -11,7 +11,7 @@ Import(
     "glob_sources",
 )
 
-BOOT_OUT = f"{BUILD_DIR}/Bootloader"
+BOOT_OUT = f"{BUILD_DIR}/hp39gii/Bootloader"
 BOOT_OBJ = f"{BOOT_OUT}/obj"
 
 LOADER_CPPPATH = [
@@ -181,7 +181,7 @@ rom_env.Append(
 )
 
 rom_elf = rom_env.Program(
-    target=f"#/{BOOT_OUT}/rom.elf",
+    target=f"#/{BOOT_OUT}/FlintOS-hp39gii-rom.elf",
     source=rom_objs
     + [
         lib_kernel,
@@ -202,7 +202,7 @@ rom_env.Depends(rom_elf, ldr_script)
 rom_env.AddPostAction(rom_elf, Action("$SIZE $TARGET", "  [SIZE]    $TARGET"))
 
 rom_bin = rom_env.Command(
-    target=f"#/{BOOT_OUT}/rom.bin",
+    target=f"#/{BOOT_OUT}/FlintOS-hp39gii-rom.bin",
     source=rom_elf,
     action=Action(
         "$OBJCOPY -I elf32-little -O binary -R .note -R .comment -S $SOURCE $TARGET",
@@ -212,7 +212,7 @@ rom_bin = rom_env.Command(
 
 fw_bd = File("#/Ports/hp39gii/ld/build_fw.bd")
 osloader_sb = rom_env.Command(
-    target=f"#/{BOOT_OUT}/OSLoader.sb",
+    target=f"#/{BOOT_OUT}/FlintOS-hp39gii-OSLoader.sb",
     source=[rom_bin, fw_bd, host_tools["elftosb"]],
     action=Action(
         f'"{host_tools["elftosb"].abspath}" -z -c "{fw_bd.abspath}" -o "$TARGET" "${{SOURCES[0]}}"',
@@ -256,6 +256,7 @@ AlwaysBuild(regmodel_regen)
 Alias("rom.elf", rom_elf)
 Alias("rom.bin", rom_bin)
 Alias("OSLoader.sb", osloader_sb)
+Alias("FlintOS-hp39gii-OSLoader.sb", osloader_sb)
 Alias("reg_verify", reg_verify_obj)
 Alias("check-mmu-asm", check_mmu_asm)
 

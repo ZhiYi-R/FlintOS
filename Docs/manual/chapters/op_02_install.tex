@@ -19,12 +19,10 @@
 \end{itemize}
 
 \begin{lstlisting}[language=bash]
-# 1. 克隆仓库及子模块
-git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+# 1. 克隆仓库及顶层子模块（不要加 --recursive：TinyUSB 内含 39 个无关 MCU SDK 嵌套子模块）
+git clone https://github.com/ZhiYi-R/FlintOS.git
 cd FlintOS
-
-# 已克隆但未初始化子模块时执行：
-git submodule update --init --recursive
+git submodule update --init --depth 1
 
 # 2. Debian / Ubuntu 安装构建依赖
 sudo apt-get update && sudo apt-get install -y \
@@ -56,10 +54,10 @@ scons -j$(nproc)
     \code{V=1} & 打印完整的编译器与链接器命令。 \\
     \code{scons -j\$(nproc) check} & 运行全部构建时检查与主机回归测试（寄存器模型自检、内存布局边界与 W$\oplus$X 检查、MMU 汇编检查、主机测试套件与 \code{edb-host}）。 \\
     \midrule
-    \pathstr{build/Bootloader/OSLoader.sb} & Bootloader 与底层硬件服务镜像（刷入 Block 22）。 \\
+    \pathstr{build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb} & HP 39GII Bootloader 与底层硬件服务镜像（刷入 Block 22）。 \\
     \rowcolor{exRowAlt}
-    \pathstr{build/System/FlintOS.sys} & FlintOS 主系统原始二进制镜像（刷入 Block 31 / 页 1984）。 \\
-    \pathstr{build/Bootloader/rom.elf} / \pathstr{sys.elf} & 带调试符号的 ELF 文件（配合 \pathstr{build/compile\_commands.json} 使用）。 \\
+    \pathstr{build/hp39gii/System/FlintOS-hp39gii.sys} & HP 39GII 主系统原始二进制镜像（刷入 Block 31 / 页 1984）。 \\
+    \pathstr{build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf} / \pathstr{FlintOS-hp39gii-sys.elf} & 带调试符号的 ELF 文件（配合 \pathstr{build/compile\_commands.json} 使用）。 \\
     \bottomrule
   \end{tabularx}
 \end{table}
@@ -78,8 +76,8 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 
 在计算器运行 OSLoader、FlintOS 或原版 ExistOS（或开机按住 \key{F3} 停在 EDB 待命界面）时连接 USB，执行：
 \begin{lstlisting}[language=bash]
-scons edb_flash_loader    # 刷入 build/Bootloader/OSLoader.sb
-scons edb_flash_sys       # 刷入 build/System/FlintOS.sys（页 1984）
+scons edb_flash_loader    # 刷入 build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
+scons edb_flash_sys       # 刷入 build/hp39gii/System/FlintOS-hp39gii.sys（页 1984）
 \end{lstlisting}
 
 \subsection{全新安装或启动故障恢复（ROM HID 注入）}

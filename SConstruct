@@ -3,12 +3,13 @@
 FlintOS unified SCons build system.
 
 Common usage:
-    scons -j$(nproc)                          # Build OSLoader.sb + FlintOS.sys + host tools
-    scons -j$(nproc) check                    # Run all 5 build-time & host regression checks
+    scons -j$(nproc)                          # Build build/<port>/ FlintOS-<port>* + host tools
+    scons -j$(nproc) port=hp39gii             # Select target port explicitly
+    scons -j$(nproc) check                    # Run all build-time & host regression checks
     scons host-tests                          # Build & run native host regression tests
-    scons edb_flash_loader                    # Flash OSLoader.sb via edb
-    scons edb_flash_sys                       # Flash FlintOS.sys via edb
-    scons flash                               # Download OSLoader.sb into RAM via sbloader
+    scons edb_flash_loader                    # Flash FlintOS-hp39gii-OSLoader.sb via edb
+    scons edb_flash_sys                       # Flash FlintOS-hp39gii.sys via edb
+    scons flash                               # Download FlintOS-hp39gii-OSLoader.sb into RAM via sbloader
     scons usb_charging=1 build_dir=build-chg  # Experimental NiMH USB charging build
     scons build_stamp="CI build 42"           # Custom UI build stamp
     scons V=1                                 # Show full compiler/linker commands
@@ -51,10 +52,10 @@ Help(vars.GenerateHelpText(seed))
 Help(
     """
 Targets / Aliases:
-  (default)             Build OSLoader.sb, FlintOS.sys, rom.elf, sys.elf (and host tools)
+  (default)             Build build/<port>/ (FlintOS-<port>-OSLoader.sb, FlintOS-<port>.sys, ELFs) and host tools
   check                 Run reg_verify, edb-host, host-tests, check-memory-layout, check-mmu-asm
-  OSLoader.sb           Build Bootloader SB image
-  FlintOS.sys           Build FlintOS System image
+  OSLoader.sb           Build Bootloader SB image (alias for FlintOS-<port>-OSLoader.sb)
+  FlintOS.sys           Build FlintOS System image (alias for FlintOS-<port>.sys)
   reg_verify            Compile-time typed register model static_assert checks
   regmodel-regen        Regenerate Bootloader typed register model from git history
   check-mmu-asm         Verify Bootloader ELF segments and ARM926 CP15 c1/c2 sequences
@@ -63,9 +64,9 @@ Targets / Aliases:
   sbtools-host          Build native elftosb and sbloader
   edb-host              Build native edb flashing utility
   sdl2                  Build optional native desktop SDL2 port (build/sdl2/flintos-sdl2)
-  flash                 Download OSLoader.sb to RAM via sbloader (HID recovery mode)
-  edb_flash_loader      Flash OSLoader.sb to NAND page 1408 via edb
-  edb_flash_sys         Flash FlintOS.sys to NAND page 1984 via edb
+  flash                 Download FlintOS-hp39gii-OSLoader.sb to RAM via sbloader (HID recovery mode)
+  edb_flash_loader      Flash FlintOS-hp39gii-OSLoader.sb to NAND page 1408 via edb
+  edb_flash_sys         Flash FlintOS-hp39gii.sys to NAND page 1984 via edb
   mscmode               Switch calculator into USB MSC data mode via edb
   reboot                Reboot calculator via edb
 """

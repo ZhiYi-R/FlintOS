@@ -106,14 +106,10 @@ Add its `bin` directory to `PATH`. CI builds with Arm GNU Toolchain 15.2.rel1, a
 ### Get the source
 
 ```bash
-git clone --recursive https://github.com/ZhiYi-R/FlintOS.git
+git clone https://github.com/ZhiYi-R/FlintOS.git
 cd FlintOS
-```
-
-If the repository was cloned without submodules:
-
-```bash
-git submodule update --init --recursive
+# Initialize top-level submodules only; do NOT pass --recursive (TinyUSB nests 39 unrelated MCU SDKs)
+git submodule update --init --depth 1
 ```
 
 ### Compile
@@ -142,13 +138,13 @@ Common build options (run `scons -h` to list all targets and options):
 Main output files:
 
 ```text
-build/Bootloader/OSLoader.sb    # bootloader / low-level service image
-build/System/FlintOS.sys        # main FlintOS image
-build/Bootloader/rom.elf        # debug ELF
-build/System/sys.elf            # debug ELF
-build/compile_commands.json     # clangd compilation database
-build/sdl2/flintos-sdl2         # optional desktop SDL2 binary (scons sdl2)
-build/sdl2-compact/flintos-sdl2 # 131×64 1bpp compact preview (scons sdl2 sdl2_compact=1)
+build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb   # HP 39GII bootloader / low-level service image
+build/hp39gii/System/FlintOS-hp39gii.sys              # HP 39GII main system image
+build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf      # debug ELF
+build/hp39gii/System/FlintOS-hp39gii-sys.elf          # debug ELF
+build/compile_commands.json                           # clangd compilation database
+build/sdl2/flintos-sdl2                               # optional desktop SDL2 binary (scons sdl2)
+build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp compact preview (scons sdl2 sdl2_compact=1)
 ```
 
 To build and run the optional native desktop port (requires SDL2 development headers):
