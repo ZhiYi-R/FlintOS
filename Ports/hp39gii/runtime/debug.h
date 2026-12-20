@@ -6,7 +6,7 @@
 #pragma once
 
 #include <stdio.h>
-#include "../Crash/CrashLog.h"
+#include "CrashLog.h"
 
 #define PANIC(...) \
     crash_handler(CRASH_TYPE_UNKNOWN, __FILE__, __LINE__, __VA_ARGS__)

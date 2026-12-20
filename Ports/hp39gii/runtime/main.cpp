@@ -21,7 +21,7 @@
 #include "semphr.h"
 
 #include "debug.h"
-#include "../Crash/CrashLog.h"
+#include "CrashLog.h"
 
 #include "SystemFs.h"
 #include "SystemUI.h"
@@ -136,7 +136,7 @@ static volatile bool g_cas_stack_busy = false;
 
 /* Dedicated static 4bpp framebuffer for UI_Display & Calc (16,256 B = 128 B/row x 127 rows),
  * halving static RAM & VRAM footprint (16/64 pages) with zero loss on 16-level LCD. */
-static uint8_t g_ui_framebuffer[(LCD_PIX_W / 2U) * LCD_PIX_H] __attribute__((aligned(8)));
+static uint8_t g_ui_framebuffer[flint::pal::display::kFramebufferBytes] __attribute__((aligned(8)));
 
 /* Static CAS eval worker stack + TCB (28 KB, after removing legacy KhiCAS UI). */
 static StaticTask_t g_cas_tcb;

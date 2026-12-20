@@ -4,13 +4,13 @@
 import subprocess
 import sys
 
-Import("host_env", "BUILD_DIR", "sys_out", "compile_objs")
+Import("host_env", "BUILD_DIR", "core_info", "compile_objs")
 
 TEST_OUT = f"{BUILD_DIR}/host-tests"
 TEST_OBJ = f"{TEST_OUT}/obj"
 HOST_STUBS = Dir("#/Tests/host/stubs")
-CJK_GEN_DIR = Dir(f"#/{BUILD_DIR}/System/cjk_gen")
-cjk_font_h = sys_out["cjk_font_data_h"]
+CJK_GEN_DIR = Dir(f"#/{core_info['gen_dir']}")
+cjk_font_h = core_info["cjk_font_h"]
 
 test_base = host_env.Clone()
 test_base.Append(
@@ -37,11 +37,11 @@ test_flash_range = build_host_test(
 
 test_systemfs = build_host_test(
     "test_systemfs",
-    ["Tests/host/test_systemfs.cpp", "System/Drivers/SystemFs.cpp"],
+    ["Tests/host/test_systemfs.cpp", "Ports/hp39gii/runtime/SystemFs.cpp"],
     [
         HOST_STUBS,
-        Dir("#/System/Core"),
-        Dir("#/System/Fs"),
+        Dir("#/Ports/hp39gii/runtime"),
+        Dir("#/Include"),
     ],
 )
 
@@ -50,23 +50,14 @@ test_vromloader = build_host_test(
     ["Tests/host/test_vromloader.cpp"],
     [
         HOST_STUBS,
-        Dir("#/System/Core"),
+        Dir("#/Ports/hp39gii/runtime"),
     ],
 )
 
 test_uicore = build_host_test(
     "test_uicore",
-    ["Tests/host/test_uicore.cpp", "fonts/vgafont.cpp"],
-    [
-        HOST_STUBS,
-        Dir("#/System/Core"),
-        Dir("#/System/Drivers"),
-        Dir("#/System/UI/Core"),
-        Dir("#/System/UI/Screens"),
-        Dir("#/System/UI/Lang"),
-        Dir("#/fonts"),
-        CJK_GEN_DIR,
-    ],
+    ["Tests/host/test_uicore.cpp", "Ports/host/pal_host.cpp", "fonts/vgafont.cpp"],
+    list(core_info["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
     needs_cjk=True,
 )
 
@@ -74,20 +65,11 @@ test_natural_edit = build_host_test(
     "test_natural_edit",
     [
         "Tests/host/test_natural_edit.cpp",
-        "System/Apps/user/calc/CalcNaturalEdit.cpp",
+        "Core/apps/calc/CalcNaturalEdit.cpp",
+        "Ports/host/pal_host.cpp",
         "fonts/vgafont.cpp",
     ],
-    [
-        HOST_STUBS,
-        Dir("#/System/Core"),
-        Dir("#/System/Drivers"),
-        Dir("#/System/UI/Core"),
-        Dir("#/System/UI/Screens"),
-        Dir("#/System/UI/Lang"),
-        Dir("#/System/Apps/user/calc"),
-        Dir("#/fonts"),
-        CJK_GEN_DIR,
-    ],
+    list(core_info["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
     needs_cjk=True,
 )
 
@@ -95,10 +77,10 @@ test_calc_ee = build_host_test(
     "test_calc_ee",
     [
         "Tests/host/test_calc_ee.cpp",
-        "System/Apps/user/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcEE.cpp",
     ],
     [
-        Dir("#/System/Apps/user/calc"),
+        Dir("#/Core/apps/calc"),
     ],
 )
 
@@ -106,11 +88,11 @@ test_sys_plot = build_host_test(
     "test_sys_plot",
     [
         "Tests/host/test_sys_plot.cpp",
-        "System/Apps/user/calc/CalcSysPlot.cpp",
-        "System/Apps/user/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcSysPlot.cpp",
+        "Core/apps/calc/CalcEE.cpp",
     ],
     [
-        Dir("#/System/Apps/user/calc"),
+        Dir("#/Core/apps/calc"),
     ],
 )
 

@@ -3,7 +3,7 @@
 #include <cstring>
 #include <cstdint>
 
-#include "../../System/Core/VROMLoader.cpp"
+#include "../../Ports/hp39gii/runtime/VROMLoader.cpp"
 
 static FIL *last_file;
 static uint32_t last_seek;

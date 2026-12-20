@@ -4,24 +4,15 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "FreeRTOS.h"
-#include "task.h"
-#include "sys_llapi.h"
+#include "pal/display.hpp"
 #include "SystemUI.h"
 #include "CalcNaturalEdit.h"
-
-static uint8_t g_ui_buf[128 * 127];
-
-void vPortFree(void *p) { std::free(p); }
-
-extern "C" uint8_t *SystemGetSharedUiBuffer(void) {
-    return g_ui_buf;
-}
 
 static void stub_draw(const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t) {}
 
 static uint8_t pixel_nib(int x, int y) {
-    uint8_t byte = g_ui_buf[(x >> 1) + y * 128];
+    const uint8_t *fb = flint::pal::display::framebuffer();
+    uint8_t byte = fb[(x >> 1) + y * 128];
     return (x & 1) ? static_cast<uint8_t>(byte & 0x0FU) : static_cast<uint8_t>(byte >> 4);
 }
 

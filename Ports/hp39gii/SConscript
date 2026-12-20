@@ -1,0 +1,301 @@
+# -*- mode: python; coding: utf-8 -*-
+"""HP 39GII (STMP3770 / ARM926EJ-S) port SConscript: Bootloader + System."""
+
+Import(
+    "arm_env",
+    "BUILD_DIR",
+    "PYTHON3",
+    "host_tools",
+    "core_info",
+    "compile_objs",
+    "glob_sources",
+)
+
+boot_out = SConscript("bootloader/SConscript")
+
+SYS_OUT = f"{BUILD_DIR}/System"
+SYS_OBJ = f"{SYS_OUT}/obj"
+
+ARM_CPU_FLAGS = [
+    "-mtune=arm926ej-s",
+    "-mcpu=arm926ej-s",
+    "-mlittle-endian",
+    "-mfloat-abi=soft",
+]
+
+cjk_font_h = core_info["cjk_font_h"]
+timestamp_h = core_info["timestamp_h"]
+build_stamp_h = core_info["build_stamp_h"]
+
+# ---------------------------------------------------------------------------
+# LibTomMath (hot ARM -O2 static library from External/LibTomMath submodule)
+# ---------------------------------------------------------------------------
+tommath_env = arm_env.Clone()
+tommath_env.Append(
+    CPPPATH=[Dir("#/External/LibTomMath")],
+    CFLAGS=["-std=gnu11"],
+    CCFLAGS=ARM_CPU_FLAGS
+    + [
+        "-O2",
+        "-marm",
+        "-mthumb-interwork",
+        "--specs=nano.specs",
+        "-fomit-frame-pointer",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-w",
+    ],
+)
+tommath_objs = compile_objs(tommath_env, core_info["tommath_srcs"], f"{SYS_OBJ}/tommath")
+lib_tommath = tommath_env.StaticLibrary(
+    target=f"#/{SYS_OUT}/libtommath_hp39.a",
+    source=tommath_objs,
+)[0]
+
+# ---------------------------------------------------------------------------
+# Pruned 40-file Giac CAS core (Thumb -Os C++11 from External/KhiCAS)
+# ---------------------------------------------------------------------------
+GIAC_ISYSTEM = [
+    "-isystem", Dir("#/External/LibTomMath").abspath,
+    "-isystem", Dir("#/External/KhiCAS").abspath,
+]
+GIAC_CCFLAGS = ARM_CPU_FLAGS + [
+    "-Os",
+    "-mthumb",
+    "-mthumb-interwork",
+    "--specs=nano.specs",
+    "-fno-strict-aliasing",
+    "-ffunction-sections",
+    "-fdata-sections",
+] + GIAC_ISYSTEM
+GIAC_CXXFLAGS = [
+    "-std=c++11",
+    "-fpermissive",
+    "-fno-use-cxa-atexit",
+    "-fno-rtti",
+    "-fno-exceptions",
+]
+GIAC_DEFINES = ["HP39", "KHICAS", "HAVE_CONFIG_H"]
+
+giac_env = arm_env.Clone()
+giac_env.Append(
+    CPPDEFINES=GIAC_DEFINES,
+    CCFLAGS=GIAC_CCFLAGS + ["-Wno-psabi", "-w"],
+    CXXFLAGS=GIAC_CXXFLAGS,
+)
+giac_objs = compile_objs(giac_env, core_info["giac_cas_srcs"], f"{SYS_OBJ}/giac_cas")
+lib_giac_cas = giac_env.StaticLibrary(
+    target=f"#/{SYS_OUT}/libgiac_cas.a",
+    source=giac_objs,
+)[0]
+
+# ---------------------------------------------------------------------------
+# System include paths (shared by calc_engine and sys.elf core objects)
+# ---------------------------------------------------------------------------
+SYS_CPPPATH = (
+    [Dir("#"), Dir("#/Include")]
+    + core_info["cpppath"]
+    + [
+        Dir("#/Ports/hp39gii/pal"),
+        Dir("#/Ports/hp39gii/runtime"),
+        Dir("#/Ports/hp39gii/runtime/rtos"),
+        Dir("#/External/FreeRTOS-Kernel/include"),
+        Dir("#/External/FatFs/source"),
+        Dir(f"#/{core_info['gen_dir']}"),
+    ]
+)
+
+calc_engine_env = arm_env.Clone()
+calc_engine_env.Replace(CPPPATH=SYS_CPPPATH)
+calc_engine_env.Append(
+    CPPDEFINES=GIAC_DEFINES,
+    CCFLAGS=GIAC_CCFLAGS,
+    CXXFLAGS=GIAC_CXXFLAGS,
+)
+calc_engine_objs = compile_objs(
+    calc_engine_env,
+    core_info["core_calc_engine_srcs"],
+    f"{SYS_OBJ}/calc_engine",
+)
+arm_env.Requires(calc_engine_objs, [cjk_font_h, timestamp_h, build_stamp_h])
+
+# ---------------------------------------------------------------------------
+# System objects (Core + HP 39GII runtime + HP 39GII PAL)
+# ---------------------------------------------------------------------------
+all_sys_srcs = (
+    glob_sources("Ports/hp39gii/runtime")
+    + glob_sources("Ports/hp39gii/runtime/rtos", (".c",))
+    + glob_sources("Ports/hp39gii/pal")
+    + [
+        "External/FreeRTOS-Kernel/list.c",
+        "External/FreeRTOS-Kernel/queue.c",
+        "External/FreeRTOS-Kernel/stream_buffer.c",
+        "External/FreeRTOS-Kernel/tasks.c",
+        "External/FatFs/source/ff.c",
+        "External/FatFs/source/ffunicode.c",
+    ]
+    + core_info["core_ui_srcs"]
+    + core_info["core_service_srcs"]
+    + core_info["core_app_srcs"]
+)
+
+ARM_OS_SET = {
+    "Ports/hp39gii/runtime/sys_startup.S",
+    "Ports/hp39gii/runtime/init.cpp",
+    "Ports/hp39gii/runtime/sys_llapi.cpp",
+    "Ports/hp39gii/runtime/CrashLog.cpp",
+    "Ports/hp39gii/runtime/rtos/port.c",
+    "Ports/hp39gii/runtime/rtos/portISR.c",
+}
+
+ARM_O2_SET = {
+    "Ports/hp39gii/runtime/SysIRQ.cpp",
+    "Ports/hp39gii/runtime/newlib_stub.cpp",
+    "External/FreeRTOS-Kernel/tasks.c",
+    "External/FreeRTOS-Kernel/queue.c",
+    "External/FreeRTOS-Kernel/list.c",
+    "Ports/hp39gii/runtime/rtos/memMang.c",
+    "Core/apps/calc/CalcPretty.cpp",
+    "Core/apps/calc/CalcNaturalEdit.cpp",
+}
+
+arm_os_srcs = [s for s in all_sys_srcs if s in ARM_OS_SET]
+arm_o2_srcs = [s for s in all_sys_srcs if s in ARM_O2_SET]
+thumb_os_srcs = [s for s in all_sys_srcs if s not in ARM_OS_SET and s not in ARM_O2_SET]
+
+sys_base = arm_env.Clone()
+sys_base.Replace(CPPPATH=SYS_CPPPATH)
+sys_base.Append(
+    CPPDEFINES=["HP39"],
+    CFLAGS=["-std=gnu11"],
+    CCFLAGS=ARM_CPU_FLAGS
+    + [
+        "-mthumb-interwork",
+        "--specs=nano.specs",
+        "-pipe",
+        "-ffunction-sections",
+        "-fdata-sections",
+        "-Wno-deprecated-declarations",
+    ],
+    CXXFLAGS=[
+        "-std=gnu++20",
+        "-Wno-register",
+        "-Wno-template-id-cdtor",
+        "-Wno-deprecated-enum-enum-conversion",
+        "-fno-exceptions",
+        "-fno-rtti",
+        "-fno-use-cxa-atexit",
+        "-fno-threadsafe-statics",
+    ],
+)
+
+sys_arm_os_env = sys_base.Clone()
+sys_arm_os_env.Append(
+    CCFLAGS=["-marm", "-Os"],
+    ASPPFLAGS=ARM_CPU_FLAGS
+    + [
+        "-marm",
+        "-mthumb-interwork",
+        "--specs=nano.specs",
+        "-Os",
+        "-ffunction-sections",
+        "-fdata-sections",
+    ],
+)
+
+sys_arm_o2_env = sys_base.Clone()
+sys_arm_o2_env.Append(CCFLAGS=["-marm", "-O2"])
+
+sys_thumb_os_env = sys_base.Clone()
+sys_thumb_os_env.Append(CCFLAGS=["-mthumb", "-Os"])
+
+sys_objs = (
+    compile_objs(sys_arm_os_env, arm_os_srcs, f"{SYS_OBJ}/sys")
+    + compile_objs(sys_arm_o2_env, arm_o2_srcs, f"{SYS_OBJ}/sys")
+    + compile_objs(sys_thumb_os_env, thumb_os_srcs, f"{SYS_OBJ}/sys")
+)
+arm_env.Requires(sys_objs, [cjk_font_h, timestamp_h, build_stamp_h])
+
+# ---------------------------------------------------------------------------
+# Link sys.elf and extract FlintOS.sys
+# ---------------------------------------------------------------------------
+sys_ld_script = File("#/Ports/hp39gii/ld/sys_ld.script")
+sys_map = File(f"#/{SYS_OUT}/sys.map")
+
+sys_link_env = sys_base.Clone()
+sys_link_env.Append(
+    LINKFLAGS=ARM_CPU_FLAGS
+    + [
+        "--specs=nano.specs",
+        "-nostartfiles",
+        "-mthumb",
+        "-mthumb-interwork",
+        f"-Wl,-T,{sys_ld_script.abspath}",
+        "-Wl,--gc-sections",
+        "-Wl,--stub-group-size=65536",
+        f"-Wl,-Map={sys_map.abspath}",
+        "-Wl,-u,_printf_float",
+        "-Wl,-u,_scanf_float",
+    ],
+    _LIBFLAGS=[
+        "-Wl,--start-group",
+        lib_giac_cas.abspath,
+        lib_tommath.abspath,
+        "-lstdc++_nano",
+        "-lc_nano",
+        "-lm",
+        "-lgcc",
+        "-Wl,--end-group",
+    ],
+)
+
+sys_elf = sys_link_env.Program(
+    target=f"#/{SYS_OUT}/sys.elf",
+    source=sys_objs + calc_engine_objs,
+)[0]
+sys_link_env.Depends(sys_elf, [sys_ld_script, lib_giac_cas, lib_tommath])
+sys_link_env.Clean(sys_elf, sys_map)
+sys_link_env.AddPostAction(sys_elf, Action("$SIZE $TARGET", "  [SIZE]    $TARGET"))
+
+flintos_sys = sys_link_env.Command(
+    target=f"#/{SYS_OUT}/FlintOS.sys",
+    source=sys_elf,
+    action=Action(
+        "$OBJCOPY -I elf32-little -O binary -R .note -R .comment -S $SOURCE $TARGET",
+        "  [OBJCOPY] $TARGET",
+    ),
+)[0]
+
+check_memory_layout = sys_link_env.Command(
+    target=f"#/{SYS_OUT}/.check_memory_layout.stamp",
+    source=[sys_elf, File("#/Scripts/check_memory_layout.py")],
+    action=Action(
+        f'"{PYTHON3}" "${{SOURCES[1]}}" "${{SOURCES[0]}}"',
+        "  [CHECK]   check-memory-layout",
+    ),
+)
+AlwaysBuild(check_memory_layout)
+
+Alias("sys.elf", sys_elf)
+Alias("FlintOS.sys", flintos_sys)
+Alias("check-memory-layout", check_memory_layout)
+
+edb_flash_sys = Alias(
+    "edb_flash_sys",
+    [flintos_sys, host_tools["edb"]],
+    Action(f'"{host_tools["edb"].abspath}" -r -s -f "{flintos_sys.abspath}" 1984'),
+)
+AlwaysBuild(edb_flash_sys)
+
+result = {
+    "rom_elf": boot_out["rom_elf"],
+    "rom_bin": boot_out["rom_bin"],
+    "osloader_sb": boot_out["osloader_sb"],
+    "reg_verify": boot_out["reg_verify"],
+    "check_mmu_asm": boot_out["check_mmu_asm"],
+    "sys_elf": sys_elf,
+    "flintos_sys": flintos_sys,
+    "check_memory_layout": check_memory_layout,
+    "cjk_font_data_h": cjk_font_h,
+}
+Return("result")

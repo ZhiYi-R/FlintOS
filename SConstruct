@@ -56,6 +56,7 @@ Targets / Aliases:
   host-tests            Build and run all native host regression tests
   sbtools-host          Build native elftosb and sbloader
   edb-host              Build native edb flashing utility
+  sdl2                  Build optional native desktop SDL2 port (build/sdl2/flintos-sdl2)
   flash                 Download OSLoader.sb to RAM via sbloader (HID recovery mode)
   edb_flash_loader      Flash OSLoader.sb to NAND page 1408 via edb
   edb_flash_sys         Flash FlintOS.sys to NAND page 1984 via edb
@@ -195,19 +196,20 @@ Export(
 host_tools = SConscript("tools/SConscript")
 Export("host_tools")
 
-boot_out = SConscript("Bootloader/SConscript")
-sys_out = SConscript("System/SConscript")
-Export("sys_out")
+core_info = SConscript("Core/SConscript")
+Export("core_info")
+
+hp39gii_out = SConscript("Ports/hp39gii/SConscript")
 test_out = SConscript("Tests/host/SConscript")
 
 # ---------------------------------------------------------------------------
 # Compilation database & aggregate aliases
 # ---------------------------------------------------------------------------
 default_targets = [
-    boot_out["osloader_sb"],
-    boot_out["rom_elf"],
-    sys_out["flintos_sys"],
-    sys_out["sys_elf"],
+    hp39gii_out["osloader_sb"],
+    hp39gii_out["rom_elf"],
+    hp39gii_out["flintos_sys"],
+    hp39gii_out["sys_elf"],
 ]
 if not IS_WINDOWS:
     default_targets.extend([host_tools["elftosb"], host_tools["sbloader"], host_tools["edb"]])
@@ -220,9 +222,9 @@ if GEN_COMPDB:
 Default(default_targets)
 
 check_targets = [
-    boot_out["reg_verify"],
-    boot_out["check_mmu_asm"],
-    sys_out["check_memory_layout"],
+    hp39gii_out["reg_verify"],
+    hp39gii_out["check_mmu_asm"],
+    hp39gii_out["check_memory_layout"],
     test_out["host_tests"],
 ]
 if not IS_WINDOWS:

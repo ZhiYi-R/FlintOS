@@ -23,7 +23,7 @@
 #include "FreeRTOS.h"
 #include "SysConf.h"
 #include "task.h"
-#include "../Crash/CrashLog.h"
+#include "CrashLog.h"
 
 extern "C" {
 

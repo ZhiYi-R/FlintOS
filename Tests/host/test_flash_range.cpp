@@ -2,7 +2,7 @@
 #include <cstdint>
 #include <limits>
 
-#include "Bootloader/Llapi/flash_range.h"
+#include "Ports/hp39gii/bootloader/Llapi/flash_range.h"
 
 int main() {
     constexpr uint32_t start = 4096;

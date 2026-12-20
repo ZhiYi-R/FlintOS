@@ -16,23 +16,23 @@ BOOT_OBJ = f"{BOOT_OUT}/obj"
 LOADER_CPPPATH = [
     Dir("#"),
     Dir("#/Include"),
-    Dir("#/Bootloader"),
-    Dir("#/Bootloader/Config"),
-    Dir("#/Bootloader/Include"),
-    Dir("#/Bootloader/Src"),
-    Dir("#/Bootloader/drivers"),
-    Dir("#/Bootloader/drivers/display"),
-    Dir("#/Bootloader/drivers/input"),
-    Dir("#/Bootloader/drivers/timer"),
-    Dir("#/Bootloader/Hal"),
-    Dir("#/Bootloader/Hal/Hardware/registers"),
-    Dir("#/Bootloader/Hal/Hardware/registers/generated"),
-    Dir("#/Bootloader/Vm"),
-    Dir("#/Bootloader/Llapi"),
-    Dir("#/Bootloader/boot/core"),
-    Dir("#/Bootloader/boot/services"),
+    Dir("#/Ports/hp39gii/bootloader"),
+    Dir("#/Ports/hp39gii/bootloader/Config"),
+    Dir("#/Ports/hp39gii/bootloader/Include"),
+    Dir("#/Ports/hp39gii/bootloader/Src"),
+    Dir("#/Ports/hp39gii/bootloader/drivers"),
+    Dir("#/Ports/hp39gii/bootloader/drivers/display"),
+    Dir("#/Ports/hp39gii/bootloader/drivers/input"),
+    Dir("#/Ports/hp39gii/bootloader/drivers/timer"),
+    Dir("#/Ports/hp39gii/bootloader/Hal"),
+    Dir("#/Ports/hp39gii/bootloader/Hal/Hardware/registers"),
+    Dir("#/Ports/hp39gii/bootloader/Hal/Hardware/registers/generated"),
+    Dir("#/Ports/hp39gii/bootloader/Vm"),
+    Dir("#/Ports/hp39gii/bootloader/Llapi"),
+    Dir("#/Ports/hp39gii/bootloader/boot/core"),
+    Dir("#/Ports/hp39gii/bootloader/boot/services"),
     Dir("#/fonts"),
-    Dir("#/Bootloader/rtos"),
+    Dir("#/Ports/hp39gii/bootloader/rtos"),
     Dir("#/External/FreeRTOS-Kernel/include"),
     Dir("#/External/TinyUSB/src"),
     Dir("#/External/TinyUSB/src/device"),
@@ -79,7 +79,7 @@ kernel_srcs = [
     "External/FreeRTOS-Kernel/queue.c",
     "External/FreeRTOS-Kernel/tasks.c",
     "External/FreeRTOS-Kernel/timers.c",
-] + glob_sources("Bootloader/rtos", (".c",))
+] + glob_sources("Ports/hp39gii/bootloader/rtos", (".c",))
 lib_kernel = make_boot_lib("kernel", kernel_srcs, mode_flag="-marm", opt="-Os", extra_cc=["-flto"])
 
 # Third-party libraries
@@ -94,16 +94,16 @@ lib_tusb = make_boot_lib("tusb", tusb_srcs)
 lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara/dhara", (".c",)))
 
 # HAL & Drivers (C++20, Thumb -Os)
-hal_srcs = glob_sources("Bootloader/Hal", (".cpp",)) + glob_sources("Bootloader/Hal/Hardware", (".cpp",))
+hal_srcs = glob_sources("Ports/hp39gii/bootloader/Hal", (".cpp",)) + glob_sources("Ports/hp39gii/bootloader/Hal/Hardware", (".cpp",))
 lib_hal = make_boot_lib("hal", hal_srcs, cxx20=True)
-lib_drivers = make_boot_lib("drivers", glob_sources("Bootloader/drivers", (".cpp",)), cxx20=True)
-lib_display = make_boot_lib("display", glob_sources("Bootloader/drivers/display", (".cpp",)), cxx20=True)
-lib_input = make_boot_lib("input", glob_sources("Bootloader/drivers/input", (".cpp",)), cxx20=True)
-lib_timer = make_boot_lib("timer", glob_sources("Bootloader/drivers/timer", (".cpp",)), cxx20=True)
+lib_drivers = make_boot_lib("drivers", glob_sources("Ports/hp39gii/bootloader/drivers", (".cpp",)), cxx20=True)
+lib_display = make_boot_lib("display", glob_sources("Ports/hp39gii/bootloader/drivers/display", (".cpp",)), cxx20=True)
+lib_input = make_boot_lib("input", glob_sources("Ports/hp39gii/bootloader/drivers/input", (".cpp",)), cxx20=True)
+lib_timer = make_boot_lib("timer", glob_sources("Ports/hp39gii/bootloader/drivers/timer", (".cpp",)), cxx20=True)
 
 # VM Manager, MMU (ARM), TLSF, MiniLZO (-O3)
-lib_vmmgr = make_boot_lib("vmmgr", ["Bootloader/Vm/mapList.cpp", "Bootloader/Vm/vmMgr.cpp"], extra_cc=["-DTLSF_USED_SIZE_SUPPORT=1"], cxx20=True)
-lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Bootloader/Vm/mmu.cpp"], mode_flag="-marm", cxx20=True)
+lib_vmmgr = make_boot_lib("vmmgr", ["Ports/hp39gii/bootloader/Vm/mapList.cpp", "Ports/hp39gii/bootloader/Vm/vmMgr.cpp"], extra_cc=["-DTLSF_USED_SIZE_SUPPORT=1"], cxx20=True)
+lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Ports/hp39gii/bootloader/Vm/mmu.cpp"], mode_flag="-marm", cxx20=True)
 lib_tlsf = make_boot_lib("tlsf", ["External/tlsf/tlsf.c"], extra_cc=["-DNDEBUG", "-DTLSF_USED_SIZE_SUPPORT=1"])
 lib_minilzo = make_boot_lib("minilzo", ["External/minilzo/minilzo.c"], opt="-O3", extra_cc=["-DD_BITS=10"])
 
@@ -129,13 +129,13 @@ rom_env.Append(
 )
 
 loader_srcs = (
-    glob_sources("Bootloader/Src", (".cpp", ".S"))
-    + glob_sources("Bootloader/Llapi", (".cpp",))
-    + glob_sources("Bootloader/boot/core", (".cpp", ".S"))
-    + glob_sources("Bootloader/boot/services", (".cpp",))
+    glob_sources("Ports/hp39gii/bootloader/Src", (".cpp", ".S"))
+    + glob_sources("Ports/hp39gii/bootloader/Llapi", (".cpp",))
+    + glob_sources("Ports/hp39gii/bootloader/boot/core", (".cpp", ".S"))
+    + glob_sources("Ports/hp39gii/bootloader/boot/services", (".cpp",))
     + glob_sources("fonts", (".cpp",))
 )
-ARM_LOADER_FILES = {"Bootloader/Src/vectors.cpp"}
+ARM_LOADER_FILES = {"Ports/hp39gii/bootloader/Src/vectors.cpp"}
 arm_loader_srcs = [s for s in loader_srcs if s.endswith(".S") or s in ARM_LOADER_FILES]
 thumb_loader_srcs = [s for s in loader_srcs if s not in arm_loader_srcs]
 
@@ -162,7 +162,7 @@ rom_objs = compile_objs(rom_env, arm_loader_srcs, f"{BOOT_OBJ}/rom") + compile_o
     rom_thumb_env, thumb_loader_srcs, f"{BOOT_OBJ}/rom"
 )
 
-ldr_script = File("#/Script/ldr_ld.script")
+ldr_script = File("#/Ports/hp39gii/ld/ldr_ld.script")
 rom_env.Append(
     LINKFLAGS=COMMON_ARM_FLAGS
     + [
@@ -206,7 +206,7 @@ rom_bin = rom_env.Command(
     ),
 )[0]
 
-fw_bd = File("#/Script/build_fw.bd")
+fw_bd = File("#/Ports/hp39gii/ld/build_fw.bd")
 osloader_sb = rom_env.Command(
     target=f"#/{BOOT_OUT}/OSLoader.sb",
     source=[rom_bin, fw_bd, host_tools["elftosb"]],
@@ -224,7 +224,7 @@ reg_env.Append(
 )
 reg_verify_obj = compile_objs(
     reg_env,
-    ["Bootloader/Hal/Hardware/registers/generated/reg_verify.cpp"],
+    ["Ports/hp39gii/bootloader/Hal/Hardware/registers/generated/reg_verify.cpp"],
     f"{BOOT_OBJ}/reg_verify",
 )[0]
 
@@ -243,7 +243,7 @@ regmodel_regen = Alias(
     [],
     Action(
         f'"{PYTHON3}" gen_regmodel.py',
-        chdir=Dir("#/Bootloader/Hal/Hardware/registers").abspath,
+        chdir=Dir("#/Ports/hp39gii/bootloader/Hal/Hardware/registers").abspath,
     ),
 )
 AlwaysBuild(regmodel_regen)

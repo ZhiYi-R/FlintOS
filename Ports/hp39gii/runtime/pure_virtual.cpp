@@ -6,7 +6,7 @@
 extern "C" {
 #include <stdlib.h>
 #include <stdio.h>
-#include "../Crash/CrashLog.h"
+#include "CrashLog.h"
 #include "sys_llapi.h"
 }
 
