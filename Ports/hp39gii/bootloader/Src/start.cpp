@@ -60,6 +60,7 @@ void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
 void waitIRQ(int r);
 void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
 void parseCDCCommand(char *cmd);
+void MscNotifyMediaChanged(void);
 int capt_ON_Key(int ck, int cp);
 }
 
@@ -264,9 +265,10 @@ void __attribute__((target("arm"))) System(void *par) {
         Display::putStr(80, 42, "USB MSC Mode", 255, 128, 16);
         Display::putStr(42, 8, "Press [Views] to exit", 128, 255, 16);
 
-        vTaskDelay(pdMS_TO_TICKS(200));
+        vTaskDelay(pdMS_TO_TICKS(1000));
         g_MSC_Configuration = MSC_CONF_SYS_DATA;
-        vTaskDelay(pdMS_TO_TICKS(10));
+        MscNotifyMediaChanged();
+        vTaskDelay(pdMS_TO_TICKS(20));
         tud_connect();
 
         while (1) {
@@ -282,8 +284,10 @@ void __attribute__((target("arm"))) System(void *par) {
                 Display::flushArea(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, const_cast<uint8_t *>(logo), false);
                 // Display::putStr(64, 42, "System Booting...", 255, 128, 16);
 
+                vTaskDelay(pdMS_TO_TICKS(1000));
                 g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
-                vTaskDelay(pdMS_TO_TICKS(10));
+                MscNotifyMediaChanged();
+                vTaskDelay(pdMS_TO_TICKS(20));
                 tud_connect();
                 break;
             }
@@ -486,11 +490,22 @@ extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages);
 
 static StaticTimer_t s_edb_reboot_timer_buf;
 static TimerHandle_t s_edb_reboot_timer = nullptr;
+static StaticTimer_t s_edb_mscdata_timer_buf;
+static TimerHandle_t s_edb_mscdata_timer = nullptr;
 
 static void edb_reboot_timer_cb(TimerHandle_t) {
     tud_disconnect();
     vTaskDelay(pdMS_TO_TICKS(50));
     portBoardReset();
+}
+
+static void edb_mscdata_timer_cb(TimerHandle_t) {
+    tud_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    g_MSC_Configuration = MSC_CONF_SYS_DATA;
+    MscNotifyMediaChanged();
+    vTaskDelay(pdMS_TO_TICKS(20));
+    tud_connect();
 }
 
 void parseCDCCommand(char *cmd) {
@@ -668,6 +683,75 @@ void parseCDCCommand(char *cmd) {
         return;
     }
 
+    if (strcmp(cmd, "FLASHINFO") == 0) {
+        const mtdInfo_t *info = Mtd::getDeviceInfo();
+        if (info == nullptr || info->PageSize_B == 0u || info->Blocks == 0u || info->PagesPerBlock == 0u ||
+            info->Blocks > 0xFFFFFu || info->PagesPerBlock > 0xFFFFu || info->PageSize_B > 0xFFFFu) {
+            MscSetCmd("FIERR\n");
+            return;
+        }
+        char res[32];
+        snprintf(res, sizeof(res), "FI:%lu,%lu,%lu\n",
+                 static_cast<unsigned long>(info->Blocks & 0xFFFFFu),
+                 static_cast<unsigned long>(info->PagesPerBlock & 0xFFFFu),
+                 static_cast<unsigned long>(info->PageSize_B & 0xFFFFu));
+        MscSetCmd(res);
+        return;
+    }
+
+    if (memcmp(cmd, "READP", 5) == 0) {
+        uint32_t start_page = 0u;
+        bool ok = false;
+        if (cmd[5] == ':') {
+            const char *p = cmd + 6;
+            while (*p == ' ' || *p == '\t') {
+                ++p;
+            }
+            if (*p >= '0' && *p <= '9') {
+                uint32_t v0 = 0u;
+                while (*p >= '0' && *p <= '9') {
+                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
+                    ++p;
+                }
+                start_page = v0;
+                ok = true;
+            }
+        }
+        if (binBuf == NULL) {
+            binBuf = (char *)VMMGR_GetCacheAddress();
+        }
+        const mtdInfo_t *info = Mtd::getDeviceInfo();
+        if (!ok || binBuf == NULL || info == nullptr || info->PageSize_B != 2048u ||
+            info->Blocks == 0u || info->PagesPerBlock == 0u) {
+            MscSetCmd("RDERR\n");
+            return;
+        }
+        const uint32_t total_pages = info->Blocks * info->PagesPerBlock;
+        if (start_page >= total_pages) {
+            MscSetCmd("RDERR\n");
+            return;
+        }
+        const uint32_t chunk_pages = CDC_BINMODE_BUFSIZE / 2048u;
+        memset(binBuf, 0xFF, CDC_BINMODE_BUFSIZE);
+        uint16_t ecc_err_mask = 0u;
+        for (uint32_t i = 0u; i < chunk_pages; ++i) {
+            if (start_page + i >= total_pages) {
+                break;
+            }
+            const int rc = Mtd::readPhyPage(
+                start_page + i, 0u, 2048u,
+                reinterpret_cast<uint8_t *>(&binBuf[i * 2048u]));
+            if (rc < 0) {
+                ecc_err_mask |= static_cast<uint16_t>(1u << i);
+            }
+        }
+        const uint8_t chk = blockChksum(binBuf, CDC_BINMODE_BUFSIZE);
+        char res[32];
+        snprintf(res, sizeof(res), "RDOK:%02x,%04x\n", chk, static_cast<unsigned>(ecc_err_mask));
+        MscSetCmd(res);
+        return;
+    }
+
     if (strcmp(cmd, "REBOOT") == 0) {
         MscSetCmd("OK\n");
         if (s_edb_reboot_timer == nullptr) {
@@ -690,13 +774,24 @@ void parseCDCCommand(char *cmd) {
     }
 
     if (strcmp(cmd, "MSCDATA") == 0) {
-        tud_disconnect();
         Display::clean();
         Display::putStr(0, 0, "USB MSC Mode.", 0, 255, 16);
-        vTaskDelay(pdMS_TO_TICKS(200));
-        g_MSC_Configuration = MSC_CONF_SYS_DATA;
-        vTaskDelay(pdMS_TO_TICKS(10));
-        tud_connect();
+        MscSetCmd("OK\n");
+        if (s_edb_mscdata_timer == nullptr) {
+            s_edb_mscdata_timer = xTimerCreateStatic(
+                "EdbMsc", pdMS_TO_TICKS(250), pdFALSE, nullptr,
+                edb_mscdata_timer_cb, &s_edb_mscdata_timer_buf);
+        }
+        if (s_edb_mscdata_timer != nullptr) {
+            xTimerStart(s_edb_mscdata_timer, 0);
+        } else {
+            tud_disconnect();
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            g_MSC_Configuration = MSC_CONF_SYS_DATA;
+            MscNotifyMediaChanged();
+            vTaskDelay(pdMS_TO_TICKS(20));
+            tud_connect();
+        }
         return;
     }
 }

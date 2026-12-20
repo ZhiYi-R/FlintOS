@@ -220,9 +220,19 @@ void tud_msc_inquiry_cb(uint8_t lun, uint8_t vendor_id[8], uint8_t product_id[16
 
 extern uint32_t CurMount;
 extern uint32_t g_MSC_Configuration;
+static volatile bool s_msc_media_changed = false;
+
+extern "C" void MscNotifyMediaChanged(void) {
+    s_msc_media_changed = true;
+}
 
 bool tud_msc_test_unit_ready_cb(uint8_t lun) {
     (void)lun;
+    if (s_msc_media_changed) {
+        s_msc_media_changed = false;
+        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00);
+        return false;
+    }
     return (g_MSC_Configuration != MSC_CONF_SYS_DATA) || Ftl::isInited();
 }
 
@@ -231,6 +241,7 @@ bool tud_msc_test_unit_ready_cb(uint8_t lun) {
 
 void tud_msc_capacity_cb(uint8_t lun, uint32_t *block_count, uint16_t *block_size) {
     (void)lun;
+    s_msc_media_changed = false;
     /**
         mtdInfo_t *info = Mtd::getDeviceInfo();
         *block_count = info->Blocks * info->PagesPerBlock;
@@ -334,6 +345,11 @@ int32_t tud_msc_read10_cb(uint8_t lun, uint32_t lba, uint32_t offset, void *buff
     if (bufsize == 0u) {
         return 0;
     }
+    if (s_msc_media_changed) {
+        s_msc_media_changed = false;
+        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00);
+        return -1;
+    }
 
     //
     //printf("RD:lba%d, off:%d, len:%d\n",lba, offset, bufsize);
@@ -413,6 +429,11 @@ uint32_t last_lba = 0xFFFFFFFF;
 int32_t tud_msc_write10_cb(uint8_t lun, uint32_t lba, uint32_t offset, uint8_t *buffer, uint32_t bufsize) {
     if (bufsize == 0u) {
         return 0;
+    }
+    if (s_msc_media_changed) {
+        s_msc_media_changed = false;
+        tud_msc_set_sense(lun, SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00);
+        return -1;
     }
 
     switch (g_MSC_Configuration) {
