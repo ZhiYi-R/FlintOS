@@ -38,7 +38,7 @@ SECTIONS
 	__data_end__ = .;
 
 
-	/* Bootloader startup (_boot in boot_manager.c) clears BSS and branches
+	/* Bootloader startup (_boot in boot_manager.S) clears BSS and branches
 	   straight to _startup without calling __libc_init_array, so C++ global
 	   constructors are disallowed and .init_array must remain empty. */
 	.init_array :

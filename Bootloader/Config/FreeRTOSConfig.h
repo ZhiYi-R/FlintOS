@@ -81,8 +81,14 @@
 
 
 //extern volatile unsigned long ulHighFrequencyTimerTicks;
+#ifdef __cplusplus
+extern "C" {
+#endif
 uint32_t portBoardGetTick();
 void portBoardResetTick();
+#ifdef __cplusplus
+}
+#endif
 
 //extern uint32_t g_tick_cnt;
 #define portCONFIGURE_TIMER_FOR_RUN_TIME_STATS() (portBoardResetTick())
@@ -101,7 +107,13 @@ void portBoardResetTick();
 #define configUSE_CO_ROUTINES 			0
 #define configMAX_CO_ROUTINE_PRIORITIES ( 2 )
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 void vAssertCalled(char *file, int line);
+#ifdef __cplusplus
+}
+#endif
 #define configASSERT( x ) if( ( x ) == 0 ) vAssertCalled( (__FILE__), (__LINE__) )
 
 //#define portASSERT_IF_IN_ISR()  configASSERT(0)

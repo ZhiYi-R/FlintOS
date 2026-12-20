@@ -1,10 +1,11 @@
 /**
- * @file Bootloader/Src/stub.c
+ * @file Bootloader/Src/stub.cpp
  * @brief Newlib stubs for bootloader
  */
 
 #include <errno.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -16,71 +17,36 @@
 #include "task.h"
 
 #include "SystemConfig.h"
+#include "stmp_board.hpp"
 #include "stmp_uartdbg.hpp"
-
 #include "tusb.h"
 
-
-#include "stmp_board.hpp"
-
 #undef errno
+
+extern "C" {
+
 extern int errno;
-// extern int  __HEAP_START;
-
-//! non-reentrant sbrk uses is actually reentrant by using current context
-// ... because the current _reent structure is pointed to by global _impure_ptr
-/*
-char * sbrk(unsigned int incr) {
-
-        return _sbrk_r(_impure_ptr, incr);
-}
-//! _sbrk is a synonym for sbrk.
-
-char * _sbrk(unsigned int incr) {
-
-        return sbrk(incr);
-};
-*/
-
-/*
-unsigned int __HEAP_START = HEAP_MEMORY;
-unsigned char *heap = NULL;
-
-caddr_t _sbrk ( int incr ){
-  unsigned char *prev_heap;
-  if (heap == NULL) {
-    heap = (unsigned char *)(__HEAP_START);
-  }
-  prev_heap = heap;
-  heap += incr;
-  uartdbg_printf("heap %x\n",heap);
-  return (caddr_t) prev_heap;
-}
-*/
-
 extern unsigned int __HEAP_START;
-static void *heap = NULL;
+
+static uint8_t *heap = nullptr;
 
 caddr_t _sbrk(int incr) {
-    void *prev_heap = NULL;
-
-    if (heap == NULL) {
-        heap = &__HEAP_START;
+    if (heap == nullptr) {
+        heap = reinterpret_cast<uint8_t *>(&__HEAP_START);
     }
-    prev_heap = heap;
-    if (((uint32_t)heap + incr) > HEAP_END) {
-        //printf("heap:%p, incr:%d\n", heap, incr);
+    uint8_t *prev_heap = heap;
+    if (reinterpret_cast<uintptr_t>(heap) + static_cast<uintptr_t>(incr) > HEAP_END) {
         printf("!!!!OOM!!!\n");
         portBoardReset();
-        return 0;
+        return nullptr;
     }
     heap += incr;
 
-    return (caddr_t)prev_heap;
+    return reinterpret_cast<caddr_t>(prev_heap);
 }
 
 size_t xPortGetFreeHeapSize(void) {
-    return HEAP_END - (uint32_t)heap;
+    return HEAP_END - reinterpret_cast<uintptr_t>(heap);
 }
 
 int _close_r(struct _reent *pReent, int fd) {
@@ -176,25 +142,20 @@ int _wait_r(struct _reent *pReent, int *wstat) {
 char log_buf[SYS_LOG_BUFSIZE] = {0};
 uint32_t log_i = 0, log_j = 0;
 
-extern uint32_t g_CDC_TransTo;
 _ssize_t _write_r(struct _reent *pReent, int fd, const void *buf, size_t nbytes) {
-
-    int i = 0;
-
     if (fd < 3) {
         pReent->_errno = 0;
-        int k = 0;
-        while (k < nbytes) {
-            log_buf[log_i++] = ((char *)buf)[k++];
+        const char *data = static_cast<const char *>(buf);
+        for (size_t k = 0; k < nbytes; k++) {
+            log_buf[log_i++] = data[k];
             if (log_i >= SYS_LOG_BUFSIZE) {
                 log_i = 0;
             }
         }
-        
-        for (i = 0; i < nbytes; i++) {
-            uart_putc(((char *)buf)[i]);
+        for (size_t i = 0; i < nbytes; i++) {
+            uart_putc(static_cast<unsigned char>(data[i]));
         }
-        return i;
+        return static_cast<_ssize_t>(nbytes);
     }
     return -1;
 }
@@ -204,31 +165,22 @@ int _gettimeofday_r(struct _reent *pReent, struct timeval *__tp, void *__tzp) {
     return -1;
 }
 
-/**
- * write "len" of char from "ptr" to file id "fd"
- * Return number of char written.
- *
- * Only work for STDOUT, STDIN, and STDERR
- */
-
 int fsync(int __fd) {
-
     return 0;
 }
 
 char *getcwd(char *buf, size_t size) {
-
-    return NULL;
+    return nullptr;
 }
 
 void abort(void) {
-    // Abort called
-    while (1)
-        ;
+    for (;;) {
+    }
 }
 
 void _exit(int i) {
-
-    while (1)
-        ;
+    for (;;) {
+    }
 }
+
+}  // extern "C"

@@ -273,7 +273,7 @@ all_sys_srcs = (
     + glob_sources("System/UI")
     + glob_sources("System/UI/Core")
     + glob_sources("System/UI/Screens")
-    + glob_sources("fonts", (".c",))
+    + glob_sources("fonts", (".cpp",))
     + glob_sources("System/UI/Lang")
     + glob_sources("System/Utils")
     + glob_sources("External/FreeRTOS/System/core", (".c",))
@@ -297,8 +297,8 @@ all_sys_srcs = (
 # ARM-mode assembly / 16-bit SWI / CPSR-access files
 ARM_OS_SET = {
     "System/Core/sys_startup.S",
-    "System/Core/init.c",
-    "System/Utils/sys_llapi.c",
+    "System/Core/init.cpp",
+    "System/Utils/sys_llapi.cpp",
     "System/Crash/CrashLog.cpp",
     "External/FreeRTOS/System/port/port.c",
     "External/FreeRTOS/System/port/portISR.c",
@@ -306,7 +306,7 @@ ARM_OS_SET = {
 
 # Ultra-hot System kernel, allocator lock, and 2D math typesetter/editor
 ARM_O2_SET = {
-    "System/Core/SysIRQ.c",
+    "System/Core/SysIRQ.cpp",
     "System/Utils/newlib_stub.cpp",
     "External/FreeRTOS/System/core/tasks.c",
     "External/FreeRTOS/System/core/queue.c",

@@ -2,6 +2,7 @@
 """Native host packing and flashing tools: elftosb, sbloader, edb."""
 
 import subprocess
+import sys
 
 Import("host_env", "BUILD_DIR", "IS_WINDOWS", "compile_objs")
 
@@ -15,35 +16,83 @@ else:
     def has_pkg(pkg):
         return subprocess.call(["pkg-config", "--exists", pkg]) == 0
 
-    cryptopp_pkg = "libcryptopp" if has_pkg("libcryptopp") else "libcrypto++"
+    def _missing_pkg_action(pkg_desc):
+        def _fail(target, source, env):
+            print(
+                f"error: required pkg-config package missing ({pkg_desc}) to build {target[0].name}",
+                file=sys.stderr,
+            )
+            return 1
 
-    sb_env = host_env.Clone()
-    sb_env.Append(
-        CCFLAGS=["-O3", "-g", "-Wall"],
-        CFLAGS=["-std=c99"],
+        return Action(_fail, None)
+
+    cryptopp_pkg = (
+        "libcryptopp"
+        if has_pkg("libcryptopp")
+        else ("libcrypto++" if has_pkg("libcrypto++") else None)
     )
-    sb_env.ParseConfig(f"pkg-config --cflags --libs libusb-1.0 {cryptopp_pkg}")
+    has_libusb = has_pkg("libusb-1.0")
 
     sb_obj_root = f"{BUILD_DIR}/host-tools/sbtools/obj"
-    elftosb_objs = compile_objs(
-        sb_env,
-        [
-            "tools/sbtools/elftosb.c",
-            "tools/sbtools/crc.c",
-            "tools/sbtools/crypto.cpp",
-            "tools/sbtools/elf.c",
-            "tools/sbtools/dbparser.c",
-            "tools/sbtools/misc.c",
-            "tools/sbtools/sb.c",
-        ],
-        sb_obj_root,
-    )
-    sbloader_objs = compile_objs(sb_env, ["tools/sbtools/sbloader.c"], sb_obj_root)
 
-    # Link with g++ since crypto.cpp / cryptopp require C++ runtime
-    sb_env["LINK"] = sb_env["CXX"]
-    elftosb = sb_env.Program(target=f"#/{BUILD_DIR}/host-tools/sbtools/elftosb", source=elftosb_objs)[0]
-    sbloader = sb_env.Program(target=f"#/{BUILD_DIR}/host-tools/sbtools/sbloader", source=sbloader_objs)[0]
+    if cryptopp_pkg:
+        elftosb_env = host_env.Clone()
+        elftosb_env.Append(
+            CCFLAGS=["-O3", "-g", "-Wall"],
+            CFLAGS=["-std=c99"],
+        )
+        elftosb_env.ParseConfig(f"pkg-config --cflags --libs {cryptopp_pkg}")
+        elftosb_objs = compile_objs(
+            elftosb_env,
+            [
+                "tools/sbtools/elftosb.c",
+                "tools/sbtools/crc.c",
+                "tools/sbtools/crypto.cpp",
+                "tools/sbtools/elf.c",
+                "tools/sbtools/dbparser.c",
+                "tools/sbtools/misc.c",
+                "tools/sbtools/sb.c",
+            ],
+            sb_obj_root,
+        )
+        # Link with g++ since crypto.cpp / cryptopp require C++ runtime
+        elftosb_env["LINK"] = elftosb_env["CXX"]
+        elftosb = elftosb_env.Program(
+            target=f"#/{BUILD_DIR}/host-tools/sbtools/elftosb",
+            source=elftosb_objs,
+        )[0]
+    else:
+        elftosb = host_env.Command(
+            target=f"#/{BUILD_DIR}/host-tools/sbtools/elftosb",
+            source=[],
+            action=_missing_pkg_action("libcryptopp / libcrypto++"),
+        )[0]
+        AlwaysBuild(elftosb)
+
+    if has_libusb:
+        sbloader_env = host_env.Clone()
+        sbloader_env.Append(
+            CCFLAGS=["-O3", "-g", "-Wall"],
+            CFLAGS=["-std=c99"],
+        )
+        sbloader_env.ParseConfig("pkg-config --cflags --libs libusb-1.0")
+        sbloader_objs = compile_objs(
+            sbloader_env,
+            ["tools/sbtools/sbloader.c"],
+            sb_obj_root,
+        )
+        sbloader = sbloader_env.Program(
+            target=f"#/{BUILD_DIR}/host-tools/sbtools/sbloader",
+            source=sbloader_objs,
+        )[0]
+    else:
+        sbloader = host_env.Command(
+            target=f"#/{BUILD_DIR}/host-tools/sbtools/sbloader",
+            source=[],
+            action=_missing_pkg_action("libusb-1.0"),
+        )[0]
+        AlwaysBuild(sbloader)
+
     Alias("sbtools-host", [elftosb, sbloader])
 
     edb_env = host_env.Clone()

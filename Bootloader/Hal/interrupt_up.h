@@ -39,7 +39,7 @@ typedef struct
     IRQCallback cb;
 }IRQList;
 
-// Shared across C/asm interrupt entry (vectors.c) and C++ drivers.
+// Shared across asm/C++ interrupt entry (vectors_asm.S/vectors.cpp) and C++ drivers.
 #ifdef __cplusplus
 extern "C" {
 #endif

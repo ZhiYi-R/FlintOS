@@ -44,7 +44,7 @@ typedef struct pageFaultInfo_t
     uint32_t FaultPC;
 }pageFaultInfo_t;
 
-// Called from vectors.c (C) and Bootloader C++ TUs.
+// Called from vectors.cpp and Bootloader C++ TUs.
 #ifdef __cplusplus
 extern "C" {
 #endif

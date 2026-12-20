@@ -98,7 +98,7 @@ void Rtc::syncBeforePowerOff() {
     }
 }
 
-// C entry points referenced from vectors.c, start.cpp, and stmp_power.cpp.
+// C entry points referenced from vectors.cpp, start.cpp, and stmp_power.cpp.
 extern "C" uint32_t rtc_get_seconds(void) {
     return Rtc::getSeconds();
 }

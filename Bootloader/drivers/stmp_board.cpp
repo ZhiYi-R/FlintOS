@@ -311,7 +311,7 @@ void portDelayms(uint32_t ms) {
     }
 }
 
-// C entry points referenced from vectors.c, stub.c, FreeRTOSConfig.h, and board_up.cpp.
+// C entry points referenced from vectors.cpp, stub.cpp, FreeRTOSConfig.h, and board_up.cpp.
 extern "C" uint32_t portBoardGetTime_us()       { return Board::getTime_us(); }
 extern "C" uint32_t portBoardGetTime_ms()       { return Board::getTime_ms(); }
 extern "C" uint32_t portBoardGetTick()          { return Board::getTick(); }

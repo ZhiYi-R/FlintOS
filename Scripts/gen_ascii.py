@@ -13,7 +13,7 @@ For 8x16, the 16 px render is emitted directly.
 Run from the repository root::
 
     uv run -q --project Scripts python Scripts/gen_ascii.py --preview   # ASCII preview
-    uv run -q --project Scripts python Scripts/gen_ascii.py --write     # write fonts/vgafont.c
+    uv run -q --project Scripts python Scripts/gen_ascii.py --write     # write fonts/vgafont.cpp
     uv run -q --project Scripts python Scripts/gen_ascii.py             # print to stdout
 """
 
@@ -27,7 +27,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 FONT_PATH = ROOT / "fonts" / "Assets" / "unifont-17.0.04.otf"
-VGAFONT_PATH = ROOT / "fonts" / "vgafont.c"
+VGAFONT_PATH = ROOT / "fonts" / "vgafont.cpp"
 
 ASCII_FIRST = 0x20
 ASCII_LAST = 0x7E
@@ -52,11 +52,13 @@ _RESAMPLE_BY_NAME = {
     "nearest": Image.NEAREST,
 }
 
-# Doxygen preamble preserved verbatim when rewriting fonts/vgafont.c.
+# Doxygen preamble preserved verbatim when rewriting fonts/vgafont.cpp.
 VGAFONT_HEADER = """/**
- * @file fonts/vgafont.c
+ * @file fonts/vgafont.cpp
  * @brief vgafont module
  */
+
+#include "font_ascii.h"
 """
 
 
@@ -143,7 +145,7 @@ def build_table(label: str, target_h: int, target_w: int,
 
 
 def format_c_array(label: str, glyphs: dict[int, list[int]]) -> str:
-    lines = [f"const unsigned char VGA_Ascii_{label}[] = {{"]
+    lines = [f"extern const unsigned char VGA_Ascii_{label}[] = {{"]
     for code in range(ASCII_FIRST, ASCII_LAST + 1):
         tag = chr(code) if 0x21 <= code <= 0x7E else f"0x{code:02X}"
         comment = f"  // {code:3d} '{tag}'"
@@ -175,7 +177,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     g.add_argument("--stdout", action="store_true",
                    help="print the four C arrays to stdout (default)")
     g.add_argument("--write", action="store_true",
-                   help="rewrite fonts/vgafont.c in place")
+                   help="rewrite fonts/vgafont.cpp in place")
     g.add_argument("--preview", action="store_true",
                    help="dump each glyph as ASCII art for eyeballing")
     p.add_argument("--threshold", type=int, default=THRESHOLD,

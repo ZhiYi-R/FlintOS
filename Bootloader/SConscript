@@ -90,12 +90,12 @@ lib_tusb = make_boot_lib("tusb", tusb_srcs)
 lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara", (".c",)))
 
 # HAL & Drivers (C++20, Thumb -Os)
-hal_srcs = glob_sources("Bootloader/Hal", (".c", ".cpp")) + glob_sources("Bootloader/Hal/Hardware", (".c", ".cpp"))
+hal_srcs = glob_sources("Bootloader/Hal", (".cpp",)) + glob_sources("Bootloader/Hal/Hardware", (".cpp",))
 lib_hal = make_boot_lib("hal", hal_srcs, cxx20=True)
-lib_drivers = make_boot_lib("drivers", glob_sources("Bootloader/drivers", (".c", ".cpp")), cxx20=True)
-lib_display = make_boot_lib("display", glob_sources("Bootloader/drivers/display", (".c", ".cpp")), cxx20=True)
-lib_input = make_boot_lib("input", glob_sources("Bootloader/drivers/input", (".c", ".cpp")), cxx20=True)
-lib_timer = make_boot_lib("timer", glob_sources("Bootloader/drivers/timer", (".c", ".cpp")), cxx20=True)
+lib_drivers = make_boot_lib("drivers", glob_sources("Bootloader/drivers", (".cpp",)), cxx20=True)
+lib_display = make_boot_lib("display", glob_sources("Bootloader/drivers/display", (".cpp",)), cxx20=True)
+lib_input = make_boot_lib("input", glob_sources("Bootloader/drivers/input", (".cpp",)), cxx20=True)
+lib_timer = make_boot_lib("timer", glob_sources("Bootloader/drivers/timer", (".cpp",)), cxx20=True)
 
 # VM Manager, MMU (ARM), TLSF, MiniLZO (-O3)
 lib_vmmgr = make_boot_lib("vmmgr", ["Bootloader/Vm/mapList.cpp", "Bootloader/Vm/vmMgr.cpp"], cxx20=True)
@@ -121,14 +121,15 @@ rom_env.Append(
         "-finline-small-functions",
     ],
     CXXFLAGS=LOADER_CXX_NO_RT,
+    ASPPFLAGS=COMMON_ARM_FLAGS + ["-marm", "-pipe"],
 )
 
 loader_srcs = (
-    glob_sources("Bootloader/Src", (".c", ".cpp"))
-    + glob_sources("Bootloader/Llapi", (".c", ".cpp"))
-    + glob_sources("Bootloader/boot/core", (".c", ".cpp"))
-    + glob_sources("Bootloader/boot/services", (".c", ".cpp"))
-    + glob_sources("fonts", (".c",))
+    glob_sources("Bootloader/Src", (".cpp", ".S"))
+    + glob_sources("Bootloader/Llapi", (".cpp",))
+    + glob_sources("Bootloader/boot/core", (".cpp", ".S"))
+    + glob_sources("Bootloader/boot/services", (".cpp",))
+    + glob_sources("fonts", (".cpp",))
 )
 rom_objs = compile_objs(rom_env, loader_srcs, f"{BOOT_OBJ}/rom")
 

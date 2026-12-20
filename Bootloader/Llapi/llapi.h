@@ -51,7 +51,7 @@ typedef struct LLAPI_KBD_t
     uint8_t press;
 }LLAPI_KBD_t;
 
-// Called from vectors.c (C).
+// Called from vectors.cpp (C ABI).
 #ifdef __cplusplus
 extern "C" {
 #endif

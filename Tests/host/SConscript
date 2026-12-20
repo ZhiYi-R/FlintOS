@@ -57,7 +57,7 @@ test_vromloader = build_host_test(
 
 test_uicore = build_host_test(
     "test_uicore",
-    ["Tests/host/test_uicore.cpp", "fonts/vgafont.c"],
+    ["Tests/host/test_uicore.cpp", "fonts/vgafont.cpp"],
     [
         HOST_STUBS,
         Dir("#/External/FreeRTOS/System/include"),
@@ -76,7 +76,7 @@ test_natural_edit = build_host_test(
     [
         "Tests/host/test_natural_edit.cpp",
         "System/Apps/user/calc/CalcNaturalEdit.cpp",
-        "fonts/vgafont.c",
+        "fonts/vgafont.cpp",
     ],
     [
         HOST_STUBS,

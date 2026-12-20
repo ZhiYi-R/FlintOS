@@ -23,7 +23,7 @@ struct pcm_dma_command_t
     uint32_t pad[5];
 } __attribute__((packed));
 
-// DAC completion IRQ (interrupt_up.cpp) and SWI audio fast path (vectors.c).
+// DAC completion IRQ (interrupt_up.cpp) and SWI audio fast path (vectors.cpp).
 extern "C" {
 void portDAC_IRQ(uint32_t IRQn);
 bool is_pcm_buffer_idle();

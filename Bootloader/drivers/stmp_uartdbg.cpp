@@ -23,7 +23,7 @@ void Uart::init()
 {
 }
 
-// C entry point referenced from stub.c.
+// C entry point referenced from stub.cpp.
 extern "C" void uart_putc(unsigned char c)
 {
     Uart::putc(c);

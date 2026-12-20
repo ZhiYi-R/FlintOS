@@ -47,7 +47,7 @@
 #include "boot/core/boot_manager.h"
 #include "boot/services/services.h"
 
-// C entry points referenced by boot_manager.c, FreeRTOS, vectors.c, and drivers.
+// C entry points referenced by boot_manager.S, FreeRTOS, vectors_asm.S/vectors.cpp, and drivers.
 extern "C" {
 void _startup();
 void vApplicationIdleHook(void);

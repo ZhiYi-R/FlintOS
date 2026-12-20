@@ -4,7 +4,9 @@
  */
 
 
+#ifndef __ASSEMBLER__
 #include "FreeRTOSConfig.h"
+#endif
 
 #define VERSION     "0.2.0"
 

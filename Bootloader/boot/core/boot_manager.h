@@ -7,10 +7,16 @@
 #define _BOOT_MANAGER_H_
 
 // Function declarations
+#ifdef __cplusplus
+extern "C" {
+#endif
 void _init(void);
 void _boot(void);
 void switch_mode(int mode);
 void set_stack(unsigned int newstackptr);
+#ifdef __cplusplus
+}
+#endif
 
 // Stack address definitions (these should be defined in SystemConfig.h)
 #ifndef ABT_STACK_ADDR

@@ -1,5 +1,5 @@
 /**
- * @file System/Core/init.c
+ * @file System/Core/init.cpp
  * @brief System initialization and boot
  */
 
@@ -10,6 +10,10 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
+
+extern int main(void);
+
+extern "C" {
 
 extern uint8_t _sbss[];
 extern uint8_t _ebss[];
@@ -30,9 +34,7 @@ extern const uint32_t _init[];
 bool g_system_in_emulator = false;
 uint32_t g_system_symtab_hash = 0;
 
-extern int main(void);
-
-const char __attribute__((section(".sysinfo.data"), used)) system_build_time[] = _TIMEZ_;
+extern const char __attribute__((section(".sysinfo.data"), used)) system_build_time[] = _TIMEZ_;
 
 void _c_init(void) {
     /* Zero .bss */
@@ -51,17 +53,17 @@ void _c_init(void) {
     g_system_symtab_hash = _init[3];
 
     /* Run preinit_array and global C++ constructors */
-    if (__preinit_array_start != NULL && __preinit_array_end != NULL) {
+    if (__preinit_array_start != nullptr && __preinit_array_end != nullptr) {
         for (void (**fn)(void) = __preinit_array_start; fn < __preinit_array_end; fn++) {
-            if (*fn != NULL) {
+            if (*fn != nullptr) {
                 (*fn)();
             }
         }
     }
 
-    if (__ctors_start__ != NULL && __ctors_end__ != NULL) {
+    if (__ctors_start__ != nullptr && __ctors_end__ != nullptr) {
         for (void (**fn)(void) = __ctors_start__; fn < __ctors_end__; fn++) {
-            if (*fn != NULL) {
+            if (*fn != nullptr) {
                 (*fn)();
             }
         }
@@ -75,13 +77,15 @@ void _c_init(void) {
 }
 
 void __libc_fini_array(void) {
-    if (__fini_array_start == NULL || __fini_array_end == NULL) {
+    if (__fini_array_start == nullptr || __fini_array_end == nullptr) {
         return;
     }
-    size_t count = (size_t)(__fini_array_end - __fini_array_start);
+    size_t count = static_cast<size_t>(__fini_array_end - __fini_array_start);
     for (size_t i = count; i > 0; i--) {
-        if (__fini_array_start[i - 1] != NULL) {
+        if (__fini_array_start[i - 1] != nullptr) {
             __fini_array_start[i - 1]();
         }
     }
 }
+
+}  // extern "C"
