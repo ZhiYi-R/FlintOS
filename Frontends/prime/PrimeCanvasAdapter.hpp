@@ -18,11 +18,11 @@ inline constexpr int32_t map_color(flint::gfx::Color c) noexcept {
     case flint::gfx::Color::PillBg:     return kColPillBg;
     case flint::gfx::Color::Border:     return kColBorder;
     case flint::gfx::Color::Muted:      return kColMuted;
-    case flint::gfx::Color::FocusBg:    return kColFocusBg;
+    case flint::gfx::Color::FocusBg:    return kColAccent;
     case flint::gfx::Color::Text:       return kColText;
     case flint::gfx::Color::Ink:        return kColInk;
     case flint::gfx::Color::Black:      return kColBlack;
-    case flint::gfx::Color::Accent:     return kColInk;
+    case flint::gfx::Color::Accent:     return kColAccent;
     case flint::gfx::Color::Curve0:     return kColCurve[0];
     case flint::gfx::Color::Curve1:     return kColCurve[1];
     case flint::gfx::Color::Curve2:     return kColCurve[2];

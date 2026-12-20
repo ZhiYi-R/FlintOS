@@ -6,6 +6,10 @@
  */
 #pragma once
 
+#if defined(FLINT_SDL2_PRIME) && FLINT_SDL2_PRIME
+#include "../Prime/RevC/pal/pal_keymap.hpp"
+#else
+
 namespace flint::pal::keymap::detail {
 
 consteval Keymap make_sdl2_keymap() {
@@ -168,3 +172,5 @@ static_assert(kPlatformKeymap.alpha_char(Key::Vars, true) == 'A');
 static_assert(kPlatformKeymap.calc_action(Key::Num3, true) == CalcAction::ConstPi);
 
 }  // namespace flint::pal::keymap::detail
+
+#endif  // FLINT_SDL2_PRIME

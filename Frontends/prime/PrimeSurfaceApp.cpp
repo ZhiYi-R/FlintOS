@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeSurfaceApp.cpp
- * @brief HP Prime 320x240 RGB565 3D surface plotting frontend in authentic 39GII style.
+ * @brief HP Prime 320x240 RGB565 Paper & Ink 3D surface plotting frontend.
  */
 #include "PrimeSurfaceApp.h"
 #include "PrimeDisplay.hpp"
@@ -9,6 +9,7 @@
 #include "SurfaceState.hpp"
 #include "UI_Language.h"
 #include "input/InputHelpers.hpp"
+#include "pal/caps.hpp"
 #include "pal/input.hpp"
 #include "pal/keymap.hpp"
 #include "pal/os.hpp"
@@ -40,9 +41,9 @@ using ::surface::Point;
 using ::surface::Projection;
 using ::surface::Side;
 
-constexpr int kGraphTop = kContentY;
-constexpr int kGraphBottom = kSoftY - 17;  // leave crisp 16px readout strip above softkeys
-constexpr int kInfoY = kGraphBottom + 1;
+constexpr int kGraphTop = kContentY;       // 22
+constexpr int kGraphBottom = kSoftY - 19;  // 193
+constexpr int kInfoY = kGraphBottom + 1;   // 194
 
 const char *noticeText(SurfaceNotice n) noexcept {
     switch (n) {
@@ -53,6 +54,23 @@ const char *noticeText(SurfaceNotice n) noexcept {
     case SurfaceNotice::HomeHint:    return ui_tr("HOME: return to menu", "按 HOME 返回主菜单");
     case SurfaceNotice::None:
     default:                         return nullptr;
+    }
+}
+
+char digitFromKey(flint::pal::Key key) noexcept {
+    using K = flint::pal::Key;
+    switch (key) {
+    case K::Num0: return '0';
+    case K::Num1: return '1';
+    case K::Num2: return '2';
+    case K::Num3: return '3';
+    case K::Num4: return '4';
+    case K::Num5: return '5';
+    case K::Num6: return '6';
+    case K::Num7: return '7';
+    case K::Num8: return '8';
+    case K::Num9: return '9';
+    default:      return '\0';
     }
 }
 
@@ -81,15 +99,15 @@ struct ScientificPainter {
     static uint16_t shadeTone(int tone) noexcept {
         // SurfacePlot.h encodes elevation tone as 6..14 (0 = hole).
         static constexpr uint16_t kRamp[9] = {
-            rgb565(64, 96, 140),    // lowest valley: deep slate blue
-            rgb565(82, 122, 160),   // slate blue
-            rgb565(96, 148, 168),   // steel cyan
-            rgb565(118, 168, 152),  // muted teal
-            rgb565(156, 182, 138),  // muted sage (mid Z)
-            rgb565(198, 182, 122),  // warm sand
-            rgb565(204, 154, 102),  // ochre
-            rgb565(190, 118, 88),   // muted sienna
-            rgb565(166, 86, 78),    // highest peak: terracotta
+            rgb565(31, 95, 214),    // lowest valley: cobalt blue
+            rgb565(64, 124, 214),
+            rgb565(92, 152, 198),
+            rgb565(120, 174, 168),
+            rgb565(166, 190, 146),  // mid Z: sage
+            rgb565(208, 184, 126),  // warm sand
+            rgb565(220, 148, 96),   // ochre
+            rgb565(218, 108, 72),   // terracotta
+            rgb565(217, 74, 43),    // highest peak: vermilion
         };
         int idx = tone - 6;
         if (idx < 0) idx = 0;
@@ -99,11 +117,10 @@ struct ScientificPainter {
 
     void face(const Point &a, const Point &b, const Point &c, const Point &d,
               int tone, bool edgeX, bool edgeY) {
-        // Fill white in wireframe mode for clean painter's-algorithm hidden-line removal.
-        const uint16_t fill = wire ? kColWhite : shadeTone(tone);
+        const uint16_t fill = wire ? kColPaper : shadeTone(tone);
         fillTri(a, b, c, fill);
         fillTri(a, c, d, fill);
-        const uint16_t ec = wire ? kColInk : rgb565(64, 64, 64);
+        const uint16_t ec = wire ? kColInk : kColMuted;
         disp->drawLine(a.x, a.y, b.x, b.y, ec);
         disp->drawLine(a.x, a.y, d.x, d.y, ec);
         if (edgeX) disp->drawLine(b.x, b.y, c.x, c.y, ec);
@@ -115,31 +132,59 @@ Point sectionPoint(int index, int height) noexcept {
     constexpr int left = 24;
     constexpr int right = kW - 24;
     constexpr int top = kGraphTop + 26;
-    constexpr int bottom = kGraphBottom - 12;
+    constexpr int bottom = kGraphBottom - 14;
     const int x = left + index * (right - left) / (Side - 1);
     const int y = (height == Hole)
-                      ? (kGraphTop + 12)
+                      ? (kGraphTop + 14)
                       : (bottom - (height * (bottom - top) / 255));
     return Point{static_cast<int16_t>(x), static_cast<int16_t>(y)};
 }
 
-void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
-    disp->fillRect(0, kTopY, kW, kTopH, kColInk);
-    disp->drawTextRaw(6, kTopY + 6, 8, kColWhite, -1, "3D");
-    const char *rt = shifted ? "SH  RAD" : "RAD";
-    const int rt_x = kW - disp->measureTextPx(rt, 8) - 6;
-    if (shifted) {
-        disp->fillRect(rt_x - 2, kTopY + 3, 18, 14, kColShift);
-        disp->drawTextCentered(rt_x - 2, kTopY + 6, 18, 8, kColBlack, -1, "SH");
-        disp->drawTextRaw(rt_x + 20, kTopY + 6, 8, kColPillBg, -1, "RAD");
-    } else {
-        disp->drawTextRaw(rt_x, kTopY + 6, 8, kColPillBg, -1, rt);
+void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, const flint::input::StickyModifier &mod) {
+    disp->fillRect(0, kTopY, kW, kTopH, kColPaper);
+    disp->drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
+
+    disp->drawPill(6, kTopY + 3, 28, 16, kColAccent, -1, kColWhite, 12U, "3D", false);
+
+    int rx = kW - 8;
+    const uint32_t sec = flint::pal::power::rtc_get_sec();
+    char cbuf[12];
+    snprintf(cbuf, sizeof(cbuf), "%02lu:%02lu",
+             static_cast<unsigned long>((sec / 3600U) % 24U),
+             static_cast<unsigned long>((sec / 60U) % 60U));
+    rx -= disp->measureTextPx(cbuf, 12U);
+    disp->drawTextRaw(rx, kTopY + 5, 12U, kColInk, -1, cbuf);
+
+    if constexpr (flint::pal::caps().has_battery) {
+        const auto batt = flint::pal::power::battery_status();
+        const uint32_t pct = batt.external_power ? 100U : batteryPercentFromMv(batt.mv);
+        rx -= 8;
+        rx -= 18;
+        disp->drawBatteryIcon(rx, kTopY + 6, pct, batt.external_power, batt.low_battery);
     }
-    const int max_tw = rt_x - 34;
+
+    rx -= 8;
+    const int rad_w = disp->measureTextPx("RAD", 12U);
+    rx -= rad_w;
+    disp->drawTextRaw(rx, kTopY + 5, 12U, kColMuted, -1, "RAD");
+
+    if (mod.has_alpha()) {
+        rx -= 26;
+        disp->drawPill(rx, kTopY + 3, 22, 16, kColAccentSoft, kColAccentBorder,
+                       kColAccent, 8U, mod.alpha() == flint::input::AlphaMode::Upper ? "AZ" : "az", true);
+    }
+    if (mod.has_shift()) {
+        rx -= 26;
+        disp->drawPill(rx, kTopY + 3, 22, 16, kColShift, -1, kColWhite, 8U, "SH", false);
+    }
+
+    const int tx = 40;
+    const int max_tw = rx - 6 - tx;
+    if (max_tw <= 8) return;
     if (st.help()) {
-        disp->drawTextClipped(26, kTopY + 4, max_tw, 12, kColWhite, -1,
-                              st.section() ? ui_tr("Slice controls", "截面切片操作")
-                                           : ui_tr("Surface controls", "3D 曲面操作"));
+        disp->drawTextClippedBold(tx, kTopY + 5, max_tw, 12, kColInk,
+                                  st.section() ? ui_tr("Slice controls", "截面切片操作")
+                                               : ui_tr("Surface controls", "3D 曲面操作"));
     } else if (st.section()) {
         char val[32], title[64];
         const int fixed = st.along_y() ? st.col() : st.row();
@@ -147,20 +192,24 @@ void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
         snprintf(title, sizeof(title), "%s %s",
                  st.along_y() ? ui_tr("Y-Z slice x=", "Y-Z 切片 x=")
                               : ui_tr("X-Z slice y=", "X-Z 切片 y="), val);
-        disp->drawTextClipped(26, kTopY + 4, max_tw, hasNonAscii(title) ? 12 : 8, kColWhite, -1, title);
+        disp->drawTextClippedBold(tx, kTopY + 5, max_tw, 12, kColInk, title);
     } else if (st.editing()) {
-        disp->drawTextClipped(26, kTopY + 4, max_tw, 12, kColWhite, -1, ui_tr("Edit surface", "编辑 3D 曲面"));
+        disp->drawTextClippedBold(tx, kTopY + 5, max_tw, 12, kColInk,
+                                  ui_tr("Edit surface", "编辑 3D 曲面"));
     } else if (st.mesh().busy) {
-        disp->drawTextClipped(26, kTopY + 6, max_tw, 8, kColWhite, -1, st.mesh().next.text);
+        char title[80];
+        snprintf(title, sizeof(title), "z = %s", st.mesh().next.text);
+        disp->drawTextClipped(tx, kTopY + 5, max_tw, 12, kColInk, -1, title);
     } else {
-        disp->drawTextRaw(26, kTopY + 6, 8, kColSurface, -1, "z=");
-        disp->drawTextClipped(38, kTopY + 6, max_tw - 12, 8, kColWhite, -1, st.mesh().shown.text);
+        char title[80];
+        snprintf(title, sizeof(title), "z = %s", st.mesh().shown.text);
+        disp->drawTextClipped(tx, kTopY + 5, max_tw, 12, kColInk, -1, title);
     }
 }
 
 void drawInfoStrip(PrimeDisplay *disp, const SurfaceState &st) {
-    disp->fillRect(0, kInfoY, kW, kSoftY - kInfoY, kColWhite);
-    disp->drawHLine(0, kW - 1, kInfoY - 1, kColGrid);
+    disp->fillRect(0, kInfoY, kW, kSoftY - kInfoY, kColPaper);
+    disp->drawHLine(0, kW - 1, kInfoY - 1, kColBorder);
     if (st.trace() || st.section()) {
         double x = 0.0, y = 0.0, z = 0.0;
         int h = Hole;
@@ -171,50 +220,54 @@ void drawInfoStrip(PrimeDisplay *disp, const SurfaceState &st) {
         if (valid) calc_decimal::format(zs, z, 6);
         snprintf(buf, sizeof(buf), "x=%s  y=%s  z=%s",
                  xs, ys, valid ? zs : ui_tr("undefined", "无定义"));
-        disp->drawTextClipped(6, kInfoY + 4, kW - 12, hasNonAscii(buf) ? 12 : 8, kColInk, -1, buf);
+        disp->drawTextClipped(8, kInfoY + 3, kW - 16, 12, kColInk, -1, buf);
     } else {
         const Camera &view = st.view();
         char angle[32];
         snprintf(angle, sizeof(angle), "A%d E%d %d%%",
                  view.azimuth * 15, view.elevation * 15, view.zoom * 25);
-        disp->drawTextRaw(6, kInfoY + 4, 8, kColInk, -1, angle);
-        disp->drawTextRight(kW - 6, kInfoY + 4, 8, kColMuted, -1, st.limits());
+        disp->drawTextRaw(8, kInfoY + 3, 12, kColInk, -1, angle);
+        disp->drawTextRight(kW - 8, kInfoY + 3, 12, kColMuted, -1, st.limits());
     }
 }
 
-void drawEdit(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
+void drawEdit(PrimeDisplay *disp, const SurfaceState &st, bool shifted, int pressed_sk) {
     const auto &lbl = flint::pal::keymap::labels();
-    disp->drawTextRaw(12, kContentY + 26, 12, kColInk, -1, "z =");
-    const int bx = 40, by = kContentY + 18, bw = kW - 52, bh = 28;
+    disp->drawTextBold(12, kContentY + 26, 12, kColInk, "z =");
+    const int bx = 42, by = kContentY + 18, bw = kW - 54, bh = 28;
     const bool replace = st.replace();
-    disp->drawRect(bx, by, bw, bh, kColInk, replace ? kColFocusBg : kColWhite);
-    const uint16_t fg = replace ? kColWhite : kColInk;
-    disp->drawTextClipped(bx + 8, by + 8, bw - 16, 12, fg, -1, st.draft());
+    disp->drawRoundRectThick(bx, by, bw, bh, 4, kColAccent, replace ? kColAccentSoft : kColWhite);
+    disp->drawTextClipped(bx + 8, by + 8, bw - 16, 12, replace ? kColAccentDark : kColInk, -1, st.draft());
     if (!replace) {
         const int cx = bx + 8 + st.caret() * 6;
-        if (cx < bx + bw - 6) disp->drawVLine(cx, by + 5, by + bh - 6, kColInk);
+        if (cx < bx + bw - 6) {
+            disp->drawVLine(cx, by + 5, by + bh - 6, kColAccent);
+            disp->drawVLine(cx + 1, by + 5, by + bh - 6, kColAccent);
+        }
     }
-    const bool zh = ui_is_zh();
-    disp->drawTextClipped(14, kContentY + 62, kW - 28, zh ? 12 : 8, kColText, -1,
-                          replace ? ui_tr("Type to replace; Left/Right to edit", "输入即替换；按左右键进入微调")
-                                  : ui_tr("Arrows: move   UP/DOWN: start/end", "左右:移动光标  上下:跳至首尾"));
-    disp->drawTextClipped(14, kContentY + 84, kW - 28, zh ? 12 : 8, kColMuted, -1,
-                          ui_tr("Use x*y, x^2, sin(x), sqrt(x+y)", "示例: x*y, x^2, sin(x), sqrt(x+y)"));
+
+    disp->drawRoundRectR(12, kContentY + 58, kW - 24, 114, 4, kColBorder, kColWhite);
+    disp->drawTextClipped(22, kContentY + 70, kW - 44, 12, kColText, -1,
+                          replace ? ui_tr("Type to replace; L/R to edit", "输入即替换；按左右键进入微调")
+                                  : ui_tr("Arrows: move | Up/Dn: ends", "左右:移动光标 | 上下:跳至首尾"));
+    disp->drawTextClipped(22, kContentY + 94, kW - 44, 12, kColMuted, -1,
+                          ui_tr("Ex: x*y, x^2, sin(x), sqrt(x+y)", "示例: x*y, x^2, sin(x), sqrt(x+y)"));
     char hint1[64], hint2[64];
-    snprintf(hint1, sizeof(hint1), "%s: exp   SH++/-: abs   %s: pi", lbl.exp_combo, lbl.pi_key);
+    snprintf(hint1, sizeof(hint1), "%s: exp | SH++/-: abs | %s: pi", lbl.exp_combo, lbl.pi_key);
     snprintf(hint2, sizeof(hint2),
-             zh ? "弧度制  %s:绘图  %s:返回" : "Use radians.  %s: plot   %s: back",
+             ui_is_zh() ? "弧度制 | %s: 绘图 | %s: 返回" : "Radians | %s: plot | %s: back",
              lbl.enter, lbl.on);
-    disp->drawTextClipped(14, kContentY + 106, kW - 28, 8, kColMuted, -1, hint1);
-    disp->drawTextClipped(14, kContentY + 128, kW - 28, zh ? 12 : 8, kColMuted, -1, hint2);
+    disp->drawTextClipped(22, kContentY + 118, kW - 44, 8, kColMuted, -1, hint1);
+    disp->drawTextClipped(22, kContentY + 140, kW - 44, 12, kColMuted, -1, hint2);
 
     const char *soft[6] = {"x", "y", shifted ? "abs" : "sqrt",
                            ui_tr("Clear", "清空"), ui_tr("Draw", "绘图"), ui_tr("Back", "返回")};
-    disp->drawSoftkeyBar(soft, 4);
+    disp->drawSoftkeyBar(soft, 4, false, pressed_sk, -1);
 }
 
-void drawSection(PrimeDisplay *disp, const SurfaceState &st) {
-    disp->drawRect(18, kGraphTop + 10, kW - 36, kGraphBottom - kGraphTop - 16, kColBorder, kColWhite);
+void drawSection(PrimeDisplay *disp, const SurfaceState &st, int pressed_sk) {
+    disp->drawRoundRectR(16, kGraphTop + 8, kW - 32, kGraphBottom - kGraphTop - 16, 4,
+                         kColBorder, kColWhite);
     const int zero_y = sectionPoint(0, 128).y;
     disp->drawHLine(24, kW - 24, zero_y, kColGrid);
 
@@ -229,9 +282,10 @@ void drawSection(PrimeDisplay *disp, const SurfaceState &st) {
             continue;
         }
         if (prev_x >= 0 && st.section_joins(i)) {
-            disp->drawLine(prev_x, prev_y, pt.x, pt.y, kColCurve[0]);
+            disp->drawLineThick(prev_x, prev_y, pt.x, pt.y, kColCurve[0]);
         } else {
             disp->drawPoint(pt.x, pt.y, kColCurve[0]);
+            disp->drawPoint(pt.x, pt.y + 1, kColCurve[0]);
         }
         prev_x = pt.x; prev_y = pt.y;
     }
@@ -240,29 +294,31 @@ void drawSection(PrimeDisplay *disp, const SurfaceState &st) {
     int h = Hole;
     if (st.eval_traced(x, y, z, h)) {
         const Point pt = sectionPoint(st.along_y() ? st.row() : st.col(), h);
-        disp->drawRect(pt.x - 3, pt.y - 3, 7, 7, kColInk, kColWhite);
-        disp->drawPoint(pt.x, pt.y, kColInk);
+        disp->drawRoundRectR(pt.x - 4, pt.y - 4, 9, 9, 2, kColWhite, kColWhite);
+        disp->drawRoundRectR(pt.x - 3, pt.y - 3, 7, 7, 2, kColAccent, kColWhite);
+        disp->fillRect(pt.x - 1, pt.y - 1, 3, 3, kColAccent);
     }
     drawInfoStrip(disp, st);
     const char *soft[6] = {
-        st.along_y() ? "X-Z" : "[X-Z]",
-        st.along_y() ? "[Y-Z]" : "Y-Z",
+        "X-Z", "Y-Z",
         ui_tr("First", "首点"), ui_tr("Last", "末点"),
         ui_tr("Trace", "追踪"), ui_tr("Back", "返回"),
     };
-    disp->drawSoftkeyBar(soft, st.along_y() ? 1 : 0);
+    disp->drawSoftkeyBar(soft, st.along_y() ? 1 : 0, false, pressed_sk, -1);
 }
 
-void drawHelp(PrimeDisplay *disp, const SurfaceState &st) {
+void drawHelp(PrimeDisplay *disp, int pressed_sk) {
     const auto &lbl = flint::pal::keymap::labels();
     const bool zh = ui_is_zh();
-    char r6[56], r7[56];
-    snprintf(r6, sizeof(r6), zh ? "%s:返回 %s:主页 %s:计算" : "%s:back %s:menu %s:Calc", lbl.on, lbl.home, lbl.apps);
-    snprintf(r7, sizeof(r7), zh ? "%s: 2D 截面切片  触控栏:追踪/软键" : "%s: 2D slice  Touch bar: Trace/Softkeys", lbl.plot);
+    char r6[64], r7[64];
+    snprintf(r6, sizeof(r6), zh ? "%s:返回  %s:主页  %s:计算" : "%s:back  %s:menu  %s:Calc",
+             lbl.on, lbl.home, lbl.apps);
+    snprintf(r7, sizeof(r7), zh ? "%s: 2D 截面切片  底部栏: 追踪/软键" : "%s: 2D slice  Bar: Trace/Softkeys",
+             lbl.plot);
     const char *rows_en[8] = {
         "Orbit: Drag/Arrows  Zoom:+/-  BS:reset",
         "4/6: turn 90 deg  2/8: low/high view",
-        "Touch bar: Trace (L/R x, U/D y)",
+        "Bar: Trace (L/R x, U/D y)",
         "Num: XY +/-1..16; Z auto-scaled",
         "Symb: edit  Templ: demo  Menu: mesh/shade",
         "Type * for x*y. Radians.",
@@ -271,38 +327,46 @@ void drawHelp(PrimeDisplay *disp, const SurfaceState &st) {
     const char *rows_zh[8] = {
         "拖拽/方向键:旋转  +/-:缩放  BS:复位",
         "4/6:水平转90度  2/8:最小/大俯仰",
-        "触控栏:追踪顶点 (左右改x 上下改y)",
+        "底部栏:追踪顶点 (左右改x 上下改y)",
         "Num:量程 +/-1,2,4,8,16  Z轴自动",
         "Symb:编辑  Templ:演示  Menu:网格/着色",
         "乘法请写 * (如 x*y)，固定弧度制",
         r6, r7,
     };
+    disp->drawRoundRectR(10, kContentY + 6, kW - 20, kContentH - 12, 4, kColBorderStrong, kColWhite);
     for (int i = 0; i < 8; ++i) {
-        disp->drawTextClipped(14, kContentY + 14 + i * 22, kW - 28, zh ? 12 : 8, kColText, -1,
+        disp->drawTextClipped(18, kContentY + 14 + i * 21, kW - 36, zh ? 12 : 8, kColText, -1,
                               zh ? rows_zh[i] : rows_en[i]);
     }
     const char *soft[6] = {"", "", "", "", "", ui_tr("Close", "关闭")};
-    disp->drawSoftkeyBar(soft, 5);
+    disp->drawSoftkeyBar(soft, -1, false, pressed_sk, -1);
 }
 
-void drawSurface(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
-    drawTopBar(disp, st, shifted);
-    disp->fillRect(0, kContentY, kW, kContentH, kColWhite);
+void drawSurface(PrimeDisplay *disp, const SurfaceState &st, const flint::input::StickyModifier &mod, int pressed_sk) {
+    const bool shifted = mod.has_shift();
+    drawTopBar(disp, st, mod);
+    disp->fillRect(0, kContentY, kW, kContentH, kColPaper);
 
     if (st.mesh().busy) {
-        disp->drawTextCentered(0, kContentY + 56, kW, 12, kColInk, -1,
-                               ui_tr("Building 25 x 25 surface", "正在生成 25x25 曲面"));
-        disp->drawProgressBar(40, kContentY + 84, kW - 80, 12, static_cast<uint32_t>(100 * st.mesh().row / Side));
-        disp->drawTextCentered(0, kContentY + 114, kW, 8, kColMuted, -1,
-                               ui_tr("Esc: cancel", "Esc: 取消"));
+        const int cw = 256, ch = 104;
+        const int cx = (kW - cw) / 2;
+        const int cy = kContentY + (kContentH - ch) / 2;
+        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorderStrong, kColWhite);
+        disp->fillRect(cx + 3, cy + 1, cw - 6, 2, kColAccent);
+        disp->drawTextCenteredBold(cx + 12, cy + 20, cw - 24, 12, kColInk,
+                                   ui_tr("Building 25 x 25 surface", "正在生成 25x25 曲面"));
+        disp->drawProgressBar(cx + 24, cy + 48, cw - 48, 12,
+                              static_cast<uint32_t>(100 * st.mesh().row / Side));
+        disp->drawTextCentered(cx + 12, cy + 74, cw - 24, 12, kColMuted, -1,
+                               ui_tr("Esc to cancel", "按 Esc 取消"));
         const char *soft[6] = {"", "", "", "", "", ui_tr("Cancel", "取消")};
-        disp->drawSoftkeyBar(soft, 5);
+        disp->drawSoftkeyBar(soft, -1, false, pressed_sk, -1);
     } else if (st.help()) {
-        drawHelp(disp, st);
+        drawHelp(disp, pressed_sk);
     } else if (st.section()) {
-        drawSection(disp, st);
+        drawSection(disp, st, pressed_sk);
     } else if (st.editing()) {
-        drawEdit(disp, st, shifted);
+        drawEdit(disp, st, shifted, pressed_sk);
     } else if (st.mesh().ready) {
         disp->setClip(0, kGraphTop, kW - 1, kGraphBottom);
         ScientificPainter painter{disp, st.wire()};
@@ -313,8 +377,9 @@ void drawSurface(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
             if (st.eval_traced(x, y, z, h)) {
                 Projection proj(st.view(), kW, kGraphTop + 4, kGraphBottom - 4);
                 const Point pt = proj.point(st.col(), st.row(), h);
-                disp->drawRoundRect(pt.x - 4, pt.y - 4, 9, 9, kColBlack, kColWhite);
-                disp->fillRect(pt.x - 1, pt.y - 1, 3, 3, kColBlack);
+                disp->drawRoundRectR(pt.x - 5, pt.y - 5, 11, 11, 2, kColWhite, kColWhite);
+                disp->drawRoundRectR(pt.x - 4, pt.y - 4, 9, 9, 2, kColAccent, kColWhite);
+                disp->fillRect(pt.x - 1, pt.y - 1, 3, 3, kColAccent);
             }
         }
         disp->resetClip();
@@ -327,12 +392,11 @@ void drawSurface(PrimeDisplay *disp, const SurfaceState &st, bool shifted) {
             shifted ? ui_tr("Slice", "切片") : st.trace() ? ui_tr("Orbit", "旋转") : ui_tr("Trace", "追踪"),
             st.trace() ? ui_tr("Back", "返回") : ui_tr("Home", "主页"),
         };
-        disp->drawSoftkeyBar(soft, st.trace() ? 4 : -1);
+        disp->drawSoftkeyBar(soft, st.trace() ? 4 : -1, false, pressed_sk, -1);
     }
 
     if (const char *msg = noticeText(st.notice())) {
-        disp->fillRect(0, kSoftY - 18, kW, 18, kColInk);
-        disp->drawTextClipped(8, kSoftY - 14, kW - 16, hasNonAscii(msg) ? 12 : 8, kColWhite, -1, msg);
+        disp->drawToast(msg);
     }
     disp->flush();
 }
@@ -375,9 +439,11 @@ SurfaceCommand translateEditKey(flint::pal::Key key, bool shifted, flint::input:
     case K::Abc:       return SurfaceCommand::insert("y");
     case K::Num3:      return SurfaceCommand::insert(shifted ? "pi" : "3");
     default: {
-        if (key >= K::Num0 && key <= K::Num9) {
+        const char digit = digitFromKey(key);
+        if (digit != '\0') {
             static char d[2];
-            d[0] = static_cast<char>('0' + (static_cast<int>(key) - static_cast<int>(K::Num0)));
+            d[0] = digit;
+            d[1] = '\0';
             return SurfaceCommand::insert(d);
         }
         if (mod.alpha() != flint::input::AlphaMode::None) {
@@ -385,12 +451,46 @@ SurfaceCommand translateEditKey(flint::pal::Key key, bool shifted, flint::input:
             if (ch >= 'a' && ch <= 'z') {
                 static char s[2];
                 s[0] = ch;
+                s[1] = '\0';
                 return SurfaceCommand::insert(s);
             }
         }
         return SurfaceCommand::simple(SurfaceCmdKind::None);
     }
     }
+}
+
+SurfaceExit dispatchSurfaceSoftkey(SurfaceState &st, int sk, bool shifted) {
+    if (st.mesh().busy) {
+        if (sk == 5) return st.dispatch(SurfaceCommand::simple(SurfaceCmdKind::Cancel)).exit;
+        return SurfaceExit::Running;
+    }
+    if (st.help()) {
+        if (sk == 5) return st.dispatch(SurfaceCommand::simple(SurfaceCmdKind::HelpClose)).exit;
+        return SurfaceExit::Running;
+    }
+    if (st.editing()) {
+        const SurfaceCmdKind k[6] = {
+            SurfaceCmdKind::EditInsert, SurfaceCmdKind::EditInsert, SurfaceCmdKind::EditInsert,
+            SurfaceCmdKind::EditClear, SurfaceCmdKind::EditSubmit, SurfaceCmdKind::EditCancel,
+        };
+        const char *t[3] = {"x", "y", shifted ? "abs(" : "sqrt("};
+        SurfaceCommand cmd = (sk < 3) ? SurfaceCommand::insert(t[sk]) : SurfaceCommand::simple(k[sk]);
+        return st.dispatch(cmd).exit;
+    }
+    if (st.section()) {
+        const SurfaceCmdKind k[6] = {
+            SurfaceCmdKind::SectionAxisX, SurfaceCmdKind::SectionAxisY, SurfaceCmdKind::SectionFirst,
+            SurfaceCmdKind::SectionLast, SurfaceCmdKind::SectionToTrace, SurfaceCmdKind::ToggleSection,
+        };
+        return st.dispatch(SurfaceCommand::simple(k[sk])).exit;
+    }
+    const SurfaceCmdKind k[6] = {
+        SurfaceCmdKind::BeginEdit, SurfaceCmdKind::NextDemo, SurfaceCmdKind::ToggleWire,
+        SurfaceCmdKind::CycleRange, shifted ? SurfaceCmdKind::ToggleSection : SurfaceCmdKind::ToggleTrace,
+        st.trace() ? SurfaceCmdKind::ToggleTrace : SurfaceCmdKind::ExitHome,
+    };
+    return st.dispatch(SurfaceCommand::simple(k[sk])).exit;
 }
 
 }  // namespace
@@ -403,12 +503,18 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
     auto *st = new (raw) SurfaceState();
     st->init();
     flint::input::StickyModifier mod;
+    TouchTracker touch;
     SurfaceExit exit_state = SurfaceExit::Running;
-    int last_tx = -1, last_ty = -1, drag_x = 0, drag_y = 0;
-
-    drawSurface(disp, *st, false);
+    int drag_x = 0, drag_y = 0;
+    bool needs_redraw = true;
 
     while (exit_state == SurfaceExit::Running) {
+        if (needs_redraw) {
+            st->clear_dirty();
+            drawSurface(disp, *st, mod, touch.pressed_softkey);
+            needs_redraw = false;
+        }
+
         flint::pal::sysinfo::poll_events();
         if (flint::pal::power::should_quit()) { exit_state = SurfaceExit::Shutdown; break; }
         flint::pal::os::check_ui_suspend_point();
@@ -418,14 +524,21 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
             if (!kev.pressed) continue;
             SystemNotifyUserActivity();
             using K = flint::pal::Key;
-            if (kev.key == K::Shift) { mod.toggle_primary_shift(); st->clear_dirty(); drawSurface(disp, *st, mod.has_shift()); continue; }
-            if (kev.key == K::Alpha) { mod.cycle_alpha(); continue; }
+            if (kev.key == K::Shift) { mod.toggle_primary_shift(); needs_redraw = true; continue; }
+            if (kev.key == K::Alpha) { mod.cycle_alpha(); needs_redraw = true; continue; }
             const bool sh = mod.has_shift();
             if (sh && kev.key == K::On) { exit_state = SurfaceExit::Shutdown; break; }
             if (kev.key == K::Apps || kev.key == K::Cas) { exit_state = SurfaceExit::Calc; break; }
 
             SurfaceCommand cmd = SurfaceCommand::simple(SurfaceCmdKind::None);
-            if (st->editing()) {
+            if (st->mesh().busy) {
+                if (kev.key == K::F6 || kev.key == K::Esc || kev.key == K::On) {
+                    cmd = SurfaceCommand::simple(SurfaceCmdKind::Cancel);
+                } else if (kev.key == K::Home) {
+                    cmd = SurfaceCommand::simple(SurfaceCmdKind::ExitHome);
+                }
+                if (sh) mod.consume_shift();
+            } else if (st->editing()) {
                 cmd = translateEditKey(kev.key, sh, mod);
                 if (sh) mod.consume_shift();
             } else if (st->help()) {
@@ -466,6 +579,7 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
             }
             if (cmd.kind != SurfaceCmdKind::None) {
                 exit_state = st->dispatch(cmd).exit;
+                needs_redraw = true;
             }
         }
 
@@ -473,46 +587,55 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
         while (exit_state == SurfaceExit::Running && flint::pal::touch::pop_event(tev)) {
             SystemNotifyUserActivity();
             if (tev.kind == flint::pal::TouchKind::Down) {
+                touch.reset();
+                touch.active = true;
+                touch.start_x = touch.last_x = tev.x;
+                touch.start_y = touch.last_y = tev.y;
                 const int sk = PrimeDisplay::hitTestSoftkey(tev.x, tev.y);
                 if (sk >= 0) {
-                    if (st->editing()) {
-                        const SurfaceCmdKind k[6] = {
-                            SurfaceCmdKind::EditInsert, SurfaceCmdKind::EditInsert, SurfaceCmdKind::EditInsert,
-                            SurfaceCmdKind::EditClear, SurfaceCmdKind::EditSubmit, SurfaceCmdKind::EditCancel,
-                        };
-                        const char *t[3] = {"x", "y", mod.has_shift() ? "abs(" : "sqrt("};
-                        SurfaceCommand cmd = (sk < 3) ? SurfaceCommand::insert(t[sk]) : SurfaceCommand::simple(k[sk]);
-                        exit_state = st->dispatch(cmd).exit;
-                    } else if (st->section()) {
-                        const SurfaceCmdKind k[6] = {
-                            SurfaceCmdKind::SectionAxisX, SurfaceCmdKind::SectionAxisY, SurfaceCmdKind::SectionFirst,
-                            SurfaceCmdKind::SectionLast, SurfaceCmdKind::SectionToTrace, SurfaceCmdKind::ToggleSection,
-                        };
-                        exit_state = st->dispatch(SurfaceCommand::simple(k[sk])).exit;
-                    } else {
-                        const SurfaceCmdKind k[6] = {
-                            SurfaceCmdKind::BeginEdit, SurfaceCmdKind::NextDemo, SurfaceCmdKind::ToggleWire,
-                            SurfaceCmdKind::CycleRange, mod.has_shift() ? SurfaceCmdKind::ToggleSection : SurfaceCmdKind::ToggleTrace,
-                            st->trace() ? SurfaceCmdKind::ToggleTrace : SurfaceCmdKind::ExitHome,
-                        };
-                        exit_state = st->dispatch(SurfaceCommand::simple(k[sk])).exit;
-                    }
-                    last_tx = -1;
+                    touch.pressed_softkey = sk;
+                    needs_redraw = true;
                 } else {
-                    last_tx = tev.x; last_ty = tev.y; drag_x = drag_y = 0;
+                    drag_x = drag_y = 0;
                 }
-            } else if (tev.kind == flint::pal::TouchKind::Move && last_tx >= 0 && !st->editing() && !st->section()) {
-                drag_x += tev.x - last_tx;
-                drag_y += tev.y - last_ty;
-                last_tx = tev.x; last_ty = tev.y;
-                if (abs(drag_x) >= 16 || abs(drag_y) >= 16) {
-                    const int dx = drag_x / 16, dy = drag_y / 16;
-                    drag_x -= dx * 16; drag_y -= dy * 16;
-                    exit_state = st->dispatch(SurfaceCommand::move(
-                        SurfaceCmdKind::Orbit, static_cast<int8_t>(dx), static_cast<int8_t>(dy))).exit;
+            } else if (tev.kind == flint::pal::TouchKind::Move && touch.active) {
+                const int dx = tev.x - touch.last_x;
+                const int dy = tev.y - touch.last_y;
+                touch.last_x = tev.x;
+                touch.last_y = tev.y;
+                if (touch.pressed_softkey >= 0) {
+                    if (abs(tev.x - touch.start_x) > 8 || abs(tev.y - touch.start_y) > 8 ||
+                        PrimeDisplay::hitTestSoftkey(tev.x, tev.y) != touch.pressed_softkey) {
+                        touch.pressed_softkey = -1;
+                        touch.dragging = true;
+                        needs_redraw = true;
+                    }
+                } else if (!st->editing() && !st->section() && !st->help() && !st->mesh().busy &&
+                           touch.start_y >= kGraphTop && touch.start_y <= kGraphBottom) {
+                    drag_x += dx;
+                    drag_y += dy;
+                    if (abs(drag_x) >= 14 || abs(drag_y) >= 14) {
+                        const int ox = drag_x / 14;
+                        const int oy = drag_y / 14;
+                        drag_x -= ox * 14;
+                        drag_y -= oy * 14;
+                        exit_state = st->dispatch(SurfaceCommand::move(
+                            SurfaceCmdKind::Orbit, static_cast<int8_t>(ox), static_cast<int8_t>(oy))).exit;
+                        needs_redraw = true;
+                    }
                 }
             } else if (tev.kind == flint::pal::TouchKind::Up) {
-                last_tx = -1;
+                const int was_sk = touch.pressed_softkey;
+                const bool was_drag = touch.dragging;
+                touch.reset();
+                if (was_sk >= 0) {
+                    needs_redraw = true;
+                    if (!was_drag && PrimeDisplay::hitTestSoftkey(tev.x, tev.y) == was_sk) {
+                        const bool sh = mod.has_shift();
+                        exit_state = dispatchSurfaceSoftkey(*st, was_sk, sh);
+                        if (sh) mod.consume_shift();
+                    }
+                }
             }
         }
 
@@ -521,8 +644,7 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
             st->advance();
         }
         if (st->dirty() != flint::surface::kDirtyNone) {
-            st->clear_dirty();
-            drawSurface(disp, *st, mod.has_shift());
+            needs_redraw = true;
         }
         if (st->mesh().busy) flint::pal::os::yield_tick();
         else flint::pal::os::sleep_ms(16);

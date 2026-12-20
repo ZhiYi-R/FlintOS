@@ -184,6 +184,14 @@ constexpr flint::pal::Key map_sdl_key(SDL_Keycode sym) noexcept {
     case SDLK_F4: return K::F4;
     case SDLK_F5: return K::F5;
     case SDLK_F6: return K::F6;
+#if defined(FLINT_SDL2_PRIME) && FLINT_SDL2_PRIME
+    case SDLK_F7: return K::Menu;
+    case SDLK_F8: return K::Help;
+    case SDLK_F9: return K::Cas;
+    case SDLK_F10: return K::Template;
+    case SDLK_SPACE: return K::Space;
+    case SDLK_e: return K::Eex;
+#endif
     case SDLK_UP: return K::Up;
     case SDLK_RIGHT: return K::Right;
     case SDLK_LEFT: return K::Left;
@@ -271,7 +279,7 @@ struct KeyNameEntry {
     flint::pal::Key key;
 };
 
-inline constexpr std::array<KeyNameEntry, 81> kKeyNames{{
+inline constexpr KeyNameEntry kKeyNames[] = {
     {"f1", flint::pal::Key::F1},
     {"f2", flint::pal::Key::F2},
     {"f3", flint::pal::Key::F3},
@@ -353,7 +361,15 @@ inline constexpr std::array<KeyNameEntry, 81> kKeyNames{{
     {"negative", flint::pal::Key::Negative},
     {"neg", flint::pal::Key::Negative},
     {"enter", flint::pal::Key::Enter},
-}};
+    {"help", flint::pal::Key::Help},
+    {"cas", flint::pal::Key::Cas},
+    {"menu", flint::pal::Key::Menu},
+    {"template", flint::pal::Key::Template},
+    {"templ", flint::pal::Key::Template},
+    {"eex", flint::pal::Key::Eex},
+    {"space", flint::pal::Key::Space},
+    {"prime_esc", flint::pal::Key::Esc},
+};
 
 constexpr flint::pal::Key parse_key_name(std::string_view name) noexcept {
     if (ascii_ieq(name, "on") || ascii_ieq(name, "esc")) {

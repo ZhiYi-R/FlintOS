@@ -28,7 +28,7 @@ ARM_CPU_FLAGS = [
 PLOT_DEFINES = [
     "CALC_PLOT_MAX_SAMPLES=320",
     "CALC_PLOT_IMPL_W=320",
-    "CALC_PLOT_IMPL_H=198",
+    "CALC_PLOT_IMPL_H=190",
 ]
 
 cjk_font_h = core_info["make_cjk_header"](
@@ -184,6 +184,8 @@ link_env.Append(
         "-Wl,--gc-sections",
         "-Wl,--no-warn-rwx-segments",
         f"-Wl,-Map,{map_file.abspath}",
+        "-Wl,-u,_printf_float",
+        "-Wl,-u,_scanf_float",
     ],
     _LIBFLAGS=[
         "-Wl,--start-group",

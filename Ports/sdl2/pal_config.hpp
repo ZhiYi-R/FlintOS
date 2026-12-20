@@ -48,11 +48,11 @@ inline constexpr Caps kPlatformCaps{
         .palette       = kDefaultGray4Palette,
         .layout        = {
             .topbar_y      = 0,
-            .topbar_h      = 20,
-            .content_y     = 20,
-            .content_h     = 198,
-            .softkey_y     = 218,
-            .softkey_h     = 22,
+            .topbar_h      = 22,
+            .content_y     = 22,
+            .content_h     = 190,
+            .softkey_y     = 212,
+            .softkey_h     = 28,
             .softkey_count = 6,
         },
         .contrast      = {

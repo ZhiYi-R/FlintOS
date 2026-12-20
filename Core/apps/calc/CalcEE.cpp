@@ -225,10 +225,24 @@ static bool isBlankStr(const char *s) {
     return *s == '\0';
 }
 
+static bool hasIsolatedImagI(const char *s) {
+    if (s == NULL) return false;
+    size_t len = strlen(s);
+    for (size_t i = 0; i < len; i++) {
+        if (s[i] == 'i' &&
+            (i == 0U || !isIdentChar(s[i - 1U])) &&
+            (i + 1U >= len || !isIdentChar(s[i + 1U]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool substEqSymbols(const char *rhs,
                            const EeFormulaEntry *entry,
                            const char vals[EE_MAX_PARAMS][48],
                            int skip_idx,
+                           const char *target_placeholder,
                            char *out, size_t cap) {
     size_t pos = 0;
     out[0] = '\0';
@@ -237,13 +251,17 @@ static bool substEqSymbols(const char *rhs,
 
     while (i < rlen) {
         if (isIdentStart(rhs[i])) {
+            if ((rhs[i] == 'e' || rhs[i] == 'E') && i > 0U && isdigit((unsigned char)rhs[i - 1U])) {
+                if (!appendChar(out, cap, &pos, rhs[i])) return false;
+                i++;
+                continue;
+            }
             size_t start = i;
             while (i < rlen && isIdentChar(rhs[i])) i++;
             size_t tok_len = i - start;
 
             int matched = -1;
             for (int k = 0; k < entry->param_count; k++) {
-                if (k == skip_idx) continue;
                 const char *sym = entry->params[k].sym;
                 if (sym != NULL && strlen(sym) == tok_len &&
                     memcmp(rhs + start, sym, tok_len) == 0) {
@@ -251,7 +269,9 @@ static bool substEqSymbols(const char *rhs,
                     break;
                 }
             }
-            if (matched >= 0) {
+            if (matched == skip_idx && target_placeholder != NULL) {
+                if (!appendStr(out, cap, &pos, target_placeholder)) return false;
+            } else if (matched >= 0 && matched != skip_idx) {
                 if (!appendChar(out, cap, &pos, '(')) return false;
                 if (!appendStr(out, cap, &pos, vals[matched])) return false;
                 if (!appendChar(out, cap, &pos, ')')) return false;
@@ -365,8 +385,9 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
 
     if (out_target_idx != NULL) *out_target_idx = target;
 
-    char rhs_sub[168];
-    if (!substEqSymbols(entry->expr, entry, vals, target, rhs_sub, sizeof(rhs_sub))) {
+    char rhs_sub[224];
+    if (!substEqSymbols(entry->expr, entry, vals, target, (target == 0) ? NULL : "eevar",
+                        rhs_sub, sizeof(rhs_sub))) {
         setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
         return false;
     }
@@ -380,8 +401,9 @@ bool calcEeBuildSolveExpr(const EeFormulaEntry *entry,
         return true;
     }
 
-    int n = snprintf(expr_out, expr_cap, "approx(solve((%s)=(%s),%s))",
-                     vals[0], rhs_sub, entry->params[target].sym);
+    const char *solver = (hasIsolatedImagI(vals[0]) || hasIsolatedImagI(rhs_sub)) ? "csolve" : "solve";
+    int n = snprintf(expr_out, expr_cap, "approx(%s(evalf((%s)=(%s)),eevar))",
+                     solver, vals[0], rhs_sub);
     if (n < 0 || (size_t)n >= expr_cap) {
         setErr(err_out, err_cap, chinese ? "表达式过长" : "Expr too long");
         return false;
@@ -545,7 +567,8 @@ void calcEeFormatResult(const EeFormulaEntry *entry,
     const char *unit = has_target ? entry->params[target_idx].unit : "";
     const bool prefer_pos = (entry->flags & EE_FLAG_POSITIVE_SOL) != 0U;
 
-    if (strcmp(raw_giac_output, "[]") == 0 || strcmp(raw_giac_output, "list[]") == 0) {
+    if (strcmp(raw_giac_output, "[]") == 0 || strcmp(raw_giac_output, "list[]") == 0 ||
+        strcmp(raw_giac_output, "[undef]") == 0 || strcmp(raw_giac_output, "list[undef]") == 0) {
         if (banner_out != NULL) {
             snprintf(banner_out, banner_cap, "%s", chinese ? "无实数解" : "No real solution");
         }

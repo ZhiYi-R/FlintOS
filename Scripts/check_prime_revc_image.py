@@ -133,6 +133,13 @@ def check_os(elf_path: str, rom_path: str) -> int:
         return 1
 
     syms = read_symbols(elf_path)
+    missing_float = [name for name in ("_printf_float", "_scanf_float") if name not in syms]
+    if missing_float:
+        print(
+            f"FAIL: missing required newlib-nano float symbols: {', '.join(missing_float)}",
+            file=sys.stderr,
+        )
+        return 1
     bss_start = syms.get("__bss_start", 0)
     bss_end = syms.get("__bss_end", 0)
     heap_start = syms.get("__HEAP_START", 0)

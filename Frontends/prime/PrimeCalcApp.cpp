@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeCalcApp.cpp
- * @brief HP Prime 320x240 RGB565 Calc frontend in authentic HP 39GII style.
+ * @brief HP Prime 320x240 RGB565 Paper & Ink Calc, Symb, and Table frontend.
  */
 #include "PrimeCalcApp.h"
 #include "PrimeCalcInternal.hpp"
@@ -10,6 +10,7 @@
 #include "CalcSysPlot.h"
 #include "SystemConfig.h"
 #include "UI_Language.h"
+#include "pal/caps.hpp"
 #include "pal/display.hpp"
 #include "pal/input.hpp"
 #include "pal/keymap.hpp"
@@ -40,23 +41,40 @@ using flint::input::AlphaMode;
 using flint::input::CalcEvent;
 using flint::input::CalcEventKind;
 
+// Touch item encoding for Calc/Symb/Table non-popup screens.
+constexpr int kItemHistBase  = 1000;  // + hist_rects index
+constexpr int kItemSymbBase  = 2000;  // + slot 0..3
+constexpr int kItemTableBase = 3000;  // + visible row 0..6
+constexpr int kItemEditor    = 4000;
+
+// Standardized Symb & Table layout constants (content y=22..211).
+constexpr int kSymbX     = 8;
+constexpr int kSymbY0    = kContentY + 8;
+constexpr int kSymbW     = kW - 16;
+constexpr int kSymbH     = 40;
+constexpr int kSymbPitch = 44;
+
+constexpr int kTableHdrH = 22;
+constexpr int kTableY0   = kContentY + kTableHdrH;
+constexpr int kTableRowH = 24;
+
 CalcViewport makePrimeViewport() {
     CalcViewport vp{};
     vp.plot_w = kPlotW;
     vp.plot_h = kPlotH;
-    vp.ed_vis_chars = 50;
-    vp.symb_vis_chars = 46;
-    vp.hist_visible = 5;
-    vp.menu_rows = 7;
-    vp.catalog_rows = 7;
-    vp.ee_vis_rows = 6;
-    vp.vars_vis_rows = 7;
-    vp.list_vis_rows = 7;
-    vp.plot_calc_vis_rows = 7;
-    vp.table_vis_rows = 9;
-    vp.nat_min_h = 24;
-    vp.nat_max_h = 80;
-    vp.linear_ed_h = 22;
+    vp.ed_vis_chars = 48;
+    vp.symb_vis_chars = 38;
+    vp.hist_visible = 4;
+    vp.menu_rows = 6;
+    vp.catalog_rows = 5;
+    vp.ee_vis_rows = 4;
+    vp.vars_vis_rows = 6;
+    vp.list_vis_rows = 6;
+    vp.plot_calc_vis_rows = 6;
+    vp.table_vis_rows = 7;
+    vp.nat_min_h = 28;
+    vp.nat_max_h = 76;
+    vp.linear_ed_h = 26;
     vp.softkey_y = kSoftY;
     vp.pretty_w = kPrettyW;
     vp.pretty_h = kPrettyH;
@@ -65,10 +83,10 @@ CalcViewport makePrimeViewport() {
 
 const char *modeLabel(CalcMode m) noexcept {
     switch (m) {
-    case MODE_PLOT:    return "Plot";
-    case MODE_TABLE:   return "Num";
-    case MODE_SYMB:    return "Symb";
-    case MODE_SYSPLOT: return "Sys";
+    case MODE_PLOT:    return "PLOT";
+    case MODE_TABLE:   return "NUM";
+    case MODE_SYMB:    return "SYMB";
+    case MODE_SYSPLOT: return "SYS";
     default:           return "CAS";
     }
 }
@@ -76,39 +94,67 @@ const char *modeLabel(CalcMode m) noexcept {
 void drawTopBar(PrimeDisplay *disp, const PrimeCalcView &view) {
     const CalcState &st = view.st;
     disp->setClip(0, kTopY, kW - 1, kTopY + kTopH - 1);
-    disp->fillRect(0, kTopY, kW, kTopH, kColInk);
+    disp->fillRect(0, kTopY, kW, kTopH - 1, kColPaper);
+    disp->drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
 
-    // Inverted minimal mode label matching 39GII Calc chrome.
-    disp->fillRect(4, kTopY + 3, 34, 14, kColWhite);
-    disp->drawTextCentered(4, kTopY + 6, 34, 8, kColInk, -1, modeLabel(st.mode));
+    // Left cobalt mode pill
+    disp->drawPill(6, kTopY + 3, 42, 16, kColAccent, -1, kColWhite, 12U, modeLabel(st.mode), true);
 
-    disp->drawTextRaw(44, kTopY + 6, 8, kColPillBg, -1, st.deg_mode ? "DEG" : "RAD");
-    disp->drawTextRaw(70, kTopY + 6, 8, st.approx_mode ? kColWhite : kColPillBg, -1,
-                      st.approx_mode ? "DEC" : "EXACT");
+    int lx = 54;
+    const char *ang = st.deg_mode ? "DEG" : "RAD";
+    disp->drawTextRaw(lx, kTopY + 5, 12U, kColInk, -1, ang);
+    lx += disp->measureTextPx(ang, 12U) + 8;
 
-    int badge_x = 110;
+    const char *fmt = st.approx_mode ? "DEC" : "EXACT";
+    disp->drawTextRaw(lx, kTopY + 5, 12U, st.approx_mode ? kColAccent : kColMuted, -1, fmt);
+    lx += disp->measureTextPx(fmt, 12U) + 8;
+
     if (view.mod.has_shift()) {
-        disp->fillRect(badge_x, kTopY + 3, 18, 14, kColShift);
-        disp->drawTextCentered(badge_x, kTopY + 6, 18, 8, kColBlack, -1, "SH");
-        badge_x += 22;
+        disp->drawPill(lx, kTopY + 3, 22, 16, kColShift, -1, kColWhite, 8U, "SH", true);
+        lx += 26;
     }
     if (view.mod.has_alpha()) {
-        disp->fillRect(badge_x, kTopY + 3, 18, 14, kColPillBg);
-        disp->drawTextCentered(badge_x, kTopY + 6, 18, 8, kColBlack, -1,
-                               view.mod.alpha() == AlphaMode::Upper ? "AZ" : "az");
-        badge_x += 22;
-    }
-    if (st.engine.isBusy()) {
-        const char *dots[3] = {".", "..", "..."};
-        disp->drawTextRaw(badge_x, kTopY + 6, 8, kColWhite, -1, dots[st.busy_anim % 3U]);
+        disp->drawPill(lx, kTopY + 3, 22, 16, kColAccentSoft, kColAccentBorder,
+                       kColAccent, 8U, view.mod.alpha() == AlphaMode::Upper ? "AZ" : "az", true);
     }
 
+    // Right status cluster
+    int rx = kW - 8;
     const uint32_t sec = flint::pal::power::rtc_get_sec();
     char cbuf[12];
     snprintf(cbuf, sizeof(cbuf), "%02lu:%02lu",
              static_cast<unsigned long>((sec / 3600U) % 24U),
              static_cast<unsigned long>((sec / 60U) % 60U));
-    disp->drawTextRight(kW - 6, kTopY + 6, 8, kColWhite, -1, cbuf);
+    rx -= disp->measureTextPx(cbuf, 12U);
+    disp->drawTextRaw(rx, kTopY + 5, 12U, kColInk, -1, cbuf);
+
+    if constexpr (flint::pal::caps().has_battery) {
+        const auto batt = flint::pal::power::battery_status();
+        char bbuf[16];
+        uint32_t pct = 0U;
+        if (batt.external_power) {
+            snprintf(bbuf, sizeof(bbuf), "USB");
+            pct = 100U;
+        } else {
+            pct = batteryPercentFromMv(batt.mv);
+            snprintf(bbuf, sizeof(bbuf), "%lu%%", static_cast<unsigned long>(pct));
+        }
+        rx -= 10;
+        rx -= 18;
+        disp->drawBatteryIcon(rx, kTopY + 6, pct, batt.external_power, batt.low_battery);
+        rx -= 4;
+        rx -= disp->measureTextPx(bbuf, 12U);
+        disp->drawTextRaw(rx, kTopY + 5, 12U, batt.low_battery ? kColDanger : kColInk, -1, bbuf);
+    }
+
+    // Animated sliding cobalt bar when CAS is busy
+    if (st.engine.isBusy()) {
+        constexpr int bar_w = 56;
+        const int span = kW + bar_w;
+        const int bx = static_cast<int>((static_cast<uint32_t>(st.busy_anim) * 32U) % static_cast<uint32_t>(span)) - bar_w;
+        disp->fillRect(bx, kTopY + kTopH - 2, bar_w, 2, kColAccent);
+    }
+
     disp->resetClip();
 }
 
@@ -118,6 +164,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     const bool shifted = view.mod.has_shift();
     const char *labels[6] = {"", "", "", "", "", ""};
     int active_idx = -1;
+    int danger_idx = -1;
     bool dim_others = false;
 
     if (st->popup == POPUP_VIEWS) {
@@ -125,21 +172,23 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
         labels[5] = zh ? "返回" : "Back";
         active_idx = 4;
     } else if (st->popup == POPUP_CONFIRM) {
-        labels[4] = zh ? "确定" : "OK";
+        labels[4] = (st->popup_sel == 9) ? (zh ? "清除" : "Erase") : (zh ? "清空" : "Clear");
         labels[5] = zh ? "取消" : "Cancel";
-        active_idx = 5;
+        active_idx = 4;
+        danger_idx = 4;
     } else if (gridPopup(st->popup)) {
         const GridEditor &ed = st->grid;
         const bool mat = ed.data.matrix;
         if (ed.confirm) {
             labels[4] = ed.confirm == GRID_PROMPT_OMIT ? (zh ? "跳过" : "Omit")
-                      : ed.editing ? (zh ? "放弃" : "Discard") : (zh ? "清空" : "Clear");
+                      : ed.editing ? (zh ? "放弃" : "Drop") : (zh ? "清空" : "Clear");
             labels[5] = ed.confirm == GRID_PROMPT_OMIT ? (zh ? "编辑" : "Edit") : (zh ? "取消" : "Cancel");
-            active_idx = 5;
+            active_idx = 4;
+            danger_idx = (ed.confirm == GRID_PROMPT_OMIT) ? -1 : 4;
         } else if (ed.stats && !ed.pending) {
             const bool paired = (ed.report.ySlot != 0);
-            labels[0] = paired ? (ed.stats == STAT_BOX_X ? (zh ? "箱线X" : "BoxX") : "X") : (zh ? "统计" : "Stats");
-            labels[1] = paired ? (ed.stats == STAT_BOX_Y ? (zh ? "箱线Y" : "BoxY") : "Y") : (zh ? "箱线" : "Box");
+            labels[0] = paired ? (ed.stats == STAT_BOX_X ? (zh ? "箱X" : "BoxX") : "X") : (zh ? "统计" : "Stats");
+            labels[1] = paired ? (ed.stats == STAT_BOX_Y ? (zh ? "箱Y" : "BoxY") : "Y") : (zh ? "箱线" : "Box");
             if (paired) {
                 labels[2] = zh ? "拟合" : "Fit";
                 labels[3] = zh ? "散点" : "Plot";
@@ -152,15 +201,18 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
         } else if (!ed.pending) {
             labels[0] = !ed.editing ? (zh ? "编辑" : "Edit")
                       : mat ? (shifted ? (zh ? "减行" : "Row-") : (zh ? "增行" : "Row+"))
-                            : (shifted ? (zh ? "插入" : "Insert") : (zh ? "追加" : "Add"));
+                            : (shifted ? (zh ? "插入" : "Ins") : (zh ? "追加" : "Add"));
             labels[1] = !ed.editing ? (zh ? "清空" : "Clear")
                       : mat ? (shifted ? (zh ? "减列" : "Col-") : (zh ? "增列" : "Col+"))
-                            : (shifted ? (zh ? "删除" : "Del") : (zh ? "删除" : "Del"));
+                            : (zh ? "删除" : "Del");
+            if (!ed.editing || !mat) {
+                if (ed.editing || ed.data.sizes[ed.data.slot] != 0) danger_idx = 1;
+            }
             labels[2] = mat ? matOpLabel(ed.op) : listOpLabel(ed.op);
             const bool save_first = ed.editing && (ed.dirty || !ed.data.sizes[ed.data.slot]);
             labels[3] = save_first ? (zh ? "存插" : "S+Ins") : (zh ? "插入" : "Ins");
             labels[4] = ed.editing && !shifted ? (zh ? "保存" : "Save")
-                      : save_first ? (zh ? "存算" : "S+Eval") : (zh ? "求值" : "Eval");
+                      : save_first ? (zh ? "存算" : "S+Ev") : (zh ? "求值" : "Eval");
             labels[5] = zh ? "返回" : "Back";
             active_idx = ed.editing ? 4 : 0;
         }
@@ -197,7 +249,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     } else if (st->popup == POPUP_MODES) {
         labels[4] = zh ? "切换" : "Tog";
         labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
+        active_idx = 4;
     } else if (st->popup == POPUP_HELP) {
         labels[0] = (st->help_page == 0) ? (zh ? "下页" : "Next>") : (zh ? "上页" : "<Prev");
         labels[5] = zh ? "关闭" : "Close";
@@ -205,7 +257,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     } else if (st->popup == POPUP_PLOT_CALC) {
         labels[4] = zh ? "确定" : "OK";
         labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
+        active_idx = 4;
     } else if (st->popup == POPUP_PRETTY) {
         const int idx = st->pretty_hist_idx;
         const CalcHistEntry *e = (idx >= 0 && idx < st->hist_count) ? &st->hist[idx] : nullptr;
@@ -221,12 +273,13 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     } else if (st->popup == POPUP_VARS) {
         labels[0] = zh ? "插入" : "Ins";
         labels[3] = zh ? "删除" : "Del";
+        danger_idx = (st->vars_list.count > 0) ? 3 : -1;
         labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
+        active_idx = 0;
     } else if (st->popup == POPUP_TMPL) {
         labels[4] = zh ? "插入" : "Ins";
         labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
+        active_idx = 4;
     } else if (st->popup == POPUP_CATALOG) {
         labels[0] = zh ? "<类" : "<Cat";
         labels[1] = zh ? "类>" : "Cat>";
@@ -234,7 +287,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
         labels[3] = zh ? "翻页" : "Page";
         labels[4] = zh ? "插入" : "Ins";
         labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
+        active_idx = 4;
     } else if (st->popup == POPUP_SYSPLOT_TF) {
         labels[0] = zh ? "清空" : "Clr";
         labels[1] = (st->sys_plot && st->sys_plot->editing_tf) ? (zh ? "预设" : "Prst") : (zh ? "编辑" : "Edit");
@@ -261,7 +314,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     } else if (st->popup == POPUP_EE_SOLVE) {
         const EeFormulaEntry *cur = calcEeGet(st->ee.active_idx);
         labels[0] = zh ? "清空" : "Clr";
-        labels[1] = zh ? "到计算" : "ToCalc";
+        labels[1] = zh ? "到式" : "ToCalc";
         labels[2] = (cur && cur->plot_f1) ? (zh ? "绘图" : "Plot") : (zh ? "默认" : "Def");
         labels[3] = st->ee.solve_ok ? "2D" : (zh ? "插入" : "Ins");
         labels[4] = st->ee.solve_pending ? "..." : (zh ? "求解" : "Solve");
@@ -318,13 +371,14 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
                   : st->plot_y_fitted ? "1:1" : (zh ? "适配" : "Auto");
         labels[4] = zh ? "函数" : "Symb";
         labels[5] = zh ? "返回" : "Back";
-        active_idx = 0;
+        active_idx = st->plot_trace_mode ? 0 : -1;
     } else if (st->hist_focus >= 0) {
         labels[0] = zh ? "取式" : "CopyE";
         labels[1] = zh ? "取果" : "CopyR";
         labels[2] = st->hist[st->hist_focus].canFlip() ? "F<>D" : "";
         labels[3] = "2D";
         labels[4] = zh ? "删除" : "Del";
+        danger_idx = 4;
         labels[5] = zh ? "编辑" : "Edit";
     } else {
         labels[0] = "CAS";
@@ -335,7 +389,7 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
         labels[5] = zh ? "绘图" : "Plot";
     }
 
-    disp->drawSoftkeyBar(labels, active_idx, dim_others);
+    disp->drawSoftkeyBar(labels, active_idx, dim_others, view.touch.pressed_softkey, danger_idx);
 }
 
 int measureHistHeight(CalcState *st, const CalcHistEntry &e) {
@@ -343,115 +397,264 @@ int measureHistHeight(CalcState *st, const CalcHistEntry &e) {
     CalcPrettyBounds pb{};
     if (st->pretty_mode && !e.displayError() &&
         calcPrettyMeasure(res_str, true, &pb) && pb.ok) {
-        int h = 18 + pb.height + 6;
+        int h = 20 + pb.height + 6;
         if (h < 34) h = 34;
-        if (h > 68) h = 68;
+        if (h > 76) h = 76;
         return h;
     }
     return 34;
 }
 
-void drawCalcMode(PrimeDisplay *disp, CalcState *st) {
-    disp->fillRect(0, kContentY, kW, kContentH, kColWhite);
+void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
+    CalcState *st = &view.st;
+    disp->fillRect(0, kContentY, kW, kContentH, kColPaper);
+    view.hist_rect_count = 0;
 
     const int ed_h = calcEditorBoxH(st);
-    const int ed_y = kSoftY - ed_h - 3;
-    const int hist_y1 = ed_y - 3;
+    const int ed_y = kSoftY - ed_h - 5;
+    const int hist_y0 = kContentY + 2;
+    const int hist_y1 = ed_y - 4;
+    const int avail_h = hist_y1 - hist_y0;
 
-    // History entries drawn bottom-up on clean 39GII paper with 1px rules.
-    disp->setClip(0, kContentY, kW - 1, hist_y1);
-    int cur_y = hist_y1;
-    const int start_idx = st->hist_count - 1 - st->hist_scroll;
-    for (int i = start_idx; i >= 0 && cur_y > kContentY; --i) {
-        const CalcHistEntry &e = st->hist[i];
-        const bool focused = (st->hist_focus == i);
-        const char *res_str = e.visibleResult(st->live_matrix);
-        const int h = measureHistHeight(st, e);
-        const int top_y = cur_y - h;
+    if (st->hist_count == 0) {
+        // Calm Swiss empty-state card
+        constexpr int cw = 280;
+        constexpr int ch = 112;
+        const int cx = (kW - cw) / 2;
+        const int cy = hist_y0 + (avail_h - ch) / 2;
+        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorder, kColWhite);
+        disp->drawTextCenteredBold(cx + 12, cy + 18, cw - 24, 16U, kColInk, "FlintOS CAS");
+        disp->drawTextCentered(cx + 12, cy + 42, cw - 24, 12U, kColMuted, -1,
+                               ui_tr("Type an expression or tap a key", "输入表达式或点击下方软键"));
+        disp->drawHLine(cx + 24, cx + cw - 25, cy + 64, kColGrid);
 
-        if (focused) {
-            disp->fillRect(0, top_y, kW, h, kColSurface);
-            disp->fillRect(0, top_y, 3, h, kColInk);
-        }
-        disp->drawHLine(0, kW - 1, cur_y, kColBorder);
-
-        disp->drawTextClipped(8, top_y + 4, kW - 16, 8, kColMuted, -1, e.expr);
-
-        const int res_y = top_y + 15;
-        disp->drawCharAscii(8, res_y + 4, e.visibleApprox() ? '~' : '=', 8, kColMuted, -1);
-
-        CalcPrettyBounds pb{};
-        if (st->pretty_mode && !e.displayError() &&
-            calcPrettyMeasure(res_str, true, &pb) && pb.ok && pb.height <= h - 18) {
-            flint::gfx::Canvas cv = make_canvas(disp);
-            calcPrettyRenderEx(&cv, res_str, 20, res_y, kW - 28, h - 17,
-                               0, 0, PRETTY_ALIGN_RIGHT, true,
-                               flint::gfx::Color::Ink, nullptr);
-            disp->setClip(0, kContentY, kW - 1, hist_y1);
-        } else {
-            disp->drawTextRight(kW - 8, res_y + 2, 12,
-                                e.displayError() ? kColDanger : kColInk, -1, res_str);
-        }
-        cur_y = top_y;
-    }
-    disp->resetClip();
-
-    // Active input editor box matching 39GII crisp ink frame.
-    const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
-    disp->drawRect(4, ed_y, kW - 8, ed_h, ed_focus ? kColInk : kColBorder, kColWhite);
-    if (calcUseNaturalEditor(st)) {
-        flint::gfx::Canvas cv = make_canvas(disp);
-        st->nat.render(&cv, 6, ed_y + 1, kW - 12, ed_h - 2,
-                       ed_focus, st->cursor_visible && !st->engine.isBusy());
+        // 3 compact keycap hints
+        const auto &lbl = flint::pal::keymap::labels();
+        const char *k1 = "Templ";
+        const char *d1 = ui_tr("2D", "模板");
+        const char *k2 = lbl.math;
+        const char *d2 = ui_tr("Cat", "目录");
+        const char *k3 = "Menu";
+        const char *d3 = ui_tr("More", "更多");
+        const int g1 = disp->measureKeycapPx(k1) + 4 + disp->measureTextPx(d1, 12U);
+        const int g2 = disp->measureKeycapPx(k2) + 4 + disp->measureTextPx(d2, 12U);
+        const int g3 = disp->measureKeycapPx(k3) + 4 + disp->measureTextPx(d3, 12U);
+        const int total_w = g1 + g2 + g3 + 20;
+        int hx = cx + (cw - total_w) / 2;
+        const int hy = cy + 78;
+        hx += disp->drawKeycap(hx, hy, k1) + 4;
+        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d1);
+        hx += disp->measureTextPx(d1, 12U) + 10;
+        hx += disp->drawKeycap(hx, hy, k2) + 4;
+        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d2);
+        hx += disp->measureTextPx(d2, 12U) + 10;
+        hx += disp->drawKeycap(hx, hy, k3) + 4;
+        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d3);
     } else {
+        // Pack visible history entries using CalcState's top-anchored hist_scroll semantics.
+        int vis_idx[8];
+        int vis_h[8];
+        int vis_cnt = 0;
+        int total_h = 0;
+
+        if (st->hist_focus < 0 || st->hist_focus >= st->hist_count) {
+            for (int idx = st->hist_count - 1; idx >= 0 && vis_cnt < 8; --idx) {
+                const int h = measureHistHeight(st, st->hist[idx]);
+                if (vis_cnt > 0 && total_h + h > avail_h) break;
+                vis_idx[vis_cnt] = idx;
+                vis_h[vis_cnt] = h;
+                total_h += h;
+                ++vis_cnt;
+            }
+            for (int i = 0; i < vis_cnt / 2; ++i) {
+                const int ti = vis_idx[i];
+                vis_idx[i] = vis_idx[vis_cnt - 1 - i];
+                vis_idx[vis_cnt - 1 - i] = ti;
+                const int th = vis_h[i];
+                vis_h[i] = vis_h[vis_cnt - 1 - i];
+                vis_h[vis_cnt - 1 - i] = th;
+            }
+        } else {
+            const int f = st->hist_focus;
+            vis_idx[0] = f;
+            vis_h[0] = measureHistHeight(st, st->hist[f]);
+            vis_cnt = 1;
+            total_h = vis_h[0];
+            for (int idx = f + 1; idx < st->hist_count && vis_cnt < 8; ++idx) {
+                const int h = measureHistHeight(st, st->hist[idx]);
+                if (total_h + h > avail_h) break;
+                vis_idx[vis_cnt] = idx;
+                vis_h[vis_cnt] = h;
+                total_h += h;
+                ++vis_cnt;
+            }
+            for (int idx = f - 1; idx >= 0 && vis_cnt < 8; --idx) {
+                const int h = measureHistHeight(st, st->hist[idx]);
+                if (total_h + h > avail_h) break;
+                for (int i = vis_cnt; i > 0; --i) {
+                    vis_idx[i] = vis_idx[i - 1];
+                    vis_h[i] = vis_h[i - 1];
+                }
+                vis_idx[0] = idx;
+                vis_h[0] = h;
+                total_h += h;
+                ++vis_cnt;
+            }
+        }
+
+        if (vis_cnt > 0) {
+            st->hist_scroll = vis_idx[0];
+        }
+        const bool show_sb = (vis_cnt < st->hist_count);
+        const int card_right = show_sb ? (kW - 8) : kW;
+        int cur_y = hist_y1 - total_h;
+        if (cur_y < hist_y0) cur_y = hist_y0;
+
+        disp->setClip(0, hist_y0, kW - 1, hist_y1);
+        for (int i = 0; i < vis_cnt; ++i) {
+            const int idx = vis_idx[i];
+            const int h = vis_h[i];
+            const int top_y = cur_y;
+            const int bot_y = cur_y + h;
+            const CalcHistEntry &e = st->hist[idx];
+            const bool focused = (st->hist_focus == idx);
+            const bool pressed = (view.touch.pressed_item == kItemHistBase + i);
+            const char *res_str = e.visibleResult(st->live_matrix);
+
+            view.hist_rects[view.hist_rect_count++] = {idx, top_y, bot_y};
+
+            const uint16_t bg = pressed ? kColPressed : (focused ? kColAccentSoft : kColWhite);
+            disp->fillRect(0, top_y, card_right, h, bg);
+            if (focused) {
+                disp->fillRect(0, top_y, 3, h, kColAccent);
+            }
+            disp->drawHLine(0, card_right - 1, bot_y - 1, kColBorder);
+
+            // Input expression in crisp 12px muted ink
+            disp->drawTextClipped(10, top_y + 3, card_right - 20, 12U, kColMuted, -1, e.expr);
+
+            const int res_y = top_y + 15;
+            const uint16_t eq_col = e.displayError() ? kColDanger : kColAccent;
+            disp->drawCharAscii(10, res_y + 3, e.visibleApprox() ? '~' : '=', 12U, eq_col, -1);
+
+            CalcPrettyBounds pb{};
+            if (st->pretty_mode && !e.displayError() &&
+                calcPrettyMeasure(res_str, true, &pb) && pb.ok && pb.height <= h - 17) {
+                flint::gfx::Canvas cv = make_canvas(disp);
+                calcPrettyRenderEx(&cv, res_str, 22, res_y, card_right - 34, h - 17,
+                                   0, 0, PRETTY_ALIGN_RIGHT, true,
+                                   flint::gfx::Color::Ink, nullptr);
+                disp->setClip(0, hist_y0, kW - 1, hist_y1);
+            } else {
+                const uint16_t rf = e.displayError() ? kColDanger : kColInk;
+                const uint8_t fs = (disp->measureTextPx(res_str, 16U) <= card_right - 36) ? 16U : 12U;
+                const int ry_off = (fs == 16U) ? 1 : 3;
+                int cx0 = 0, cy0 = 0, cx1 = kW - 1, cy1 = kH - 1;
+                disp->getClip(cx0, cy0, cx1, cy1);
+                disp->setClip((cx0 > 22) ? cx0 : 22, cy0, cx1, cy1);
+                disp->drawTextRight(card_right - 12, res_y + ry_off, fs, rf, -1, res_str);
+                disp->setClip(cx0, cy0, cx1, cy1);
+            }
+            cur_y = bot_y;
+        }
+        disp->resetClip();
+
+        if (show_sb) {
+            disp->drawScrollbar(kW - 5, hist_y0 + 2, avail_h - 4,
+                                static_cast<uint32_t>(st->hist_count),
+                                static_cast<uint32_t>(vis_cnt),
+                                static_cast<uint32_t>(st->hist_scroll));
+        }
+    }
+
+    // Active input editor box with 2px cobalt ring when focused.
+    const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
+    if (calcUseNaturalEditor(st)) {
+        disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, -1, kColWhite);
+        disp->setClip(6, ed_y + 2, kW - 7, ed_y + ed_h - 3);
+        flint::gfx::Canvas cv = make_canvas(disp);
+        st->nat.render(&cv, 5, ed_y + 1, kW - 10, ed_h - 2,
+                       ed_focus, st->cursor_visible && !st->engine.isBusy());
+        disp->resetClip();
+        if (ed_focus) {
+            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, -1);
+        } else {
+            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, -1);
+        }
+    } else {
+        if (ed_focus) {
+            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, kColWhite);
+        } else {
+            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, kColWhite);
+        }
         const CalcEditor &ed = st->editor;
         const int off = (ed.scroll < 0) ? 0 : ed.scroll;
-        disp->drawTextClipped(10, ed_y + (ed_h - 8) / 2, kW - 20, 8, kColInk, -1, ed.buf + off);
+        disp->drawTextClipped(12, ed_y + (ed_h - 12) / 2 + 1, kW - 24, 12U, kColInk, -1, ed.buf + off);
         if (ed_focus && st->cursor_visible) {
-            const int cx = 10 + (ed.cursor - off) * 6;
-            if (cx >= 8 && cx < kW - 8) disp->drawVLine(cx, ed_y + 4, ed_y + ed_h - 5, kColInk);
+            const int cx = 12 + (ed.cursor - off) * 6;
+            if (cx >= 10 && cx < kW - 12) {
+                disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColAccent);
+            }
         }
     }
 }
 
-void drawSymbMode(PrimeDisplay *disp, CalcState *st) {
-    disp->fillRect(0, kContentY, kW, kContentH, kColWhite);
+void drawSymbMode(PrimeDisplay *disp, PrimeCalcView &view) {
+    CalcState *st = &view.st;
+    disp->fillRect(0, kContentY, kW, kContentH, kColPaper);
     for (int s = 0; s < CALC_PLOT_SLOTS; ++s) {
-        const int ry = kContentY + 12 + s * 42;
+        const int ry = kSymbY0 + s * kSymbPitch;
         const bool sel = (st->symb_sel == s);
         const bool editing = (st->plot_editing_fx && st->plot_edit_slot == s);
+        const bool pressed = (view.touch.pressed_item == kItemSymbBase + s);
         const bool en = st->plot_enabled[s];
 
-        if (sel && !editing) {
-            disp->drawRoundRect(8, ry, kW - 16, 36, kColInk, kColFocusBg);
-        } else if (editing) {
-            disp->drawRoundRect(8, ry, kW - 16, 36, kColInk, kColSurface);
+        if (editing) {
+            disp->drawRoundRectThick(kSymbX, ry, kSymbW, kSymbH, 4, kColAccent, kColWhite);
         } else {
-            disp->drawRoundRect(8, ry, kW - 16, 36, kColBorder, (s & 1) ? kColAltRow : kColWhite);
+            const uint16_t bg = pressed ? kColPressed : (sel ? kColAccentSoft : kColWhite);
+            const uint16_t border = sel ? kColAccentBorder : kColBorder;
+            disp->drawRoundRectR(kSymbX, ry, kSymbW, kSymbH, 4, border, bg);
+            if (sel) {
+                disp->fillRect(kSymbX, ry + 4, 3, kSymbH - 8, kColAccent);
+            }
         }
 
-        // 10x10 scientific curve color swatch.
-        disp->drawRect(16, ry + 13, 10, 10, kColCurve[s], en ? kColCurve[s] : kColWhite);
+        // 16x16 rounded curve checkbox
+        disp->drawRoundRectR(kSymbX + 8, ry + 12, 16, 16, 3,
+                             kColCurve[s], en ? kColCurve[s] : kColWhite);
+        if (en) {
+            disp->drawIcon16(kSymbX + 8, ry + 12, IconId::Check, kColWhite);
+        }
 
         char tag[16];
         snprintf(tag, sizeof(tag), "f%d(x)=", s + 1);
-        const uint16_t fg = (sel && !editing) ? kColWhite : kColInk;
-        const uint16_t muted = (sel && !editing) ? kColPillBg : kColMuted;
-        disp->drawTextRaw(32, ry + 12, 12, fg, -1, tag);
+        disp->drawTextBold(kSymbX + 32, ry + 15, 12U, kColCurve[s], tag);
 
         const char *txt = editing ? st->plot_edit.buf : st->plot_expr[s];
-        disp->drawTextClipped(76, ry + 12, kW - 92, 12,
-                              (txt && txt[0]) ? fg : muted, -1,
-                              (txt && txt[0]) ? txt : (editing ? "_" : ui_tr("(empty)", "(空)")));
-        if (editing && st->cursor_visible) {
-            const int cx = 76 + st->plot_edit.cursor * 6;
-            if (cx >= 76 && cx < kW - 14) disp->drawVLine(cx, ry + 10, ry + 26, kColInk);
+        const int expr_x = kSymbX + 76;
+        const int expr_w = kSymbW - 86;
+        if (editing) {
+            const int off = (st->plot_edit.scroll < 0) ? 0 : st->plot_edit.scroll;
+            disp->drawTextClipped(expr_x, ry + 15, expr_w, 12U, kColInk, -1, txt + off);
+            if (st->cursor_visible) {
+                const int cx = expr_x + (st->plot_edit.cursor - off) * 6;
+                if (cx >= expr_x && cx < kSymbX + kSymbW - 10) {
+                    disp->fillRect(cx, ry + 11, 2, 18, kColAccent);
+                }
+            }
+        } else {
+            const bool empty = (!txt || !txt[0]);
+            disp->drawTextClipped(expr_x, ry + 15, expr_w, 12U,
+                                  empty ? kColMuted : kColInk, -1,
+                                  empty ? ui_tr("(empty)", "(空)") : txt);
         }
     }
 }
 
-void drawTableMode(PrimeDisplay *disp, CalcState *st) {
-    disp->fillRect(0, kContentY, kW, kContentH, kColWhite);
+void drawTableMode(PrimeDisplay *disp, PrimeCalcView &view) {
+    CalcState *st = &view.st;
+    disp->fillRect(0, kContentY, kW, kContentH, kColPaper);
     const double step = calcTableStep(st);
 
     if (st->table_detail) {
@@ -462,19 +665,25 @@ void drawTableMode(PrimeDisplay *disp, CalcState *st) {
         double y = 0.0;
         if (fn >= 0 && calcPlotEvalAtX(st, fn, x, &y)) calcFormatCompactNum(y, yb, sizeof(yb));
         else strcpy(yb, "undef");
-        disp->drawRect(12, kContentY + 18, kW - 24, 152, kColInk, kColWhite);
-        disp->fillRect(13, kContentY + 19, kW - 26, 20, kColInk);
+
+        constexpr int cx = 16;
+        constexpr int cy = kContentY + 18;
+        constexpr int cw = kW - 32;
+        constexpr int ch = 152;
+        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorderStrong, kColWhite);
+        disp->fillRect(cx + 2, cy + 1, cw - 4, 3, (fn >= 0) ? kColCurve[fn] : kColAccent);
         char hdr[32];
         snprintf(hdr, sizeof(hdr), "f%d(x) Detail", fn >= 0 ? fn + 1 : 1);
-        disp->drawTextRaw(20, kContentY + 24, 12, kColWhite, -1, hdr);
-        disp->drawTextRaw(24, kContentY + 58, 12, kColMuted, -1, "x =");
-        disp->drawTextRaw(62, kContentY + 58, 12, kColInk, -1, xb);
-        disp->drawTextRaw(24, kContentY + 94, 12, fn >= 0 ? kColCurve[fn] : kColMuted, -1, "y =");
-        disp->drawTextRaw(62, kContentY + 94, 12, kColInk, -1, yb);
+        disp->drawTextBold(cx + 14, cy + 12, 16U, kColInk, hdr);
+        disp->drawHLine(cx + 12, cx + cw - 13, cy + 34, kColBorder);
+        disp->drawTextRaw(cx + 18, cy + 54, 12U, kColMuted, -1, "x =");
+        disp->drawTextClipped(cx + 50, cy + 51, cw - 68, 16U, kColInk, -1, xb);
+        disp->drawHLine(cx + 18, cx + cw - 19, cy + 84, kColGrid);
+        disp->drawTextBold(cx + 18, cy + 102, 12U, (fn >= 0) ? kColCurve[fn] : kColMuted, "y =");
+        disp->drawTextClipped(cx + 50, cy + 99, cw - 68, 16U, kColInk, -1, yb);
         return;
     }
 
-    // Multi-column header strip matching 39GII NUM table.
     int cols[2] = {-1, -1};
     int n_cols = 0;
     for (int s = 0; s < CALC_PLOT_SLOTS && n_cols < 2; ++s) {
@@ -482,35 +691,45 @@ void drawTableMode(PrimeDisplay *disp, CalcState *st) {
     }
     if (n_cols == 0) cols[n_cols++] = 0;
 
-    disp->fillRect(0, kContentY, kW, 19, kColSurface);
-    disp->drawHLine(0, kW - 1, kContentY + 19, kColBorder);
-    disp->drawTextRaw(10, kContentY + 6, 8, kColInk, -1, "x");
-    const int col_x[2] = {112, 216};
+    // Header bar
+    disp->fillRect(0, kContentY, kW, kTableHdrH - 1, kColSurface);
+    disp->drawHLine(0, kW - 1, kContentY + kTableHdrH - 1, kColBorder);
+    disp->drawTextBold(10, kContentY + 6, 12U, kColInk, "x");
+    const int col_x[2] = {112, 220};
+    disp->drawVLine(104, kContentY, kSoftY - 1, kColGrid);
+    disp->drawVLine(212, kContentY, kSoftY - 1, kColGrid);
     for (int c = 0; c < n_cols; ++c) {
         char hdr[16];
         snprintf(hdr, sizeof(hdr), "f%d(x)", cols[c] + 1);
-        disp->drawTextRaw(col_x[c], kContentY + 6, 8, kColCurve[cols[c]], -1, hdr);
+        disp->drawTextBold(col_x[c], kContentY + 6, 12U, kColCurve[cols[c]], hdr);
     }
 
     const int vis = st->vp.table_vis_rows;
-    constexpr int rh = 19;
     for (int i = 0; i < vis; ++i) {
-        const int ry = kContentY + 20 + i * rh;
+        const int ry = kTableY0 + i * kTableRowH;
         const bool focused = (i == 0);
-        if (focused) disp->fillRect(0, ry, kW, rh, kColFocusBg);
-        else if (i & 1) disp->fillRect(0, ry, kW, rh, kColAltRow);
+        const bool pressed = (view.touch.pressed_item == kItemTableBase + i);
+        const uint16_t bg = pressed ? kColPressed
+                          : focused ? kColAccentSoft
+                          : (i & 1) ? kColAltRow : kColWhite;
+        disp->fillRect(0, ry, kW, kTableRowH - 1, bg);
+        if (focused) {
+            disp->fillRect(0, ry, 3, kTableRowH - 1, kColAccent);
+        }
+        disp->drawHLine(0, kW - 1, ry + kTableRowH - 1, kColBorder);
+        disp->drawVLine(104, ry, ry + kTableRowH - 1, kColGrid);
+        disp->drawVLine(212, ry, ry + kTableRowH - 1, kColGrid);
 
-        const uint16_t fg = focused ? kColWhite : kColInk;
         const double x = calcTableCoordinate(st->table_x0, step, st->table_row + i);
         char xb[24];
         calcFormatCompactNum(x, xb, sizeof(xb));
-        disp->drawTextClipped(10, ry + 6, 94, 8, fg, -1, xb);
+        disp->drawTextClipped(10, ry + 7, 88, 12U, focused ? kColAccent : kColInk, -1, xb);
         for (int c = 0; c < n_cols; ++c) {
             char yb[24];
             double y = 0.0;
             if (calcPlotEvalAtX(st, cols[c], x, &y)) calcFormatCompactNum(y, yb, sizeof(yb));
             else strcpy(yb, "undef");
-            disp->drawTextClipped(col_x[c], ry + 6, 96, 8, fg, -1, yb);
+            disp->drawTextClipped(col_x[c], ry + 7, 94, 12U, kColInk, -1, yb);
         }
     }
 }
@@ -520,11 +739,11 @@ void render(PrimeDisplay *disp, PrimeCalcView &view) {
     st->dirty_mask = 0U;
     drawTopBar(disp, view);
     switch (st->mode) {
-    case MODE_SYMB:    drawSymbMode(disp, st); break;
+    case MODE_SYMB:    drawSymbMode(disp, view); break;
     case MODE_PLOT:    drawPlotMode(disp, st); break;
     case MODE_SYSPLOT: drawSysPlotMode(disp, st); break;
-    case MODE_TABLE:   drawTableMode(disp, st); break;
-    default:           drawCalcMode(disp, st); break;
+    case MODE_TABLE:   drawTableMode(disp, view); break;
+    default:           drawCalcMode(disp, view); break;
     }
     if (st->popup != POPUP_NONE) {
         drawPopupOverlay(disp, view);
@@ -533,11 +752,7 @@ void render(PrimeDisplay *disp, PrimeCalcView &view) {
 
     if (st->toast_until_ms != 0U &&
         static_cast<int32_t>(flint::pal::os::ticks_ms() - st->toast_until_ms) < 0) {
-        const int tw = disp->measureTextPx(st->toast_msg, 8) + 20;
-        const int cw = (tw < 100) ? 100 : ((tw > 290) ? 290 : tw);
-        const int cx = (kW - cw) / 2;
-        disp->drawRect(cx, kContentY + 6, cw, 20, kColInk, kColInk);
-        disp->drawTextCentered(cx + 6, kContentY + 12, cw - 12, 8, kColWhite, -1, st->toast_msg);
+        disp->drawToast(st->toast_msg);
     }
     disp->flush();
 }
@@ -660,22 +875,68 @@ void applyStep(PrimeCalcView &view, const CalcStepResult &res) {
     }
 }
 
+int hitTestHistRect(const PrimeCalcView &view, int ty) noexcept {
+    for (int i = 0; i < view.hist_rect_count; ++i) {
+        if (ty >= view.hist_rects[i].y0 && ty < view.hist_rects[i].y1) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int hitTestSymbRow(int x, int y) noexcept {
+    if (x < kSymbX || x >= kSymbX + kSymbW) return -1;
+    for (int s = 0; s < CALC_PLOT_SLOTS; ++s) {
+        const int ry = kSymbY0 + s * kSymbPitch;
+        if (y >= ry && y < ry + kSymbH) return s;
+    }
+    return -1;
+}
+
+int hitTestTableRow(const CalcState *st, int y) noexcept {
+    if (st->table_detail || y < kTableY0 || y >= kSoftY) return -1;
+    const int row = (y - kTableY0) / kTableRowH;
+    if (row < 0 || row >= st->vp.table_vis_rows) return -1;
+    return row;
+}
+
 void handleTouch(PrimeCalcView &view, const flint::pal::TouchEvent &te) {
     CalcState *st = &view.st;
     SystemNotifyUserActivity();
+
     if (te.kind == flint::pal::TouchKind::Down) {
+        view.touch.reset();
+        view.touch.active = true;
+        view.touch.start_x = view.touch.last_x = te.x;
+        view.touch.start_y = view.touch.last_y = te.y;
+        view.touched_plot = false;
+        view.touched_pretty = false;
+        view.popup_pressed_id = -1;
+
         const int sk = PrimeDisplay::hitTestSoftkey(te.x, te.y);
         if (sk >= 0) {
-            applyStep(view, st->dispatch(CalcEvent::soft(static_cast<uint8_t>(sk), view.mod.has_shift())));
-            view.touched_plot = false;
+            view.touch.pressed_softkey = sk;
+            st->dirty_mask |= CALC_DIRTY_SOFT;
             return;
         }
+
+        if (st->popup == POPUP_PRETTY &&
+            te.x >= kPrettyX && te.x < kPrettyX + kPrettyW &&
+            te.y >= kPrettyY && te.y < kPrettyY + kPrettyH) {
+            view.touched_pretty = true;
+            view.last_pretty_tx = te.x;
+            view.last_pretty_ty = te.y;
+            return;
+        }
+
         if (st->popup != POPUP_NONE) {
-            if (handlePopupTouch(view, te.x, te.y)) {
+            view.popup_pressed_id = hitTestPopupItem(view, te.x, te.y);
+            if (view.popup_pressed_id != -1) {
                 st->dirty_mask = CALC_DIRTY_FULL;
             }
             return;
         }
+
         if (st->mode == MODE_PLOT && te.y >= kPlotY0 && te.y <= kPlotY1) {
             view.touched_plot = true;
             CalcEvent ev{};
@@ -684,10 +945,172 @@ void handleTouch(PrimeCalcView &view, const flint::pal::TouchEvent &te) {
             applyStep(view, st->dispatch(ev));
             return;
         }
+
         if (st->mode == MODE_SYMB) {
-            const int row = (te.y - (kContentY + 12)) / 42;
-            if (row >= 0 && row < CALC_PLOT_SLOTS) {
-                if (st->symb_sel == row && !st->plot_editing_fx) {
+            const int row = hitTestSymbRow(te.x, te.y);
+            if (row >= 0) {
+                view.touch.pressed_item = kItemSymbBase + row;
+                st->dirty_mask = CALC_DIRTY_FULL;
+            }
+            return;
+        }
+
+        if (st->mode == MODE_TABLE && !st->table_detail) {
+            const int row = hitTestTableRow(st, te.y);
+            if (row >= 0) {
+                view.touch.pressed_item = kItemTableBase + row;
+                st->dirty_mask = CALC_DIRTY_FULL;
+            }
+            return;
+        }
+
+        if (st->mode == MODE_CALC) {
+            const int ed_y = kSoftY - calcEditorBoxH(st) - 5;
+            if (te.y >= ed_y) {
+                view.touch.pressed_item = kItemEditor;
+            } else {
+                const int hi = hitTestHistRect(view, te.y);
+                if (hi >= 0) {
+                    view.touch.pressed_item = kItemHistBase + hi;
+                    st->dirty_mask = CALC_DIRTY_FULL;
+                }
+            }
+        }
+        return;
+    }
+
+    if (te.kind == flint::pal::TouchKind::Move) {
+        if (view.touched_plot && st->popup == POPUP_NONE && st->mode == MODE_PLOT) {
+            CalcEvent ev{};
+            ev.kind = CalcEventKind::TraceSetCol;
+            ev.dx = te.x;
+            applyStep(view, st->dispatch(ev));
+            return;
+        }
+        if (view.touched_pretty && st->popup == POPUP_PRETTY) {
+            const int dx = te.x - view.last_pretty_tx;
+            const int dy = te.y - view.last_pretty_ty;
+            view.last_pretty_tx = te.x;
+            view.last_pretty_ty = te.y;
+            const int lim_x = (st->pretty_bounds.width > st->vp.pretty_w)
+                                  ? (st->pretty_bounds.width - st->vp.pretty_w + 8) : 0;
+            const int lim_y = (st->pretty_bounds.height > st->pretty_last_res_h)
+                                  ? (st->pretty_bounds.height - st->pretty_last_res_h + 8) : 0;
+            int nx = st->pretty_pan_x - dx;
+            int ny = st->pretty_pan_y - dy;
+            if (nx < 0) nx = 0;
+            if (nx > lim_x) nx = lim_x;
+            if (ny < 0) ny = 0;
+            if (ny > lim_y) ny = lim_y;
+            if (nx != st->pretty_pan_x || ny != st->pretty_pan_y) {
+                st->pretty_pan_x = nx;
+                st->pretty_pan_y = ny;
+                st->dirty_mask = CALC_DIRTY_FULL;
+            }
+            return;
+        }
+        if (!view.touch.active) return;
+
+        const int dx = abs(te.x - view.touch.start_x);
+        const int dy = abs(te.y - view.touch.start_y);
+        const int step_dy = te.y - view.touch.last_y;
+        view.touch.last_x = te.x;
+        view.touch.last_y = te.y;
+
+        if (!view.touch.dragging && (dx > 8 || dy > 8)) {
+            view.touch.dragging = true;
+            if (view.touch.pressed_softkey >= 0 || view.touch.pressed_item >= 0 ||
+                view.popup_pressed_id != -1) {
+                view.touch.pressed_softkey = -1;
+                view.touch.pressed_item = -1;
+                view.popup_pressed_id = -1;
+                st->dirty_mask = CALC_DIRTY_FULL;
+            }
+        }
+        if (view.touch.dragging) {
+            view.touch.drag_accum_y += step_dy;
+            constexpr int kScrollStep = 24;
+            if (st->popup == POPUP_LIST && st->grid.editing && !st->grid.confirm) {
+                while (view.touch.drag_accum_y <= -kScrollStep) {
+                    view.touch.drag_accum_y += kScrollStep;
+                    applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavDown)));
+                }
+                while (view.touch.drag_accum_y >= kScrollStep) {
+                    view.touch.drag_accum_y -= kScrollStep;
+                    applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavUp)));
+                }
+            } else if (st->popup == POPUP_NONE && st->mode == MODE_TABLE && !st->table_detail) {
+                while (view.touch.drag_accum_y <= -kScrollStep) {
+                    view.touch.drag_accum_y += kScrollStep;
+                    applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavDown)));
+                }
+                while (view.touch.drag_accum_y >= kScrollStep) {
+                    view.touch.drag_accum_y -= kScrollStep;
+                    applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavUp)));
+                }
+            } else if (st->popup == POPUP_NONE && st->mode == MODE_CALC && st->hist_count > 0) {
+                while (view.touch.drag_accum_y <= -kScrollStep) {
+                    view.touch.drag_accum_y += kScrollStep;
+                    if (st->hist_focus >= 0) {
+                        applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavDown)));
+                    }
+                }
+                while (view.touch.drag_accum_y >= kScrollStep) {
+                    view.touch.drag_accum_y -= kScrollStep;
+                    if (st->hist_focus < 0) {
+                        st->hist_focus = st->hist_count - 1;
+                        st->hist_hscroll = 0;
+                        calcHistEnsureVisible(st);
+                        st->dirty_mask = CALC_DIRTY_FULL;
+                    } else {
+                        applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavUp)));
+                    }
+                }
+            }
+        }
+        return;
+    }
+
+    if (te.kind == flint::pal::TouchKind::Up) {
+        const int was_sk = view.touch.pressed_softkey;
+        const int was_item = view.touch.pressed_item;
+        const int was_popup_item = view.popup_pressed_id;
+        const bool was_drag = view.touch.dragging;
+        const bool was_plot = view.touched_plot;
+        const bool was_pretty = view.touched_pretty;
+        view.touch.reset();
+        view.popup_pressed_id = -1;
+        view.touched_plot = false;
+        view.touched_pretty = false;
+        if (was_plot || was_pretty) return;
+
+        st->dirty_mask = CALC_DIRTY_FULL;
+        if (was_drag) return;
+
+        if (was_sk >= 0 && PrimeDisplay::hitTestSoftkey(te.x, te.y) == was_sk) {
+            applyStep(view, st->dispatch(CalcEvent::soft(static_cast<uint8_t>(was_sk), view.mod.has_shift())));
+            return;
+        }
+
+        if (st->popup != POPUP_NONE) {
+            CalcEvent ev{};
+            const auto res = handlePopupTouch(view, te.x, te.y, was_popup_item, ev);
+            if (res == PopupTouchKind::DispatchEvent) {
+                applyStep(view, st->dispatch(ev));
+            }
+            if (res != PopupTouchKind::Ignored) {
+                st->dirty_mask = CALC_DIRTY_FULL;
+            }
+            return;
+        }
+
+        if (st->mode == MODE_SYMB) {
+            const int row = hitTestSymbRow(te.x, te.y);
+            if (row >= 0 && was_item == kItemSymbBase + row) {
+                if (te.x < 40 && !st->plot_editing_fx) {
+                    st->symb_sel = row;
+                    applyStep(view, st->dispatch(CalcEvent::soft(1U, false)));
+                } else if (st->symb_sel == row && !st->plot_editing_fx) {
                     applyStep(view, st->dispatch(CalcEvent::soft(0U, false)));
                 } else {
                     st->symb_sel = row;
@@ -696,21 +1119,41 @@ void handleTouch(PrimeCalcView &view, const flint::pal::TouchEvent &te) {
             }
             return;
         }
+
+        if (st->mode == MODE_TABLE && !st->table_detail) {
+            const int row = hitTestTableRow(st, te.y);
+            if (row >= 0 && was_item == kItemTableBase + row) {
+                if (row == 0) {
+                    applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::OpenTable)));
+                } else {
+                    for (int k = 0; k < row; ++k) {
+                        applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::NavDown)));
+                    }
+                }
+            }
+            return;
+        }
+
         if (st->mode == MODE_CALC) {
-            const int ed_y = kSoftY - calcEditorBoxH(st) - 3;
-            if (te.y >= ed_y) {
+            const int ed_y = kSoftY - calcEditorBoxH(st) - 5;
+            if (was_item == kItemEditor && te.y >= ed_y) {
                 st->hist_focus = -1;
                 st->dirty_mask = CALC_DIRTY_FULL;
+            } else if (was_item >= kItemHistBase && was_item < kItemHistBase + view.hist_rect_count) {
+                const int hi = hitTestHistRect(view, te.y);
+                if (hi == was_item - kItemHistBase) {
+                    const int target_idx = view.hist_rects[hi].idx;
+                    if (st->hist_focus == target_idx) {
+                        applyStep(view, st->dispatch(CalcEvent::simple(CalcEventKind::OpenPretty)));
+                    } else {
+                        st->hist_focus = target_idx;
+                        st->hist_hscroll = 0;
+                        calcHistEnsureVisible(st);
+                        st->dirty_mask = CALC_DIRTY_FULL;
+                    }
+                }
             }
         }
-    } else if (te.kind == flint::pal::TouchKind::Move && view.touched_plot &&
-               st->popup == POPUP_NONE && st->mode == MODE_PLOT) {
-        CalcEvent ev{};
-        ev.kind = CalcEventKind::TraceSetCol;
-        ev.dx = te.x;
-        applyStep(view, st->dispatch(ev));
-    } else if (te.kind == flint::pal::TouchKind::Up) {
-        view.touched_plot = false;
     }
 }
 

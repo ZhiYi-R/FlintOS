@@ -681,7 +681,7 @@ def cmd_boot(args: argparse.Namespace) -> int:
             print(f"\rLoading : {sent:>7d}/{len(data)} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
         print()
 
-        st, dev_crc, dev_sz = cli.recv_resp(timeout_ms=10000)
+        st, dev_crc, dev_sz = cli.recv_resp(timeout_ms=30000)
         if st != 0:
             raise RuntimeError(f"CMD_RAM_LOAD finish failed: status={st}")
         if dev_sz != len(data) or dev_crc != host_crc:
@@ -852,53 +852,117 @@ def _patch_prime_app_fat16(app_bytes: bytes, files_to_inject: dict[str, bytes]) 
     return patched
 
 
+def _build_synthetic_fat16_app(fat_size_mb: int = 16) -> bytes:
+    fat_size_bytes = fat_size_mb << 20
+    mkfs = shutil.which("mkfs.vfat") or shutil.which("mkfs.fat")
+    mformat = shutil.which("mformat")
+    if not mkfs and not mformat:
+        raise RuntimeError("Need mkfs.vfat/mkfs.fat or mformat in PATH to build synthetic PRIME_APP.DAT")
+
+    with tempfile.TemporaryDirectory(prefix="prime_synth_fat16_") as tmp:
+        fat_path = Path(tmp) / "fat16.img"
+        with fat_path.open("wb") as f:
+            f.truncate(fat_size_bytes)
+
+        if mkfs:
+            cmd = [mkfs, "-F", "16", "-n", "FLINTOS", str(fat_path)]
+            env = os.environ
+        else:
+            cmd = [mformat, "-i", str(fat_path), "-F", "-v", "FLINTOS", "::"]
+            env = {**os.environ, "MTOOLS_SKIP_CHECK": "1"}
+
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"FAT16 format failed ({proc.returncode}): "
+                f"{proc.stderr.strip() or proc.stdout.strip()}"
+            )
+        fat_bytes = fat_path.read_bytes()
+
+    if len(fat_bytes) != fat_size_bytes:
+        raise RuntimeError(f"Synthetic FAT16 size mismatch: got {len(fat_bytes)}, expected {fat_size_bytes}")
+    if fat_bytes[54:62] != b"FAT16   " or fat_bytes[510:512] != b"\x55\xAA":
+        raise RuntimeError("Synthetic image is missing valid FAT16 boot sector signature")
+    return (b"\x00" * PRIME_APP_HEADER_SIZE) + fat_bytes
+
+
 def cmd_bundle(args: argparse.Namespace) -> int:
-    stock_path = Path(args.stock).expanduser()
+    stock_arg = args.stock
     loader_path = Path(args.loader).expanduser()
     os_path = Path(args.os).expanduser()
     out_dir = Path(args.out_dir).expanduser()
     out_zip = Path(args.out_zip).expanduser() if args.out_zip else None
     direct_mode = bool(args.direct)
+    standalone_mode = direct_mode and not stock_arg
+
+    if not direct_mode and not stock_arg:
+        raise RuntimeError("--stock is required unless --direct is specified")
 
     # 1. Read and validate inputs
     os_rom = os_path.read_bytes()
     os_pre = parse_and_validate_preamble(os_rom, allow_stage2=False, require_stage3=True)
 
-    stock_entries = _load_stock_entries(stock_path)
-    stock_os_name, stock_os_bytes = _find_entry_ci(stock_entries, "PRIME_OS.ROM")
-    stock_app_name, stock_app_bytes = _find_entry_ci(stock_entries, "PRIME_APP.DAT")
-    if stock_os_name is None or stock_os_bytes is None:
-        raise RuntimeError(f"Stock firmware missing PRIME_OS.ROM: {stock_path}")
-    if stock_app_name is None or stock_app_bytes is None:
-        raise RuntimeError(f"Stock firmware missing PRIME_APP.DAT: {stock_path}")
-    if len(stock_os_bytes) > SLOT_1MIB:
-        raise RuntimeError(f"Stock PRIME_OS.ROM exceeds 1 MiB ({len(stock_os_bytes)} bytes)")
-    parse_and_validate_preamble(stock_os_bytes, allow_stage2=True)
-
-    if direct_mode:
+    if standalone_mode:
+        if os_pre["load_addr"] != 0x30000000:
+            raise RuntimeError(
+                f"OS ROM load_addr=0x{os_pre['load_addr']:08X}, expected 0x30000000 for Emu_G1_Linux"
+            )
         if len(os_rom) > (64 << 20):
             raise RuntimeError(f"OS ROM exceeds Emu_G1_Linux 64 MiB limit ({len(os_rom)} bytes)")
         prime_os_out = os_rom
         prime_os_pre = os_pre
-        prime_app_out = stock_app_bytes
+        emu_os_at = 0x80000
+        app_target = 0x00500000
+        if emu_os_at + len(prime_os_out) < app_target:
+            master_bytes = b"\xFF" * (app_target - (emu_os_at + len(prime_os_out)))
+        else:
+            master_bytes = b"\xFF" * 4096
+        prime_app_out = _build_synthetic_fat16_app(16)
+        stock_entries = {
+            "PRIME_OS.ROM": prime_os_out,
+            "PRIME_MASTER.DAT": master_bytes,
+            "PRIME_APP.DAT": prime_app_out,
+        }
+        stock_os_name = "PRIME_OS.ROM"
+        stock_app_name = "PRIME_APP.DAT"
+        stock_os_bytes = prime_os_out
     else:
-        loader_raw = loader_path.read_bytes()
-        if len(loader_raw) > SLOT_1MIB:
-            raise RuntimeError(f"Loader {loader_path} exceeds 1 MiB ({len(loader_raw)} bytes)")
-        prime_os_pre = parse_and_validate_preamble(loader_raw, allow_stage2=True)
-        prime_os_out = (
-            loader_raw + (b"\xFF" * (SLOT_1MIB - len(loader_raw)))
-            if len(loader_raw) < SLOT_1MIB
-            else loader_raw
-        )
-        # 2. Patch PRIME_APP.DAT FAT16 with FLINTOS.ROM and STOCK_OS.ROM
-        prime_app_out = _patch_prime_app_fat16(
-            stock_app_bytes,
-            {
-                "FLINTOS.ROM": os_rom,
-                "STOCK_OS.ROM": stock_os_bytes,
-            },
-        )
+        stock_path = Path(stock_arg).expanduser()
+        stock_entries = _load_stock_entries(stock_path)
+        stock_os_name, stock_os_bytes = _find_entry_ci(stock_entries, "PRIME_OS.ROM")
+        stock_app_name, stock_app_bytes = _find_entry_ci(stock_entries, "PRIME_APP.DAT")
+        if stock_os_name is None or stock_os_bytes is None:
+            raise RuntimeError(f"Stock firmware missing PRIME_OS.ROM: {stock_path}")
+        if stock_app_name is None or stock_app_bytes is None:
+            raise RuntimeError(f"Stock firmware missing PRIME_APP.DAT: {stock_path}")
+        if len(stock_os_bytes) > SLOT_1MIB:
+            raise RuntimeError(f"Stock PRIME_OS.ROM exceeds 1 MiB ({len(stock_os_bytes)} bytes)")
+        parse_and_validate_preamble(stock_os_bytes, allow_stage2=True)
+
+        if direct_mode:
+            if len(os_rom) > (64 << 20):
+                raise RuntimeError(f"OS ROM exceeds Emu_G1_Linux 64 MiB limit ({len(os_rom)} bytes)")
+            prime_os_out = os_rom
+            prime_os_pre = os_pre
+            prime_app_out = stock_app_bytes
+        else:
+            loader_raw = loader_path.read_bytes()
+            if len(loader_raw) > SLOT_1MIB:
+                raise RuntimeError(f"Loader {loader_path} exceeds 1 MiB ({len(loader_raw)} bytes)")
+            prime_os_pre = parse_and_validate_preamble(loader_raw, allow_stage2=True)
+            prime_os_out = (
+                loader_raw + (b"\xFF" * (SLOT_1MIB - len(loader_raw)))
+                if len(loader_raw) < SLOT_1MIB
+                else loader_raw
+            )
+            # 2. Patch PRIME_APP.DAT FAT16 with FLINTOS.ROM and STOCK_OS.ROM
+            prime_app_out = _patch_prime_app_fat16(
+                stock_app_bytes,
+                {
+                    "FLINTOS.ROM": os_rom,
+                    "STOCK_OS.ROM": stock_os_bytes,
+                },
+            )
 
     # 3. Write unpacked bundle directory (remove stale version_* files when switching modes)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -976,7 +1040,11 @@ def cmd_bundle(args: argparse.Namespace) -> int:
             for name in sorted(written):
                 z.writestr(name, written[name])
 
-    mode_label = "direct (Emu_G1_Linux)" if direct_mode else "stage2-dualboot (hardware)"
+    mode_label = (
+        "direct-standalone (Emu_G1_Linux)"
+        if standalone_mode
+        else ("direct (Emu_G1_Linux)" if direct_mode else "stage2-dualboot (hardware)")
+    )
     print(f"Bundle mode : {mode_label}")
     print(f"Bundle dir  : {out_dir} ({len(written)} files)")
     if out_zip is not None:
@@ -1039,7 +1107,11 @@ def build_parser() -> argparse.ArgumentParser:
     sp.set_defaults(func=cmd_poweroff)
 
     sp = sub.add_parser("bundle", help="Build stock-format HP Prime G1 firmware dir (+ optional zip)")
-    sp.add_argument("--stock", required=True, help="Official HP Prime G1 firmware .zip or directory")
+    sp.add_argument(
+        "--stock",
+        default=None,
+        help="Official HP Prime G1 firmware .zip or directory (optional with --direct)",
+    )
     sp.add_argument("--loader", default="build/Prime/RevC/PRIME_OS.ROM", help="Stage-2 PRIME_OS.ROM path")
     sp.add_argument("--os", default="build/Prime/RevC/FLINTOS.ROM", help="Stage-3 FLINTOS.ROM path")
     sp.add_argument("--out-dir", default="build/Prime/RevC/bundle", help="Output unpacked firmware dir")

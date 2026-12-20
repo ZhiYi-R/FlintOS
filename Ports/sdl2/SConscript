@@ -52,7 +52,8 @@ if sdl2_requested:
         + [
             File("#/Ports/sdl2/pal_config.hpp"),
             File("#/Ports/sdl2/pal_keymap.hpp"),
-        ],
+        ]
+        + ([File("#/Ports/Prime/RevC/pal/pal_keymap.hpp")] if SDL2_PRIME else []),
     )
     timestamp_h = core_info["timestamp_h"]
     build_stamp_h = core_info["build_stamp_h"]
@@ -97,7 +98,7 @@ if sdl2_requested:
     )
 
     prime_plot_defs = (
-        ["CALC_PLOT_MAX_SAMPLES=320", "CALC_PLOT_IMPL_W=320", "CALC_PLOT_IMPL_H=198"]
+        ["CALC_PLOT_MAX_SAMPLES=320", "CALC_PLOT_IMPL_W=320", "CALC_PLOT_IMPL_H=190"]
         if SDL2_PRIME
         else []
     )

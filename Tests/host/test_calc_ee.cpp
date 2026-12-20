@@ -122,6 +122,22 @@ static void testDatabaseIntegrity() {
             }
             assert(ok);
             assert(target == 0);
+            for (int k = 1; k < e->param_count; k++) {
+                for (int m = 0; m < EE_MAX_PARAMS; m++) {
+                    if (m == k) ptrs[m] = "";
+                    else if (m == 0) ptrs[m] = (e->params[0].def_val[0] != '\0') ? e->params[0].def_val : "1";
+                    else if (m < e->param_count) ptrs[m] = e->params[m].def_val;
+                    else ptrs[m] = "";
+                }
+                target = -1;
+                ok = calcEeBuildSolveExpr(e, ptrs, 0, expr, sizeof(expr), &target, err, sizeof(err));
+                if (!ok) {
+                    fprintf(stderr, "Default reverse solve build failed for '%s' (%s): %s\n",
+                            e->name_en, e->params[k].sym, err);
+                }
+                assert(ok);
+                assert(target == k);
+            }
         } else if (e->kind == EE_KIND_TMPL) {
             char expr[192], err[48];
             int target = 0;
@@ -258,13 +274,33 @@ static void testSolveBuilder() {
     const char *rev[5] = { "1k", "", "10n", "", "" };
     assert(calcEeBuildSolveExpr(rc, rev, 0, expr, sizeof(expr), &target, err, sizeof(err)));
     assert(target == 1);
-    assert(strcmp(expr, "approx(solve(((1e3))=(1/(2*pi*R*((10e-9)))),R))") == 0);
+    assert(strcmp(expr, "approx(solve(evalf(((1e3))=(1/(2*pi*eevar*((10e-9))))),eevar))") == 0);
 
     /* All filled: re-solve focused field (C = index 2) */
     const char *all[5] = { "1k", "10k", "10n", "", "" };
     assert(calcEeBuildSolveExpr(rc, all, 2, expr, sizeof(expr), &target, err, sizeof(err)));
     assert(target == 2);
-    assert(strcmp(expr, "approx(solve(((1e3))=(1/(2*pi*((10e3))*C)),C))") == 0);
+    assert(strcmp(expr, "approx(solve(evalf(((1e3))=(1/(2*pi*((10e3))*eevar))),eevar))") == 0);
+
+    /* LC Resonance Freq reverse solve for L and C */
+    const EeFormulaEntry *lc = findByName("LC Resonance Freq");
+    assert(lc != NULL);
+    const char *lc_l[5] = { "15.92M", "", "100p", "", "" };
+    assert(calcEeBuildSolveExpr(lc, lc_l, 0, expr, sizeof(expr), &target, err, sizeof(err)));
+    assert(target == 1);
+    assert(strcmp(expr, "approx(solve(evalf(((15.92e6))=(1/(2*pi*sqrt(eevar*((100e-12)))))),eevar))") == 0);
+    const char *lc_c[5] = { "15.92M", "1u", "", "", "" };
+    assert(calcEeBuildSolveExpr(lc, lc_c, 0, expr, sizeof(expr), &target, err, sizeof(err)));
+    assert(target == 2);
+    assert(strcmp(expr, "approx(solve(evalf(((15.92e6))=(1/(2*pi*sqrt(((1e-6))*eevar)))),eevar))") == 0);
+
+    /* Reserved Giac keyword parameter 'If' mapped to eevar */
+    const EeFormulaEntry *led = findByName("LED Series Resistor");
+    assert(led != NULL);
+    const char *led_if[5] = { "300", "5", "2.0", "", "" };
+    assert(calcEeBuildSolveExpr(led, led_if, 0, expr, sizeof(expr), &target, err, sizeof(err)));
+    assert(target == 3);
+    assert(strstr(expr, "eevar") != NULL && strstr(expr, ",If)") == NULL);
 
     /* Two blanks rejected (EN + ZH) */
     const char *two_blank[5] = { "", "", "10n", "", "" };
@@ -288,6 +324,12 @@ static void testSolveBuilder() {
     assert(calcEeBuildSolveExpr(gamma, g_vals, 0, expr, sizeof(expr), &target, err, sizeof(err)));
     assert(target == 0);
     assert(strcmp(expr, "approx(((75+(25*i))-(50))/((75+(25*i))+(50)))") == 0);
+
+    /* Complex reverse solve selects csolve */
+    const char *g_rev[5] = { "0.2+0.2j", "", "50", "", "" };
+    assert(calcEeBuildSolveExpr(gamma, g_rev, 0, expr, sizeof(expr), &target, err, sizeof(err)));
+    assert(target == 1);
+    assert(strcmp(expr, "approx(csolve(evalf((0.2+(0.2*i))=((eevar-(50))/(eevar+(50)))),eevar))") == 0);
 }
 
 static void testFormattingAndE24() {
@@ -313,8 +355,11 @@ static void testFormattingAndE24() {
     calcEeFormatResult(rc, 0, "1591.5494", banner, sizeof(banner), refill, sizeof(refill));
     assert(strcmp(banner, "fc = 1.592 kHz") == 0);
 
-    /* No solution (EN + ZH) */
+    /* No solution (EN + ZH + [undef]) */
     calcEeFormatResult(rc, 1, "[]", banner, sizeof(banner), refill, sizeof(refill));
+    assert(strcmp(banner, "No real solution") == 0);
+    assert(refill[0] == '\0');
+    calcEeFormatResult(rc, 1, "[undef]", banner, sizeof(banner), refill, sizeof(refill));
     assert(strcmp(banner, "No real solution") == 0);
     assert(refill[0] == '\0');
     calcEeFormatResult(rc, 1, "[]", banner, sizeof(banner), refill, sizeof(refill), true);
