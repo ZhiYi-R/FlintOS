@@ -194,3 +194,45 @@ inline bool box(const CalcStats &s, bool second, Box &out) {
 }
 
 } // namespace calc_stats
+
+enum StatsPage : uint8_t {
+    STAT_OFF = 0,
+    STAT_X,
+    STAT_Y,
+    STAT_FIT,
+    STAT_GRAPH,
+    STAT_BOX_X,
+    STAT_BOX_Y,
+};
+
+namespace calc_stats {
+
+/* Pure page/point navigation helpers (slot: 0=F1, 1=F2, 2=F3, 3=F4, -1=toggle). */
+inline StatsPage select_page(int slot, StatsPage p, bool paired) {
+    if (slot == 0) {
+        return paired && (p == STAT_X || p == STAT_BOX_Y) ? STAT_BOX_X : STAT_X;
+    }
+    if (slot == 1) {
+        return !paired ? STAT_BOX_X : (p == STAT_Y || p == STAT_BOX_X) ? STAT_BOX_Y : STAT_Y;
+    }
+    if (slot == -1) {
+        return p == STAT_BOX_X ? STAT_X : p == STAT_BOX_Y ? STAT_Y :
+               p == STAT_Y ? STAT_BOX_Y : STAT_BOX_X;
+    }
+    if (slot == 2 && paired) return STAT_FIT;
+    if (slot == 3 && paired) return STAT_GRAPH;
+    return p;
+}
+
+/* dir: -1=prev, +1=next, -2=first, +2=last. */
+inline bool move_point(int dir, unsigned n, uint8_t &point) {
+    if (n == 0U) return false;
+    if (dir == -1) point = point ? static_cast<uint8_t>(point - 1U) : static_cast<uint8_t>(n - 1U);
+    else if (dir == 1) point = (point + 1U == n) ? 0U : static_cast<uint8_t>(point + 1U);
+    else if (dir == -2) point = 0U;
+    else if (dir == 2) point = static_cast<uint8_t>(n - 1U);
+    else return false;
+    return true;
+}
+
+} // namespace calc_stats
