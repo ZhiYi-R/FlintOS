@@ -39,6 +39,7 @@ static_assert(flint::pal::to_index(flint::pal::Key::On) == 50U &&
 inline constexpr uint32_t kFbStride = flint::pal::display::kStride;
 std::array<uint8_t, flint::pal::display::kFramebufferBytes> s_fb{};
 std::array<uint32_t, static_cast<size_t>(LCD_PIX_W) * LCD_PIX_H> s_argb{};
+std::atomic<bool> s_grayscale{false};
 
 consteval std::array<uint32_t, 16> make_gray4_argb_lut() {
     std::array<uint32_t, 16> lut{};
@@ -131,11 +132,16 @@ void update_argb_from_fb() {
     std::lock_guard<std::mutex> lock(s_fb_mutex);
     if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
         const auto *src = reinterpret_cast<const uint16_t *>(s_fb.data());
+        const bool gray = s_grayscale.load(std::memory_order_relaxed);
         for (uint32_t i = 0; i < static_cast<uint32_t>(LCD_PIX_W) * LCD_PIX_H; ++i) {
             const uint16_t px = src[i];
-            const uint32_t r = ((px >> 11) & 0x1FU) * 255U / 31U;
-            const uint32_t g = ((px >> 5) & 0x3FU) * 255U / 63U;
-            const uint32_t b = (px & 0x1FU) * 255U / 31U;
+            uint32_t r = ((px >> 11) & 0x1FU) * 255U / 31U;
+            uint32_t g = ((px >> 5) & 0x3FU) * 255U / 63U;
+            uint32_t b = (px & 0x1FU) * 255U / 31U;
+            if (gray) {
+                const uint32_t y = (r * 77U + g * 150U + b * 29U) >> 8;
+                r = g = b = y;
+            }
             s_argb[i] = 0xFF000000U | (r << 16) | (g << 8) | b;
         }
     } else if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
@@ -506,6 +512,10 @@ void flush_rect(const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t) {
 }
 
 void set_contrast(uint32_t) {}
+void set_grayscale(bool enabled) {
+    s_grayscale.store(enabled, std::memory_order_release);
+    s_fb_dirty.store(true, std::memory_order_release);
+}
 void set_indicators(IndicatorState) {}
 
 }  // namespace display
@@ -1169,6 +1179,10 @@ bool save_ppm(std::string_view path) {
                 r = static_cast<uint8_t>(((px >> 11) & 0x1FU) * 255U / 31U);
                 g = static_cast<uint8_t>(((px >> 5) & 0x3FU) * 255U / 63U);
                 b = static_cast<uint8_t>((px & 0x1FU) * 255U / 31U);
+                if (s_grayscale.load(std::memory_order_relaxed)) {
+                    const uint8_t y = static_cast<uint8_t>((r * 77U + g * 150U + b * 29U) >> 8);
+                    r = g = b = y;
+                }
             } else if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
                 const uint8_t v = (src[x >> 3] & (0x80U >> (x & 7U))) ? 255U : 0U;
                 r = g = b = v;

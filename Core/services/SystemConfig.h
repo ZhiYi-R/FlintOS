@@ -39,6 +39,7 @@ extern "C" {
 #define DEFAULT_CALC_APPROX     false
 #define DEFAULT_CALC_PRETTY     true
 #define DEFAULT_CALC_NATURAL    true
+#define DEFAULT_GRAYSCALE       false
 
 typedef struct {
     int language;           /* UI language (LANG_ENGLISH / LANG_CHINESE) */
@@ -56,6 +57,7 @@ typedef struct {
     bool calc_approx;       /* Persisted Calc numeric mode (false=EXACT, true=DEC) */
     bool calc_pretty;       /* Persisted Calc inline 2D natural display (default true) */
     bool calc_natural;      /* Persisted Calc 2D natural input editor (default true) */
+    bool grayscale;         /* Grayscale display theme for RGB565 ports */
     bool dirty;             /* Modified since last save */
 } SystemConfig;
 
@@ -93,6 +95,8 @@ bool config_get_calc_pretty(void);
 void config_set_calc_pretty(bool pretty);
 bool config_get_calc_natural(void);
 void config_set_calc_natural(bool natural);
+bool config_get_grayscale(void);
+void config_set_grayscale(bool grayscale);
 
 #ifdef __cplusplus
 }

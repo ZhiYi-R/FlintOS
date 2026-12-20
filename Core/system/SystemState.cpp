@@ -121,6 +121,9 @@ void SystemState::apply_boot_config() {
     if constexpr (flint::pal::caps().has_contrast) {
         flint::pal::display::set_contrast(static_cast<uint32_t>(config_get_contrast()));
     }
+    if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+        flint::pal::display::set_grayscale(config_get_grayscale());
+    }
     if constexpr (flint::pal::caps().has_power_save) {
         flint::pal::power::set_power_policy(
             flint::pal::power::policy_from_config_char(config_get_power_save()));
@@ -1385,6 +1388,16 @@ uint8_t SystemState::adjust_setting(int dir) {
             config_set_contrast(next);
             flint::pal::display::set_contrast(static_cast<uint32_t>(next));
             return kDirtyContent;
+        }
+    }
+    case SettingRow::Theme: {
+        if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+            const bool next = !config_get_grayscale();
+            config_set_grayscale(next);
+            flint::pal::display::set_grayscale(next);
+            return kDirtyFull;
+        } else {
+            return kDirtyNone;
         }
     }
     case SettingRow::AutoOff: {

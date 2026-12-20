@@ -300,14 +300,21 @@ void drawTopBar() {
     }
     if (g_mod.has_shift()) {
         rx -= 26;
-        g_disp.drawPill(rx, kTopY + 3, 22, 16, kColShift, -1, kColWhite, 8U, "SH", true);
+        g_disp.drawPill(rx, kTopY + 3, 22, 16,
+                        config_get_grayscale() ? kColInk : kColShift,
+                        -1, kColWhite, 8U, "SH", true);
     }
 
-    // Left title: bold wordmark on Home, cobalt page chip + breadcrumb elsewhere.
+    // Left title: crest + bold wordmark on Home, cobalt page chip + breadcrumb elsewhere.
     const int max_title_w = rx - 14;
     if (max_title_w > 24) {
         if (g_sys.page() == Page::Apps) {
-            g_disp.drawTextBold(8, kTopY + 3, 16U, kColInk, "FlintOS");
+            if (max_title_w >= FLINTOS_EMBLEM16_W + 62) {
+                g_disp.drawEmblem4bpp(6, kTopY + 3, FLINTOS_EMBLEM16_W, FLINTOS_EMBLEM16_H, kFlintEmblem16_4bpp);
+                g_disp.drawTextBold(6 + FLINTOS_EMBLEM16_W + 4, kTopY + 3, 16U, kColInk, "FlintOS");
+            } else {
+                g_disp.drawTextBold(8, kTopY + 3, 16U, kColInk, "FlintOS");
+            }
         } else {
             const char *chip = desktopChipLabel(g_sys.page());
             const int cw = g_disp.measureTextPx(chip, 12U) + 12;
@@ -782,7 +789,7 @@ void drawSetContent() {
 
     constexpr int kSetCount = static_cast<int>(SettingRow::Count);
     const char *row_labels[kSetCount] = {
-        UI_SET_LANG, UI_SET_PWR, UI_SET_CONTRAST, UI_SET_AUTOOFF,
+        UI_SET_LANG, UI_SET_PWR, UI_SET_CONTRAST, UI_SET_THEME, UI_SET_AUTOOFF,
         UI_SET_SWAP, UI_SET_AUTO_CAS, UI_SET_CLOCK, UI_SET_CHARGE,
     };
 
@@ -831,6 +838,14 @@ void drawSetContent() {
                 char cbuf[16];
                 snprintf(cbuf, sizeof(cbuf), "%u%%", static_cast<unsigned>(config_get_contrast()));
                 drawStepperValue(r, rx_end, ry, focused, true, cbuf);
+            } else {
+                drawStepperValue(r, rx_end, ry, focused, false, capNA());
+            }
+            break;
+        case SettingRow::Theme:
+            if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+                drawStepperValue(r, rx_end, ry, focused, true,
+                                 config_get_grayscale() ? UI_SET_THEME_GRAY : UI_SET_THEME_COLOR);
             } else {
                 drawStepperValue(r, rx_end, ry, focused, false, capNA());
             }
@@ -919,7 +934,8 @@ void drawInfoContent() {
 
     g_disp.drawTextBold(66, 34, 16U, kColInk, "FlintOS");
     g_disp.drawTextClipped(130, 38, 174, 12U, kColMuted, -1, BUILD_STAMP);
-    g_disp.drawTextClipped(66, 53, 238, 12U, kColMuted, -1, _TIMEZ_);
+    g_disp.drawTextClipped(66, 53, 142, 12U, kColMuted, -1, _TIMEZ_);
+    g_disp.drawTextRight(kW - 16, 53, 12U, kColAccent, -1, "GitHub: ZhiYi-R");
     g_disp.drawTextClipped(66, 68, 238, 12U, kColText, -1, proj);
 
     // Keycap shortcut card

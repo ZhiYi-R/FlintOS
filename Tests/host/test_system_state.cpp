@@ -52,6 +52,7 @@ bool g_usb_charge = true;
 int g_usb_charge_calls = 0;
 uint32_t g_contrast = 62U;
 int g_contrast_calls = 0;
+bool g_grayscale = false;
 int g_dvfs_pulses = 0;
 bool g_standby_result = true;
 int g_standby_calls = 0;
@@ -99,6 +100,7 @@ void reset() {
     g_usb_charge_calls = 0;
     g_contrast = 62U;
     g_contrast_calls = 0;
+    g_grayscale = false;
     g_dvfs_pulses = 0;
     g_standby_result = true;
     g_standby_calls = 0;
@@ -119,6 +121,9 @@ void flush_rect(const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t) {}
 void set_contrast(uint32_t contrast) {
     fake::g_contrast = contrast;
     ++fake::g_contrast_calls;
+}
+void set_grayscale(bool enabled) {
+    fake::g_grayscale = enabled;
 }
 void set_indicators(IndicatorState) {}
 }  // namespace display
@@ -473,6 +478,20 @@ static void test_settings_and_clock() {
     assert(r.dirty == kDirtyContent && config_get_contrast() == 110);
     r = sys.dispatch(SysCommand::simple(SysCmdKind::SettingsAdjustPrev));
     assert(r.dirty == kDirtyContent && config_get_contrast() == 105 && fake::g_contrast == 105U);
+
+    // Theme (no-op on non-RGB565 host fake, config persistence round-trips)
+    sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));
+    assert(sys.set_sel() == static_cast<int>(SettingRow::Theme));
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::SettingsAdjustNext));
+    assert(r.dirty == kDirtyNone && !fake::g_grayscale);
+    config_set_grayscale(true);
+    config_save();
+    config_reset_to_default();
+    assert(!config_get_grayscale());
+    config_load();
+    assert(config_get_grayscale());
+    config_set_grayscale(false);
+    config_save();
 
     // AutoOff cycle {0, 5, 10, 15}
     sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));

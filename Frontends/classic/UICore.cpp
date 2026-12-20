@@ -1090,6 +1090,7 @@ static void drawPageSet(void) {
         UI_SET_LANG,
         UI_SET_PWR,
         UI_SET_CONTRAST,
+        UI_SET_THEME,
         UI_SET_AUTOOFF,
         UI_SET_SWAP,
         UI_SET_AUTO_CAS,
@@ -1162,6 +1163,17 @@ static void drawPageSet(void) {
             }
             int vw = uidisp->measure_text_px(cbuf, row_f);
             uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, cbuf);
+            break;
+        }
+        case SettingRow::Theme: {
+            const char *tv = uiCapNA();
+            uint8_t col = muted;
+            if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+                tv = config_get_grayscale() ? UI_SET_THEME_GRAY : UI_SET_THEME_COLOR;
+                col = fg;
+            }
+            int vw = uidisp->measure_text_px(tv, row_f);
+            uidisp->draw_text_raw(rx_end - vw, ry + text_dy, row_f, col, -1, tv);
             break;
         }
         case SettingRow::AutoOff: {
@@ -1339,7 +1351,8 @@ static void drawPageInfo(void) {
 
     uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "FlintOS");
     uidisp->draw_text_clipped(104, zh ? 18 : 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
-    uidisp->draw_text_clipped(56, zh ? 27 : 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
+    uidisp->draw_text_clipped(56, zh ? 27 : 30, 130, 8, UI_COL_MUTED, -1, _TIMEZ_);
+    uidisp->draw_text_raw(190, zh ? 27 : 30, 8, UI_COL_INK, -1, "GH:ZhiYi-R");
     const bool zh_proj = UI_Display::hasNonAscii(proj);
     uidisp->setClip(56, zh ? 34 : 38, 250, zh ? 47 : 52);
     uidisp->draw_text_clipped(56, zh ? 35 : (zh_proj ? 39 : 40), 194, zh_proj ? 12 : 8, UI_COL_TEXT, -1, proj);

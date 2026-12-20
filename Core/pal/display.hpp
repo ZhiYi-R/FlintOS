@@ -50,6 +50,7 @@ void flush_rect(const uint8_t *fb,
                 uint32_t x0, uint32_t y0,
                 uint32_t x1, uint32_t y1);
 void set_contrast(uint32_t contrast);
+void set_grayscale(bool enabled);
 void set_indicators(IndicatorState state);
 
 }  // namespace flint::pal::display

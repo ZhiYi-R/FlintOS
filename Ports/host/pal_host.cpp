@@ -14,6 +14,7 @@ namespace display {
 uint8_t *framebuffer() { return s_host_fb.data(); }
 void flush_rect(const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t) {}
 void set_contrast(uint32_t) {}
+void set_grayscale(bool) {}
 void set_indicators(IndicatorState) {}
 }  // namespace display
 

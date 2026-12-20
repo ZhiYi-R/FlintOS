@@ -110,7 +110,9 @@ void drawTopBar(PrimeDisplay *disp, const PrimeCalcView &view) {
     lx += disp->measureTextPx(fmt, 12U) + 8;
 
     if (view.mod.has_shift()) {
-        disp->drawPill(lx, kTopY + 3, 22, 16, kColShift, -1, kColWhite, 8U, "SH", true);
+        disp->drawPill(lx, kTopY + 3, 22, 16,
+                       config_get_grayscale() ? kColInk : kColShift,
+                       -1, kColWhite, 8U, "SH", true);
         lx += 26;
     }
     if (view.mod.has_alpha()) {

@@ -28,7 +28,7 @@ static bool g_config_needs_sync = false;
 static bool g_config_slot_known = false;
 static uint32_t g_last_generation = 0U;
 static int g_last_slot = -1;
-static char g_config_io_buf[384];
+static char g_config_io_buf[512];
 
 static void config_lock(void) {
     if (!g_config_lock_inited) {
@@ -261,6 +261,9 @@ static pfs::Status read_config_file(const char *path, SystemConfig *config, uint
     if (find_json_value(json, "calc_scientific", value, sizeof(value)) == 0) {
         config->calc_scientific = strcmp(value, "true") == 0;
     }
+    if (find_json_value(json, "grayscale", value, sizeof(value)) == 0) {
+        config->grayscale = (strcmp(value, "true") == 0);
+    }
 
     return fields != 0 && (!versioned || (core_fields == 4 && fields >= 4)) ? pfs::Status::Ok : pfs::Status::Invalid;
 }
@@ -313,6 +316,7 @@ void config_reset_to_default(void) {
     g_config.calc_natural = DEFAULT_CALC_NATURAL;
     g_config.calc_digits = 0;
     g_config.calc_scientific = false;
+    g_config.grayscale = DEFAULT_GRAYSCALE;
     g_config.dirty = false;
     config_unlock();
 }
@@ -403,7 +407,8 @@ void config_save(void) {
         "  \"calc_pretty\": %s,\n"
         "  \"calc_natural\": %s,\n"
         "  \"calc_digits\": %u,\n"
-        "  \"calc_scientific\": %s\n"
+        "  \"calc_scientific\": %s,\n"
+        "  \"grayscale\": %s\n"
         "}\n",
         generation + 1U,
         g_config.language,
@@ -418,7 +423,8 @@ void config_save(void) {
         g_config.calc_pretty ? "true" : "false",
         g_config.calc_natural ? "true" : "false",
         static_cast<unsigned>(g_config.calc_digits),
-        g_config.calc_scientific ? "true" : "false"
+        g_config.calc_scientific ? "true" : "false",
+        g_config.grayscale ? "true" : "false"
     );
 
     if (json_len <= 0 || static_cast<size_t>(json_len) >= sizeof(g_config_io_buf)) {
@@ -698,6 +704,22 @@ void config_set_calc_natural(bool natural) {
     config_lock();
     if (g_config.calc_natural != natural) {
         g_config.calc_natural = natural;
+        g_config.dirty = true;
+    }
+    config_unlock();
+}
+
+bool config_get_grayscale(void) {
+    config_lock();
+    bool v = g_config.grayscale;
+    config_unlock();
+    return v;
+}
+
+void config_set_grayscale(bool grayscale) {
+    config_lock();
+    if (g_config.grayscale != grayscale) {
+        g_config.grayscale = grayscale;
         g_config.dirty = true;
     }
     config_unlock();

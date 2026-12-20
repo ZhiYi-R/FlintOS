@@ -66,6 +66,10 @@ void set_contrast(uint32_t contrast) {
     prime_revc::lcd::set_brightness(static_cast<uint8_t>(contrast));
 }
 
+void set_grayscale(bool enabled) {
+    prime_revc::lcd::set_grayscale(enabled);
+}
+
 void set_indicators(IndicatorState) {}
 
 }  // namespace display

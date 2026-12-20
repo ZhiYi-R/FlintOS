@@ -175,7 +175,9 @@ void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, const flint::input::
     }
     if (mod.has_shift()) {
         rx -= 26;
-        disp->drawPill(rx, kTopY + 3, 22, 16, kColShift, -1, kColWhite, 8U, "SH", false);
+        disp->drawPill(rx, kTopY + 3, 22, 16,
+                       config_get_grayscale() ? kColInk : kColShift,
+                       -1, kColWhite, 8U, "SH", false);
     }
 
     const int tx = 40;

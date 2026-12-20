@@ -119,6 +119,7 @@ namespace display {
 uint8_t *framebuffer() { return nullptr; }
 void flush_rect(const uint8_t *, uint32_t, uint32_t, uint32_t, uint32_t) {}
 void set_contrast(uint32_t c) { fake::g_contrast = c; }
+void set_grayscale(bool) {}
 void set_indicators(IndicatorState) {}
 }  // namespace display
 

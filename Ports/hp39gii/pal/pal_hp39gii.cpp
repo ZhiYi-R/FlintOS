@@ -85,6 +85,8 @@ void set_contrast(uint32_t contrast) {
     ll_disp_set_contrast(contrast);
 }
 
+void set_grayscale(bool) {}
+
 void set_indicators(IndicatorState state) {
     ll_disp_set_indicator(static_cast<int>(encode_hp39gii_indicators(state)), -1);
 }

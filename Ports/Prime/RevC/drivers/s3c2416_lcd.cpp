@@ -12,14 +12,20 @@ namespace {
 
 alignas(16) uint16_t s_fb[kWidth * kHeight];
 alignas(16) uint32_t s_hw_fb[kWidth * kHeight];
+bool s_grayscale = false;
 
-inline uint32_t rgb565_to_xrgb8888(uint16_t p) noexcept {
-    const uint32_t r = (p >> 11) & 0x1FU;
-    const uint32_t g = (p >> 5) & 0x3FU;
-    const uint32_t b = p & 0x1FU;
-    return (((r << 3) | (r >> 2)) << 16) |
-           (((g << 2) | (g >> 4)) << 8) |
-           ((b << 3) | (b >> 2));
+inline uint32_t rgb565_to_xrgb8888(uint16_t p, bool grayscale) noexcept {
+    const uint32_t r5 = (p >> 11) & 0x1FU;
+    const uint32_t g6 = (p >> 5) & 0x3FU;
+    const uint32_t b5 = p & 0x1FU;
+    const uint32_t r = (r5 << 3) | (r5 >> 2);
+    const uint32_t g = (g6 << 2) | (g6 >> 4);
+    const uint32_t b = (b5 << 3) | (b5 >> 2);
+    if (grayscale) {
+        const uint32_t y = (r * 77U + g * 150U + b * 29U) >> 8;
+        return (y << 16) | (y << 8) | y;
+    }
+    return (r << 16) | (g << 8) | b;
 }
 
 inline void spi_clk(bool hi) {
@@ -208,6 +214,12 @@ void recompute_clock() {
     regs::VIDCON0 = 0x5030UL | (clkdiv << 6);
 }
 
+void set_grayscale(bool enabled) {
+    if (enabled == s_grayscale) return;
+    s_grayscale = enabled;
+    flush_rect(0U, 0U, kWidth - 1U, kHeight - 1U);
+}
+
 uint16_t *framebuffer() {
     return s_fb;
 }
@@ -218,8 +230,9 @@ void flush_rect(uint32_t, uint32_t y0, uint32_t, uint32_t y1) {
     if (y0 > y1) return;
     const uint32_t start_px = y0 * kWidth;
     const uint32_t end_px = (y1 + 1U) * kWidth;
+    const bool gray = s_grayscale;
     for (uint32_t i = start_px; i < end_px; ++i) {
-        s_hw_fb[i] = rgb565_to_xrgb8888(s_fb[i]);
+        s_hw_fb[i] = rgb565_to_xrgb8888(s_fb[i], gray);
     }
     // Clean only the dirty horizontal rows so FIMD sees fresh 0x00RRGGBB pixels without stalling D-cache.
     const size_t bytes = static_cast<size_t>(y1 - y0 + 1U) * kWidth * sizeof(uint32_t);

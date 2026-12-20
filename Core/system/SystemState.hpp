@@ -23,6 +23,7 @@ enum class SettingRow : uint8_t {
     Language = 0,
     Power,
     Contrast,
+    Theme,
     AutoOff,
     MemSwap,
     AutoStart,
