@@ -519,9 +519,11 @@ void Power::chargeEnable(bool enable) {
         reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
         reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
         g_chargeEnable = true;
+        g_mode_dirty = 1u;
     } else {
         reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
         g_chargeEnable = false;
+        g_mode_dirty = 1u;
 
         if (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) {
             reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
@@ -705,6 +707,7 @@ void Power::completeBoot() {
 
     GovernorInput in{};
     in.has_5v = has_5v;
+    in.charging = g_chargeEnable;
     in.batt_mv = batt_mv;
     in.core_temp_c = g_last_core_temp_c;
     in.busy_pct = 100u;
@@ -771,6 +774,7 @@ bool Power::serviceBoostNow() {
     bool has_5v = power_has_valid_5v();
     GovernorInput in{};
     in.has_5v = has_5v;
+    in.charging = g_chargeEnable;
     in.batt_mv = g_latest_batt_mv;
     in.core_temp_c = g_last_core_temp_c;
     in.busy_pct = g_last_busy_pct;
@@ -880,6 +884,7 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
 
     GovernorInput in{};
     in.has_5v = has_5v;
+    in.charging = g_chargeEnable;
     in.batt_mv = g_latest_batt_mv;
     in.core_temp_c = core_temp_c;
     in.busy_pct = busy_clamped;
@@ -905,6 +910,7 @@ bool Power::updateForBattery(uint32_t batt_mv) {
     // Immediate downgrade / supply-mode update on fresh battery sample; upward ramps wait for governor tick.
     GovernorInput in{};
     in.has_5v = has_5v;
+    in.charging = g_chargeEnable;
     in.batt_mv = batt_mv;
     in.core_temp_c = g_last_core_temp_c;
     in.busy_pct = g_last_busy_pct;

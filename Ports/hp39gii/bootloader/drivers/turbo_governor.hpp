@@ -112,6 +112,7 @@ inline constexpr SupplyMode select_vddd_supply_mode(bool has_5v, uint32_t batt_m
 
 struct GovernorInput {
     bool has_5v = false;
+    bool charging = false;
     uint32_t batt_mv = 1200u;
     int32_t core_temp_c = 25;
     uint8_t busy_pct = 0u;
@@ -451,6 +452,10 @@ private:
         PerfTier cap = min_tier(min_tier(batt_cap_, bucket_cap), thermal_cap_);
         if (bo_locked_on_batt_ && cap == PerfTier::P3_Turbo) {
             cap = PerfTier::P2_Interactive;
+        }
+        // HP 39GII USB charging safety cap: keep system at Eco (P1) while charging.
+        if (in.charging) {
+            cap = PerfTier::P1_Cruise;
         }
         safe_ceiling_ = cap;
     }

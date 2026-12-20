@@ -261,6 +261,42 @@ static void test_eco_and_max_modes() {
     assert(d.target_tier == PerfTier::P1_Cruise);
 }
 
+static void test_usb_charging_caps_to_p1() {
+    TurboGovernor gov(GovernorMode::Max);
+    gov.init(true, 1300u, PerfTier::P1_Cruise, SupplyMode::LinReg5V);
+
+    GovernorInput in{};
+    in.has_5v = true;
+    in.batt_mv = 1300u;
+    in.core_temp_c = 25;
+    in.compute_refs = 1u;
+    in.charging = false;
+
+    auto d = gov.evaluateFastBoost(in);
+    assert(d.target_tier == PerfTier::P3_Turbo);
+
+    in.charging = true;
+    d = gov.evaluateFastBoost(in);
+    assert(d.safe_ceiling == PerfTier::P1_Cruise);
+    assert(d.target_tier == PerfTier::P1_Cruise);
+    d = gov.step100ms(in);
+    assert(d.safe_ceiling == PerfTier::P1_Cruise);
+    assert(d.target_tier == PerfTier::P1_Cruise);
+
+    gov.set_mode(GovernorMode::Auto);
+    d = gov.evaluateFastBoost(in);
+    assert(d.safe_ceiling == PerfTier::P1_Cruise);
+    assert(d.target_tier == PerfTier::P1_Cruise);
+    d = gov.step100ms(in);
+    assert(d.safe_ceiling == PerfTier::P1_Cruise);
+    assert(d.target_tier == PerfTier::P1_Cruise);
+
+    in.charging = false;
+    d = gov.step100ms(in);
+    assert(d.safe_ceiling == PerfTier::P3_Turbo);
+    assert(d.target_tier == PerfTier::P3_Turbo);
+}
+
 int main() {
     test_opp_table_and_vddd();
     test_supply_mode_hysteresis();
@@ -270,5 +306,6 @@ int main() {
     test_thermal_ceiling_hysteresis();
     test_brownout_lock_and_usb_recovery();
     test_eco_and_max_modes();
+    test_usb_charging_caps_to_p1();
     return 0;
 }
