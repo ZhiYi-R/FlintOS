@@ -1,39 +1,52 @@
+# Note: Initialize top-level submodules ONLY (do NOT pass --recursive), because
+# External/TinyUSB declares 39 unrelated MCU SDK nested submodules.
+#   git submodule update --init --depth 1
 [submodule "tools/edb-unix"]
 	path = tools/edb-unix
 	url = https://github.com/ZhiYi-R/flint-edb.git
 	branch = master
+	shallow = true
 [submodule "External/LibTomMath"]
 	path = External/LibTomMath
 	url = https://github.com/ZhiYi-R/flint-libtommath.git
 	branch = hp39gii-0.39
+	shallow = true
 [submodule "External/giac"]
 	path = External/giac
 	url = https://github.com/ZhiYi-R/flint-giac.git
 	branch = main
+	shallow = true
 [submodule "External/Dhara"]
 	path = External/Dhara
 	url = https://github.com/dlbeer/dhara.git
 	branch = master
+	shallow = true
 [submodule "External/TinyUSB"]
 	path = External/TinyUSB
 	url = https://github.com/hathach/tinyusb.git
+	shallow = true
 [submodule "External/tlsf"]
 	path = External/tlsf
 	url = https://github.com/mattconte/tlsf.git
 	branch = master
+	shallow = true
 [submodule "External/minilzo"]
 	path = External/minilzo
 	url = https://github.com/RT-Thread-packages/miniLZO.git
 	branch = master
+	shallow = true
 [submodule "External/FreeRTOS-Kernel"]
 	path = External/FreeRTOS-Kernel
 	url = https://github.com/ZhiYi-R/flint-freertos.git
 	branch = hp39gii-v10.4.3-lts
+	shallow = true
 [submodule "External/FatFs"]
 	path = External/FatFs
 	url = https://github.com/ZhiYi-R/flint-fatfs.git
 	branch = hp39gii-R0.14b
+	shallow = true
 [submodule "tools/sbtools"]
 	path = tools/sbtools
 	url = https://github.com/ZhiYi-R/flint-sbtools.git
 	branch = main
+	shallow = true

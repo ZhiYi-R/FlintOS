@@ -9,17 +9,31 @@ on:
       - main
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
-  build:
+  firmware:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - port: hp39gii
+            release_files: |
+              build/hp39gii/System/FlintOS-hp39gii.sys
+              build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
+            artifact_files: |
+              build/hp39gii/System/FlintOS-hp39gii.sys
+              build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
+              build/hp39gii/System/FlintOS-hp39gii-sys.elf
+              build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf
 
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: recursive
+          # Top-level submodules only; skip TinyUSB's 39 unrelated nested MCU SDK submodules.
+          submodules: true
+          fetch-depth: 1
 
       - name: Install host dependencies
         run: |
@@ -36,13 +50,27 @@ jobs:
             xz-utils
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Cache Arm GNU Toolchain 15.2.rel1
+        id: arm-toolchain-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/arm-gnu-toolchain/15.2.rel1
+          key: arm-gnu-toolchain-15.2.rel1-linux-x86_64
 
       - name: Install Arm GNU Toolchain 15.2.rel1
+        if: steps.arm-toolchain-cache.outputs.cache-hit != 'true'
         run: |
+          mkdir -p "$HOME/.cache/arm-gnu-toolchain/15.2.rel1"
           wget -q "https://developer.arm.com/-/media/Files/downloads/gnu/15.2.rel1/binrel/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi.tar.xz" -O /tmp/arm-gnu-toolchain.tar.xz
-          sudo tar -xf /tmp/arm-gnu-toolchain.tar.xz -C /opt
-          echo '/opt/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi/bin' >> "$GITHUB_PATH"
+          tar -xf /tmp/arm-gnu-toolchain.tar.xz -C "$HOME/.cache/arm-gnu-toolchain/15.2.rel1"
+          rm -f /tmp/arm-gnu-toolchain.tar.xz
+
+      - name: Add Arm GNU Toolchain to PATH
+        run: echo "$HOME/.cache/arm-gnu-toolchain/15.2.rel1/arm-gnu-toolchain-15.2.rel1-x86_64-arm-none-eabi/bin" >> "$GITHUB_PATH"
 
       - name: Verify tool versions
         run: |
@@ -53,12 +81,14 @@ jobs:
       - name: Build firmware and host packing tools
         run: |
           scons -j$(nproc) \
+            port=${{ matrix.port }} \
             usb_charging=0 \
             build_stamp="CI build ${{ github.run_number }}"
 
       - name: Run build-time checks
         run: |
           scons -j$(nproc) \
+            port=${{ matrix.port }} \
             usb_charging=0 \
             build_stamp="CI build ${{ github.run_number }}" \
             check
@@ -66,21 +96,71 @@ jobs:
       - name: Upload build outputs
         uses: actions/upload-artifact@v7
         with:
-          name: FlintOS-build-${{ github.run_number }}
+          name: FlintOS-${{ matrix.port }}-build-${{ github.run_number }}
           if-no-files-found: error
-          path: |
-            build/System/FlintOS.sys
-            build/Bootloader/OSLoader.sb
-            build/System/sys.elf
-            build/Bootloader/rom.elf
+          path: ${{ matrix.artifact_files }}
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.port }}
+          retention-days: 1
+          if-no-files-found: error
+          path: ${{ matrix.release_files }}
+
+  sdl2:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 1
+
+      - name: Install SDL2 dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            g++ \
+            libsdl2-dev \
+            pkg-config \
+            python3 \
+            scons
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Build SDL2 standard and compact ports
+        run: |
+          scons -j$(nproc) compile_commands=0 sdl2
+          scons -j$(nproc) compile_commands=0 sdl2 sdl2_compact=1
+
+  release:
+    needs: [firmware, sdl2]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release bundles
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
 
       - name: Create GitHub release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v3
         with:
           tag_name: build-${{ github.run_number }}
           name: build ${{ github.run_number }}
           prerelease: false
-          files: |
-            build/System/FlintOS.sys
-            build/Bootloader/OSLoader.sb
+          files: release-assets/*
