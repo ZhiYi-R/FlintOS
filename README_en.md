@@ -18,6 +18,7 @@
 
 Main changes in this fork:
 
+- Layered architecture separating the hardware-independent `Core/` software layer (desktop UI, built-in apps, config service, and zero-vtable static `Core/pal/` interfaces) from platform ports under `Ports/{hp39gii,host,sdl2}/`, enabling stub-free host UI tests and native desktop SDL2 execution;
 - Bootloader and HAL use C++20, a type-safe register model, and static driver classes, featuring 432 MHz 3-tier DVFS, brownout throttling, a 100 Hz keypad ring FIFO, and first-24 KB VROM hot-page pinning;
 - System provides a 4bpp double-buffered grayscale desktop UI (`Apps` / `Files`+Text Viewer / `Term` / `Sys` / `Set` / `Info`) with live Chinese / English language switching in Settings;
 - Build-time scripts generate both 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables from GNU Unifont and embed them in `.rodata`;
@@ -136,7 +137,17 @@ build/System/FlintOS.sys       # main FlintOS image
 build/Bootloader/rom.elf       # debug ELF
 build/System/sys.elf           # debug ELF
 build/compile_commands.json    # clangd compilation database
+build/sdl2/flintos-sdl2        # optional desktop SDL2 binary (scons sdl2)
 ```
+
+To build and run the optional native desktop port (requires SDL2 development headers):
+
+```bash
+scons -j$(nproc) sdl2
+./build/sdl2/flintos-sdl2 --data-dir ./flintos_data
+```
+
+`sdl2` is excluded from default ARM targets so headless CI environments without SDL2 are unaffected.
 
 ### Build-time checks
 
@@ -264,7 +275,13 @@ Enter the `ON + F5` menu in OSLoader or FlintOS and choose full-chip erase. **Th
 
 ## Developer notes
 
-- The fixed memory layout is part of the System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Script/sys_ld.script`, `System/Apps/user/calc/CasStubs.cpp`, and `Scripts/check_memory_layout.py` aligned when changing these ranges.
+- **Layered architecture**:
+  - `Core/`: 100% hardware-independent layer (zero FreeRTOS / FatFs / LLAPI / fixed physical address dependencies), containing `Core/pal/*.hpp` (7 static link-time, zero-vtable PAL headers), `Core/ui/` (4bpp double-buffered desktop UI and bilingual strings), `Core/services/` (dual-slot persistent config), and `Core/apps/` (native Calc and 3D Surface Plotter).
+  - `Ports/hp39gii/`: HP 39GII board port containing `bootloader/` (OSLoader), `ld/` (linker scripts and `.bd`), `runtime/` (FreeRTOS, FatFs, CrashLog, VROM, and LLAPI runtime), and `pal/` (`pal_hp39gii.cpp` and `pal_hp39gii_keys.cpp` isolating the hardware matrix key enum).
+  - `Ports/host/`: minimal host PAL linked by `Tests/host/` (`test_uicore`, `test_natural_edit`).
+  - `Ports/sdl2/`: optional native desktop SDL2 port (`scons sdl2`), using `giac_global_x86_64_shim.h` to align upstream `External/KhiCAS` `-DKHICAS` lexer lookup on x86_64 without editing any submodule.
+- **Porting to a new board (e.g. modded HP 39gs with 2 MB Flash + SD NAND)**: add `Ports/<board>/pal/` with a `pal_config.hpp` defining board capabilities and `DisplaySpec` (`PixelFormat` `Mono1bpp`/`Gray4bpp`, `Layout`, `Palette`, and `flush_x_align`, queried via `consteval caps()` and pruned via `if constexpr`), a `pal_keymap.hpp` defining compile-time keypad legends and semantic actions (`alpha_char`, `term_text`, `CalcAction`, `shortcut_hints`), map semantic `IndicatorState` to board annunciators, implement the 8 headers aggregated by `Core/pal/pal.hpp` (`caps`, `display`, `input`, `keymap`, `os`, `fs`, `power`, `sysinfo`), and wire a `Ports/<board>/SConscript`. The UI renderer specializes at compile time and automatically prunes or labels unsupported hardware features (e.g. `has_zram=false`, `has_swap=false`, `has_usb_charge=false`) with no changes to `Core/`.
+- The fixed memory layout is part of the HP 39GII System/Giac ABI: `0x02000000..0x02006FFF` (28 KB) is reserved for the giac `tab16`/`tab24`/`tab32` slab pool, and System `.data`/`.bss` starts at `0x02007000`. Keep `Ports/hp39gii/ld/sys_ld.script`, `Ports/hp39gii/pal/pal_hp39gii.cpp` (`get_cas_slab()`), and `Scripts/check_memory_layout.py` aligned when changing these ranges.
 - `Scripts/check_memory_layout.py` validates the ELF memory layout on the build host.
 - All third-party dependencies are tracked as Git submodules under `External/` and `tools/`: customized forks use the `flint-*` prefix (`flint-khicas`, `flint-libtommath`, `flint-freertos`, `flint-fatfs`, `flint-edb`, `flint-sbtools`), while unmodified dependencies point directly to upstream (`dlbeer/dhara`, `hathach/tinyusb`, `mattconte/tlsf`, `RT-Thread-packages/miniLZO`), all built from source via SCons.
 - `Tests/host/SConscript` defines all native host regression tests and is run via `scons host-tests` or `scons check`.
