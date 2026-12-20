@@ -42,8 +42,18 @@ inline const char *axisKey(int i,StatsPage p,bool paired) {
         ? (i ? ui_tr("Box Y", "箱线Y") : ui_tr("Box X", "箱线X")) : (i ? "Y" : "X");
 }
 
-inline int px(unsigned t) { return 15 + (t*225+127)/255; }
-inline int py(unsigned t) { return 85 - (t*48+127)/255; }
+static constexpr bool kStatsCompact = flint::pal::display::kCompact;
+static constexpr bool kStatsMono1 = (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp);
+inline int px(unsigned t) {
+    const int left = kStatsCompact ? 6 : 15;
+    const int span = kStatsCompact ? (LCD_PIX_W - 12) : 225;
+    return left + (t * span + 127) / 255;
+}
+inline int py(unsigned t) {
+    const int base = kStatsCompact ? (UI_SOFTKEY_Y - 12) : 85;
+    const int span = kStatsCompact ? (UI_CONTENT_H - 22) : 48;
+    return base - (t * span + 127) / 255;
+}
 
 inline void rim(UI_Display *d,Trace &t,bool save) {
     int j=0;
@@ -82,7 +92,14 @@ inline void cursor(UI_Display *d,const CalcStats &s,unsigned k,Trace &t,bool mov
             d->beginFrame();
         }
     }
-    if (moving) d->draw_rect(9,99,238,8,-1,UI_COL_WHITE);
+    const int mx = kStatsCompact ? 1 : 6;
+    const int my = kStatsCompact ? (UI_CONTENT_Y + 1) : 15;
+    const int mw = kStatsCompact ? (LCD_PIX_W - 2) : 244;
+    const int mh = kStatsCompact ? (UI_CONTENT_H - 2) : 96;
+    const int rx = mx + 3;
+    const int rw = mw - 6;
+    const int ry_text = kStatsCompact ? (my + mh - 9) : 99;
+    if (moving) d->draw_rect(rx,ry_text,rw,8,-1,UI_COL_WHITE);
     char buf[56];
     const double a=s.pair[k][0], b=s.pair[k][1];
     const bool whole=std::fabs(a)<=9007199254740992.0 && std::fabs(b)<=9007199254740992.0 &&
@@ -103,7 +120,7 @@ inline void cursor(UI_Display *d,const CalcStats &s,unsigned k,Trace &t,bool mov
             if (snprintf(buf,sizeof(buf),"#%u  X=%.18s  Y=%.18s",k+1,xText,yText)<=39) break;
         }
     }
-    d->draw_text_centered(9,99,238,8,UI_COL_MUTED,-1,buf);
+    d->draw_text_centered(rx,ry_text,rw,8,UI_COL_MUTED,-1,buf);
 }
 
 inline void number(char (&buf)[32],double v) {
@@ -118,35 +135,49 @@ inline void distribution(UI_Display *d,const CalcStats &s,bool second) {
     calc_stats::Box box;
     if (!calc_stats::box(s,second,box)) return;
     const auto &c=second ? s.y : s.x;
+    const int mx = kStatsCompact ? 1 : 6;
+    const int my = kStatsCompact ? (UI_CONTENT_Y + 1) : 15;
+    const int mw = kStatsCompact ? (LCD_PIX_W - 2) : 244;
+    const int mh = kStatsCompact ? (UI_CONTENT_H - 2) : 96;
+    const int x0 = px(0), x1 = px(255);
+    const int by = kStatsCompact ? (my + 16) : 39;
     const int l=px(box.mark[0]), mid=px(box.mark[1]), r=px(box.mark[2]);
     if (c.low!=c.high) {
-        d->draw_hline(15,240,39,UI_COL_INK);
-        d->draw_vline(15,35,43,UI_COL_INK);
-        d->draw_vline(240,35,43,UI_COL_INK);
+        d->draw_hline(x0,x1,by,UI_COL_INK);
+        d->draw_vline(x0,by-3,by+3,UI_COL_INK);
+        d->draw_vline(x1,by-3,by+3,UI_COL_INK);
     }
-    if (r>l) d->draw_rect(l,32,r-l+1,14,UI_COL_INK,UI_COL_PILL_BG);
-    d->draw_vline(mid,31,46,UI_COL_INK);
+    if (r>l) d->draw_rect(l,by-4,r-l+1,9,UI_COL_INK,kStatsMono1 ? UI_COL_WHITE : UI_COL_PILL_BG);
+    d->draw_vline(mid,by-5,by+5,UI_COL_INK);
     char a[32],b[32];
     number(a,c.low); number(b,c.high);
-    if (!UI_Display::hasNonAscii(a) && !UI_Display::hasNonAscii(b) && strlen(a)+strlen(b)>37) {
+    if (!kStatsCompact && !UI_Display::hasNonAscii(a) && !UI_Display::hasNonAscii(b) && strlen(a)+strlen(b)>37) {
         calc_decimal::format(a,c.low,11);
         calc_decimal::format(b,c.high,11);
     }
-    const uint8_t fa = UI_Display::hasNonAscii(a) ? 12 : 8;
-    const uint8_t fb = UI_Display::hasNonAscii(b) ? 12 : 8;
-    d->draw_text_raw(13, fa == 12 ? 46 : 48, fa, UI_COL_MUTED, -1, a);
-    d->draw_text_raw(242 - d->measure_text_px(b, fb), fb == 12 ? 46 : 48, fb, UI_COL_MUTED, -1, b);
+    const uint8_t fa = (!kStatsCompact && UI_Display::hasNonAscii(a)) ? 12 : 8;
+    const uint8_t fb = (!kStatsCompact && UI_Display::hasNonAscii(b)) ? 12 : 8;
+    if (!kStatsCompact) {
+        d->draw_text_raw(13, fa == 12 ? 46 : 48, fa, UI_COL_MUTED, -1, a);
+        d->draw_text_raw(242 - d->measure_text_px(b, fb), fb == 12 ? 46 : 48, fb, UI_COL_MUTED, -1, b);
+    }
+    const int row0 = kStatsCompact ? (my + 22) : 58;
+    const int step = kStatsCompact ? 7 : 13;
+    const uint8_t rf = kStatsCompact ? 8 : 12;
     for (int i=0; i<3; ++i) {
-        const int y=58+i*13;
-        if (i==1) d->draw_rect(8,y-1,240,13,-1,UI_COL_ALT_ROW);
-        d->draw_text_raw(13,y,12,UI_COL_TEXT,-1,i==0 ? "Q1" : i==1 ? ui_tr("Median", "中位数") : "Q3");
+        const int y=row0+i*step;
+        if (!kStatsCompact && i==1) d->draw_rect(mx+2,y-1,mw-4,step,-1,UI_COL_ALT_ROW);
+        d->draw_text_raw(mx+(kStatsCompact ? 3 : 7),y,rf,UI_COL_TEXT,-1,i==0 ? "Q1" : i==1 ? ui_tr("Median", "中位数") : "Q3");
         number(a,box.value[i]);
         if (i==1 && box.belowRange) strcpy(a, ui_tr("below range", "低于范围"));
-        d->draw_text_raw(242 - d->measure_text_px(a, 12), y, 12, UI_COL_INK, -1, a);
+        d->draw_text_raw(mx+mw-(kStatsCompact ? 3 : 2)-d->measure_text_px(a, rf), y, rf, UI_COL_INK, -1, a);
     }
-    const char *fhint = ui_tr("Q1/3 ceil(np)  Med avg  ends min/max", "Q1/3取整  中位数取均  两端最值");
-    const bool zf = UI_Display::hasNonAscii(fhint);
-    d->draw_text_centered(9, zf ? 97 : 99, 238, zf ? 12 : 8, UI_COL_MUTED, -1, fhint);
+    if (!kStatsCompact) {
+        const char *fhint = ui_tr("Q1/3 ceil(np)  Med avg  ends min/max", "Q1/3取整  中位数取均  两端最值");
+        const bool zf = UI_Display::hasNonAscii(fhint);
+        d->draw_text_centered(mx+3, zf ? 97 : 99, mw-6, zf ? 12 : 8, UI_COL_MUTED, -1, fhint);
+    }
+    (void)mh;
 }
 
 inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,int slot,Trace &t) {
@@ -156,8 +187,13 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
     const bool second=page==STAT_Y || page==STAT_BOX_Y;
     const bool zh = ui_is_zh();
     t.valid=false;
-    d->draw_round_rect(6,15,244,96,UI_COL_INK,UI_COL_WHITE);
-    d->draw_rect(7,16,242,13,-1,UI_COL_INK);
+    const int mx = kStatsCompact ? 1 : 6;
+    const int my = kStatsCompact ? (UI_CONTENT_Y + 1) : 15;
+    const int mw = kStatsCompact ? (LCD_PIX_W - 2) : 244;
+    const int mh = kStatsCompact ? (UI_CONTENT_H - 2) : 96;
+    const int hdr_h = kStatsCompact ? 9 : 13;
+    d->draw_round_rect(mx,my,mw,mh,UI_COL_INK,UI_COL_WHITE);
+    d->draw_rect(mx+1,my+1,mw-2,hdr_h,-1,UI_COL_INK);
     char title[64];
     const char *t_graph = zh ? "散点 < >" : "Plot < >";
     const char *t_fit   = zh ? "Y = aX + b (小数)" : "Y = aX + b (dec)";
@@ -175,11 +211,12 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
     else
         snprintf(title,sizeof(title),"%s   %c:L%d   n=%d", box ? t_box : t_stat,
                  second ? 'Y' : 'X', second ? s.ySlot : slot, s.n);
-    const bool zt = UI_Display::hasNonAscii(title);
-    d->draw_text_clipped(12, zt ? 17 : 19, 234, zt ? 12 : 8, UI_COL_WHITE, -1, title);
+    const bool zt = UI_Display::hasNonAscii(title) && !kStatsCompact;
+    d->draw_text_clipped(mx+(kStatsCompact ? 3 : 6), kStatsCompact ? (my+1) : (zt ? 17 : 19),
+                         mw-(kStatsCompact ? 6 : 10), zt ? 12 : 8, UI_COL_WHITE, -1, title);
     if (box) { distribution(d,s,second); return; }
     if (page==STAT_GRAPH) {
-        d->draw_box(10,32,245,90,UI_COL_BORDER,UI_COL_WHITE);
+        d->draw_box(mx+3, my+hdr_h+2, mx+mw-4, kStatsCompact ? (my+mh-10) : 90, UI_COL_BORDER, UI_COL_WHITE);
         if (!flatX)
             d->draw_line(px(s.line[0]),py(s.line[1]),px(s.line[2]),py(s.line[3]),UI_COL_BORDER);
         for (int i=0; i<s.n; ++i)
@@ -197,20 +234,25 @@ inline void draw(UI_Display *d,const CalcStats &s,StatsPage page,unsigned point,
     const double values[]={pair ? s.slope : c.mean, pair ? s.intercept : c.population,
                            pair ? s.r : c.sample, pair ? s.x.mean : c.low,
                            pair ? s.y.mean : c.high};
+    const int row0 = kStatsCompact ? (my + hdr_h + 2) : 32;
+    const int step = kStatsCompact ? 6 : 13;
+    const uint8_t rf = kStatsCompact ? 8 : 12;
     for (int i=0; i<5; ++i) {
-        const int y=32+i*13;
-        if (i&1) d->draw_rect(8,y-1,240,13,-1,UI_COL_ALT_ROW);
-        d->draw_text_raw(13,y,12,UI_COL_TEXT,-1,pair ? fit[i] : one[i]);
+        const int y=row0+i*step;
+        if (!kStatsCompact && (i&1)) d->draw_rect(mx+2,y-1,mw-4,step,-1,UI_COL_ALT_ROW);
+        d->draw_text_raw(mx+(kStatsCompact ? 3 : 7),y,rf,UI_COL_TEXT,-1,pair ? fit[i] : one[i]);
         char buf[32];
         number(buf,values[i]);
-        d->draw_text_raw(242 - d->measure_text_px(buf, 12), y, 12, UI_COL_INK, -1, buf);
+        d->draw_text_raw(mx+mw-(kStatsCompact ? 3 : 2)-d->measure_text_px(buf, rf), y, rf, UI_COL_INK, -1, buf);
     }
-    const char *hint=pair && flatX ? ui_tr("Constant X: no unique fit", "X 为常数: 无法唯一拟合") :
-                     pair && flatY ? ui_tr("Constant Y: r is undefined", "Y 为常数: r 无定义") :
-                     !pair && s.n==1 ? ui_tr("Sample SD needs at least 2 points", "样本标准差至少需 2 个点") :
-                     slot ? ui_tr("1-9: choose Y list    F6: catalog", "1-9: 选Y列表   F6: 目录") :
-                            ui_tr("NUM: box plot     F6: output", "NUM: 箱线图   F6: 返回");
-    const bool zhint = UI_Display::hasNonAscii(hint);
-    d->draw_text_centered(9, zhint ? 97 : 99, 238, zhint ? 12 : 8, UI_COL_MUTED, -1, hint);
+    if (!kStatsCompact) {
+        const char *hint=pair && flatX ? ui_tr("Constant X: no unique fit", "X 为常数: 无法唯一拟合") :
+                         pair && flatY ? ui_tr("Constant Y: r is undefined", "Y 为常数: r 无定义") :
+                         !pair && s.n==1 ? ui_tr("Sample SD needs at least 2 points", "样本标准差至少需 2 个点") :
+                         slot ? ui_tr("1-9: choose Y list    F6: catalog", "1-9: 选Y列表   F6: 目录") :
+                                ui_tr("NUM: box plot     F6: output", "NUM: 箱线图   F6: 返回");
+        const bool zhint = UI_Display::hasNonAscii(hint);
+        d->draw_text_centered(mx+3, zhint ? 97 : 99, mw-6, zhint ? 12 : 8, UI_COL_MUTED, -1, hint);
+    }
 }
 } // namespace stats_view

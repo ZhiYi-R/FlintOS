@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CalcEngine.h"
+#include "pal/compiler.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +13,7 @@ struct CalcPlotLess {
     }
 };
 
-#ifdef __arm__
-__attribute__((target("arm"), optimize("O2"), noinline))
-#endif
+FLINT_HOT_ARM_NOINLINE
 static void calcPlotAutoYRange(CalcPlotData &data, float *vals) {
     const int max_n = std::min(data.count, CALC_PLOT_MAX_SAMPLES);
     bool ascending = true, descending = true;

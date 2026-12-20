@@ -28,7 +28,7 @@
 // Otherwise mpz_t is declared as GNU GMP here but LibTomMath in the CAS.
 #include "External/giac/config.h"
 #include "giac.h"
-static_assert(sizeof(mpz_t) == sizeof(mp_int), "HP39 Giac integer ABI");
+static_assert(sizeof(mpz_t) == sizeof(mp_int), "FlintOS Giac LibTomMath ABI");
 #include "gen.h"
 #include "intg.h"
 #include "prog.h"
@@ -301,6 +301,8 @@ CalcEngine::CalcEngine()
       m_req_ymin(-2.5),
       m_req_ymax(2.5),
       m_req_samples(256),
+      m_impl_w(CALC_PLOT_IMPL_W),
+      m_impl_h(CALC_PLOT_IMPL_H),
       m_root_near(0.0) {
     memset(m_req_expr, 0, sizeof(m_req_expr));
     memset(&m_eval_res, 0, sizeof(m_eval_res));
@@ -2025,7 +2027,7 @@ CalcEngine::evalImplicitPlotFast(double x_min, double x_max, double y_min, doubl
     out->used_fast_rpn = true;
     CalcRpnImplEvalFn evalFn{m_rpn_op[slot], m_rpn_arg[slot], m_rpn_consts[slot], m_rpn_len[slot], deg_mode};
     auto cancelled = [&]() { return m_aborted || m_stop_requested; };
-    return rasterizeRpnField(evalFn, cancelled, x_min, x_max, y_min, y_max, out);
+    return rasterizeRpnField(evalFn, cancelled, x_min, x_max, y_min, y_max, out, m_impl_w, m_impl_h);
 }
 
 bool CALC_PLOT_OPT_O2
@@ -2246,7 +2248,7 @@ void CalcEngine::runPlotJob(giac::gen &expression) {
         };
         rasterizeImplicitField(evalGiac2D, checkAbort,
                                m_req_xmin, m_req_xmax, m_req_ymin, m_req_ymax,
-                               32, 12, &m_plot_res);
+                               32, 12, &m_plot_res, NULL, NULL, m_impl_w, m_impl_h);
         if (m_plot_res.aborted) {
             strncpy(m_plot_res.err_msg, "Interrupted", sizeof(m_plot_res.err_msg) - 1U);
         } else if (!m_plot_res.valid && m_plot_res.err_msg[0] == '\0') {

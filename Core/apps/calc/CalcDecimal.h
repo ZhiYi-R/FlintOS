@@ -1,5 +1,7 @@
 #pragma once
 
+#include "pal/compiler.hpp"
+
 #include <cstdint>
 #include <cstring>
 
@@ -8,11 +10,7 @@
 // ties to even. At most 24 printable characters including sign and exponent.
 namespace calc_decimal {
 
-#if defined(__arm__) && defined(__GNUC__)
-#define CALC_DEC_ARM __attribute__((target("arm"),optimize("O2")))
-#else
-#define CALC_DEC_ARM
-#endif
+#define CALC_DEC_ARM FLINT_HOT_ARM
 
 // A finite nonzero value is m * 2^e. For e < 0 form (m * 5^-e) * 10^e.
 // Even the largest numerator is < 2^53 * 5^1074 < 10^767 (192 limbs).

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CalcEngine.h"
+#include "pal/compiler.hpp"
 
 #include <cmath>
 #include <limits>
@@ -18,13 +19,8 @@
 #define M_E  2.71828182845904523536
 #endif
 
-#ifdef __arm__
-#define CALC_PLOT_ARM_O2 __attribute__((noinline, target("arm"), optimize("O2")))
-#define CALC_PLOT_OPT_O2 __attribute__((target("arm"), optimize("O2")))
-#else
-#define CALC_PLOT_ARM_O2
-#define CALC_PLOT_OPT_O2
-#endif
+#define CALC_PLOT_ARM_O2 FLINT_HOT_ARM_NOINLINE
+#define CALC_PLOT_OPT_O2 FLINT_HOT_ARM
 
 /* ============================================================================
  * Pure-C++ Double RPN Compiler, Equation Parser & 2D Implicit Rasterizer
@@ -771,17 +767,18 @@ static inline int implRoundPx(double v) {
     return plotNegative(v) ? (int)(v - 0.5) : (int)(v + 0.5);
 }
 
-static inline CALC_PLOT_OPT_O2 void plotDrawImplSeg(uint8_t *bits, double x0_px, double y0_px,
+static inline CALC_PLOT_OPT_O2 void plotDrawImplSeg(uint8_t *bits, int w, int h,
+                                                    double x0_px, double y0_px,
                                                     double x1_px, double y1_px) {
     int ix0 = implRoundPx(x0_px);
     int iy0 = implRoundPx(y0_px);
     int ix1 = implRoundPx(x1_px);
     int iy1 = implRoundPx(y1_px);
 
-    if (ix0 < 0) ix0 = 0; else if (ix0 >= CALC_PLOT_IMPL_W) ix0 = CALC_PLOT_IMPL_W - 1;
-    if (ix1 < 0) ix1 = 0; else if (ix1 >= CALC_PLOT_IMPL_W) ix1 = CALC_PLOT_IMPL_W - 1;
-    if (iy0 < 0) iy0 = 0; else if (iy0 >= CALC_PLOT_IMPL_H) iy0 = CALC_PLOT_IMPL_H - 1;
-    if (iy1 < 0) iy1 = 0; else if (iy1 >= CALC_PLOT_IMPL_H) iy1 = CALC_PLOT_IMPL_H - 1;
+    if (ix0 < 0) ix0 = 0; else if (ix0 >= w) ix0 = w - 1;
+    if (ix1 < 0) ix1 = 0; else if (ix1 >= w) ix1 = w - 1;
+    if (iy0 < 0) iy0 = 0; else if (iy0 >= h) iy0 = h - 1;
+    if (iy1 < 0) iy1 = 0; else if (iy1 >= h) iy1 = h - 1;
 
     int dx = (ix1 >= ix0) ? (ix1 - ix0) : (ix0 - ix1);
     int sx = (ix0 < ix1) ? 1 : -1;
@@ -790,7 +787,7 @@ static inline CALC_PLOT_OPT_O2 void plotDrawImplSeg(uint8_t *bits, double x0_px,
     int err = dx + dy;
 
     for (;;) {
-        calcPlotImplSetBit(bits, ix0, iy0);
+        calcPlotImplSetBit(bits, ix0, iy0, w, h);
         if (ix0 == ix1 && iy0 == iy1) break;
         int e2 = 2 * err;
         if (e2 >= dy) { err += dy; ix0 += sx; }
@@ -849,7 +846,12 @@ static CALC_PLOT_OPT_O2 bool evalImplEdgeCross(const ImplSubCorner &a, const Imp
 // Screen y is finite and nonnegative. Its mapping to world y is monotone,
 // so only the two extrema need soft-float multiply/subtract at the end.
 struct ImplVisible {
-    double top = CALC_PLOT_IMPL_H, bottom = 0;
+    int w;
+    int h;
+    double top;
+    double bottom;
+    explicit ImplVisible(int width = CALC_PLOT_IMPL_W, int height = CALC_PLOT_IMPL_H)
+        : w(width), h(height), top(height), bottom(0) {}
     inline CALC_PLOT_OPT_O2 void add(double py) {
         const uint64_t pos = plotDoubleBits(py);
         if (pos < plotDoubleBits(top)) top = py;
@@ -859,7 +861,7 @@ struct ImplVisible {
 
 static inline CALC_PLOT_OPT_O2 void emitImplPlotSeg(uint8_t *bits, double x0, double y0,
                                                     double x1, double y1, ImplVisible &visible) {
-    plotDrawImplSeg(bits, x0, y0, x1, y1);
+    plotDrawImplSeg(bits, visible.w, visible.h, x0, y0, x1, y1);
     visible.add(y0);
     visible.add(y1);
 }
@@ -941,7 +943,8 @@ static CALC_PLOT_OPT_O2 void rasterizeImplSubCell(const ImplSubCorner &c00, cons
             const ImplSubCorner *corners[4] = { &c00, &c10, &c11, &c01 };
             for (int k = 0; k < 4; k++) {
                 if (plotZero(corners[k]->v)) {
-                    calcPlotImplSetBit(bits, implRoundPx(corners[k]->px), implRoundPx(corners[k]->py));
+                    calcPlotImplSetBit(bits, implRoundPx(corners[k]->px), implRoundPx(corners[k]->py),
+                                       visible.w, visible.h);
                     visible.add(corners[k]->py);
                 }
             }
@@ -1126,7 +1129,8 @@ struct CalcAxisGrid {
 
     template<class AbortFn>
     void prepare(const uint8_t *ops, const uint8_t *args, const double *consts, int n, bool deg,
-                 double xmin, double xmax, double ymin, double ymax, const AbortFn &abort) {
+                 double xmin, double xmax, double ymin, double ymax, const AbortFn &abort,
+                 int impl_w = CALC_PLOT_IMPL_W, int impl_h = CALC_PLOT_IMPL_H) {
         int xStart = 0, xLen = n, yStart = 0, yLen = n;
         // Mixed expressions still share abscissas. Use the same arrays
         // for coordinates in that case, without a second stack grid.
@@ -1138,7 +1142,7 @@ struct CalcAxisGrid {
             const int len = axis ? yLen : xLen;
             if (combine && !len) continue;
             double *table = axis ? ys : xs;
-            const double pixels = axis ? CALC_PLOT_IMPL_H-1 : CALC_PLOT_IMPL_W-1;
+            const double pixels = axis ? (impl_h - 1) : (impl_w - 1);
             const double cell = pixels / count;
             const double scale = (axis ? ymax-ymin : xmax-xmin) / pixels;
             for (int i = 0; i <= 2*count; ++i) {
@@ -1165,8 +1169,14 @@ static CALC_PLOT_ARM_O2 bool rasterizeImplicitField(const EvalFn &evalFn, const 
                                                    double y_min, double y_max,
                                                    int coarse_nx, int coarse_ny,
                                                    CalcPlotData *out, const CalcAxisGrid *grid = NULL,
-                                                   ImplCrossings *crossings = NULL) {
+                                                   ImplCrossings *crossings = NULL,
+                                                   int impl_w = CALC_PLOT_IMPL_W,
+                                                   int impl_h = CALC_PLOT_IMPL_H) {
     static const int MAX_COARS_X = ImplCrossings::NX;
+    if (impl_w < 16) impl_w = 16;
+    if (impl_w > CALC_PLOT_IMPL_W) impl_w = CALC_PLOT_IMPL_W;
+    if (impl_h < 16) impl_h = 16;
+    if (impl_h > CALC_PLOT_IMPL_H) impl_h = CALC_PLOT_IMPL_H;
     if (out == NULL || coarse_nx < 8 || coarse_nx > MAX_COARS_X || coarse_ny < 4 ||
         (crossings && coarse_ny > 255) ||
         (grid && (coarse_nx != CalcAxisGrid::NX || coarse_ny != CalcAxisGrid::NY))) {
@@ -1185,16 +1195,16 @@ static CALC_PLOT_ARM_O2 bool rasterizeImplicitField(const EvalFn &evalFn, const 
     out->err_msg[0] = '\0';
 
     if ((grid && grid->cancelled) || abortedFn()) { out->aborted = true; return false; }
-    if (!out->ensureImplicitBits()) {
+    if (!out->ensureImplicitBits(impl_w, impl_h)) {
         strcpy(out->err_msg, "Out of memory");
         return false;
     }
-    memset(out->implicit_bits, 0, CALC_PLOT_IMPL_BYTES);
+    memset(out->implicit_bits, 0, out->implTotalBytes());
 
-    const double dx_px = (x_max - x_min) / (double)(CALC_PLOT_IMPL_W - 1);
-    const double dy_px = (y_max - y_min) / (double)(CALC_PLOT_IMPL_H - 1);
-    const double cell_w_px = (double)(CALC_PLOT_IMPL_W - 1) / (double)coarse_nx;
-    const double cell_h_px = (double)(CALC_PLOT_IMPL_H - 1) / (double)coarse_ny;
+    const double dx_px = (x_max - x_min) / (double)(impl_w - 1);
+    const double dy_px = (y_max - y_min) / (double)(impl_h - 1);
+    const double cell_w_px = (double)(impl_w - 1) / (double)coarse_nx;
+    const double cell_h_px = (double)(impl_h - 1) / (double)coarse_ny;
 
     double row_v[MAX_COARS_X + 1] = {};
     uint8_t row_ok[MAX_COARS_X + 1];
@@ -1216,7 +1226,7 @@ static CALC_PLOT_ARM_O2 bool rasterizeImplicitField(const EvalFn &evalFn, const 
                           : evalFn(x_min + px * dx_px, y_max, &row_v[gx]);
     }
 
-    ImplVisible visible;
+    ImplVisible visible(impl_w, impl_h);
 
     for (int gy = 0; gy < coarse_ny; gy++) {
         double py0 = (double)gy * cell_h_px;
@@ -1318,7 +1328,7 @@ static CALC_PLOT_ARM_O2 bool rasterizeImplicitField(const EvalFn &evalFn, const 
     }
 
     if (abortedFn()) { out->aborted = true; return false; }
-    const bool any_plotted = visible.top < CALC_PLOT_IMPL_H;
+    const bool any_plotted = visible.top < impl_h;
     if (any_plotted) {
         double vis_ymin = y_max - visible.bottom*dy_px;
         double vis_ymax = y_max - visible.top*dy_px;
@@ -1371,12 +1381,14 @@ struct CalcNeverAbortFn {
 template<class AbortFn>
 static CALC_PLOT_ARM_O2 bool rasterizeRpnField(const CalcRpnImplEvalFn &eval, const AbortFn &abort,
                                                double xmin, double xmax, double ymin, double ymax,
-                                               CalcPlotData *out) {
+                                               CalcPlotData *out,
+                                               int impl_w = CALC_PLOT_IMPL_W,
+                                               int impl_h = CALC_PLOT_IMPL_H) {
     CalcAxisGrid grid;
     grid.prepare(eval.ops, eval.args, eval.consts, eval.len, eval.deg_mode,
-                 xmin, xmax, ymin, ymax, abort);
+                 xmin, xmax, ymin, ymax, abort, impl_w, impl_h);
     ImplCrossings crossings;
     return rasterizeImplicitField(eval, abort, xmin, xmax, ymin, ymax,
                                   CalcAxisGrid::NX, CalcAxisGrid::NY, out,
-                                  &grid, &crossings);
+                                  &grid, &crossings, impl_w, impl_h);
 }

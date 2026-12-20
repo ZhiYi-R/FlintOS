@@ -18,9 +18,13 @@ static const char *const examples[]={
     "sqrt(9-x^2-y^2)", "x*y", "exp(-(x^2+y^2)/4)"
 };
 
+static constexpr bool kIsMono1 =
+    (flint::pal::caps().display.format == flint::pal::PixelFormat::Mono1bpp);
+static constexpr bool kCompact = flint::pal::caps().display.compact;
+
 enum {
     GraphTop = UI_CONTENT_Y,
-    GraphBottom = UI_SOFTKEY_Y - 13,
+    GraphBottom = UI_SOFTKEY_Y - (kCompact ? 9 : 13),
     DisplayRight = LCD_PIX_W - 1
 };
 
@@ -116,12 +120,48 @@ struct Painter {
         }
     }
 
+    CALC_PLOT_OPT_O2 void fillDithered(const Point &a,const Point &b,const Point &c,
+                                       const Point &e,int tone) {
+        static constexpr uint8_t bayer[2][2] = {{0, 2}, {3, 1}};
+        const int level = (tone - 6) / 2;
+        auto ditherSpan = [&](int lo, int hi, int y) {
+            if (lo < 0) lo = 0;
+            if (hi > DisplayRight) hi = DisplayRight;
+            const uint8_t *row_b = bayer[y & 1];
+            for (int x = lo; x <= hi; ++x) {
+                pixels.span(x, x, y, (level > row_b[x & 1]) ? UI_COL_WHITE : UI_COL_INK);
+            }
+        };
+        Triangle u,v;
+        u.init(a,b,c); v.init(a,c,e);
+        const int first=lower(u.first,v.first),last=upper(u.last,v.last);
+        for (int y=first; y<=last; ++y) {
+            int lo,hi;
+            if (y>=u.first && y<=u.last) {
+                u.row(y,lo,hi);
+                if (y>=v.first && y<=v.last) {
+                    int l,h;
+                    v.row(y,l,h);
+                    if (l<=hi+1 && lo<=h+1) { lo=lower(lo,l); hi=upper(hi,h); }
+                    else ditherSpan(l,h,y);
+                }
+            } else if (y>=v.first && y<=v.last) v.row(y,lo,hi);
+            else continue;
+            ditherSpan(lo,hi,y);
+        }
+    }
+
     CALC_PLOT_OPT_O2 void face(const Point &a,const Point &b,const Point &c,const Point &e,int tone,bool lastX,bool lastY) {
         if (mustClip && (upper(upper(a.x,b.x),upper(c.x,e.x))<-1 ||
             lower(lower(a.x,b.x),lower(c.x,e.x))>DisplayRight ||
             upper(upper(a.y,b.y),upper(c.y,e.y))<GraphTop ||
             lower(lower(a.y,b.y),lower(c.y,e.y))>GraphBottom)) return;
-        fill(a,b,c,e,17*tone);
+        if constexpr (kIsMono1) {
+            if (lines) fill(a,b,c,e,UI_COL_WHITE);
+            else fillDithered(a,b,c,e,tone);
+        } else {
+            fill(a,b,c,e,17*tone);
+        }
         if (lines) {
             // The following cell redraws shared edges; keep exposed hole edges.
             pixels.edge(a.x,a.y,b.x,b.y,UI_COL_INK);
@@ -137,7 +177,7 @@ static CALC_PLOT_ARM_O2 void renderMesh(UI_Display *d,const Mesh &mesh,const Cam
     {
         UI_Display::RasterBatch pixels(*d);
         Painter paint={pixels,wire,view.zoom>3};
-        paintMesh(mesh,view,paint);
+        paintMesh(mesh,view,paint,LCD_PIX_W,GraphTop,GraphBottom);
     }
     d->resetClip();
 }
@@ -149,10 +189,11 @@ static void keys(UI_Display *d,const char *a,const char *b,const char *c,
     d->draw_hline(0,LCD_PIX_W-1,UI_SOFTKEY_Y,UI_COL_BORDER);
     for (int i=0;i<UI_SOFTKEY_COUNT;++i) {
         int x=i*LCD_PIX_W/UI_SOFTKEY_COUNT;
-        if (i) d->draw_vline(x,UI_SOFTKEY_Y+3,LCD_PIX_H-3,UI_COL_BORDER);
+        if (i) d->draw_vline(x,UI_SOFTKEY_Y+(kCompact ? 1 : 3),LCD_PIX_H-(kCompact ? 2 : 3),UI_COL_BORDER);
         if (names[i] && names[i][0]) {
             const bool zh = UI_Display::hasNonAscii(names[i]);
-            d->draw_text_centered(x, zh ? UI_SOFTKEY_Y+2 : UI_SOFTKEY_Y+4, LCD_PIX_W/UI_SOFTKEY_COUNT, zh ? 12 : 8, UI_COL_INK, -1, names[i]);
+            const int ty = kCompact ? (zh ? UI_SOFTKEY_Y : UI_SOFTKEY_Y+1) : (zh ? UI_SOFTKEY_Y+2 : UI_SOFTKEY_Y+4);
+            d->draw_text_centered(x, ty, LCD_PIX_W/UI_SOFTKEY_COUNT, zh ? 12 : 8, UI_COL_INK, -1, names[i]);
         }
     }
 }
@@ -176,14 +217,33 @@ struct Section {
         return (fixed<Side-1 && mesh.tones[at]) || (fixed>0 && mesh.tones[at-stride]);
     }
     static Point point(int i,int h) {
-        return {int16_t(8+10*i),int16_t(h==Hole ? 28 : 32+((1024-h+16)>>5))};
+        if constexpr (!kCompact) {
+            return {int16_t(8+10*i),int16_t(h==Hole ? 28 : 32+((1024-h+16)>>5))};
+        } else {
+            const int yTop = GraphTop + 4, yBot = GraphBottom - 4, ySpan = yBot - yTop;
+            const int x = 4 + i * (LCD_PIX_W - 8) / (Side - 1);
+            const int y = (h == Hole) ? (GraphTop + 2) : (yTop + ((1024 - h) * ySpan + 1024) / 2048);
+            return {int16_t(x), int16_t(y)};
+        }
     }
     void paint(UI_Display *d) const {
-        d->draw_vline(128,32,96,UI_COL_BORDER);
+        const int x0 = kCompact ? 4 : 8, x1 = kCompact ? (LCD_PIX_W - 5) : 248;
+        const int yTop = kCompact ? (GraphTop + 4) : 32, yBot = kCompact ? (GraphBottom - 4) : 96;
+        const int xMid = kCompact ? (LCD_PIX_W / 2) : 128;
+        if constexpr (kIsMono1) {
+            for (int y = yTop; y <= yBot; y += 2) d->draw_point(xMid, y, UI_COL_INK);
+        } else {
+            d->draw_vline(xMid, yTop, yBot, UI_COL_BORDER);
+        }
         if (mesh.low<=0 && mesh.high>=0) {
-            const int zero=mesh.high==mesh.low ? 64 :
-                32+int(64.0*mesh.high/(double(mesh.high)-mesh.low)+.5);
-            d->draw_hline(8,248,zero,UI_COL_BORDER);
+            const int span = yBot - yTop;
+            const int zero=mesh.high==mesh.low ? (yTop + span/2) :
+                yTop+int(double(span)*mesh.high/(double(mesh.high)-mesh.low)+.5);
+            if constexpr (kIsMono1) {
+                for (int x = x0; x <= x1; x += 2) d->draw_point(x, zero, UI_COL_INK);
+            } else {
+                d->draw_hline(x0, x1, zero, UI_COL_BORDER);
+            }
         }
         bool any=false;
         Point prev{};
@@ -196,7 +256,8 @@ struct Section {
             any=true;
             prev=p;
         }
-        if (!any) d->draw_text_centered(4,57,248,12,UI_COL_INK,UI_COL_WHITE,
+        if (!any) d->draw_text_centered(4, kCompact ? ((yTop+yBot)/2 - 4) : 57, LCD_PIX_W - 8,
+                                         kCompact ? 8 : 12, UI_COL_INK, UI_COL_WHITE,
                                          ui_tr("No points. Up/down: move cut", "当前截面无有效点，上下键移动"));
     }
 };
@@ -206,6 +267,7 @@ struct App {
     Camera view;
     bool editing, trace, wire, shift, replace, help, redraw, traceOnly, progressOnly, cameraOnly, marker, traceSwitch;
     bool section, alongY;
+    uint8_t helpPage;
     int col, row, demo, nextDemo, caret, firstChar;
     Point anchor;
     uint8_t underlay[49];
@@ -378,8 +440,16 @@ struct App {
         }
         redraw|=shift || message;
         shift=false; message=NULL;
-        if (help) { help=false; redraw=true; return -1; }
-        if (k==KEY_MATH || k==KEY_VIEWS) { help=true; redraw=true; return -1; }
+        if (help) {
+            if (kCompact && (k==KEY_LEFT || k==KEY_RIGHT || k==KEY_UP || k==KEY_DOWN)) {
+                helpPage ^= 1U;
+            } else {
+                help=false;
+            }
+            redraw=true;
+            return -1;
+        }
+        if (k==KEY_MATH || k==KEY_VIEWS) { help=true; helpPage=0; redraw=true; return -1; }
         if (editing) {
             if (!mesh.ready && (k==KEY_F6 || k==KEY_ON)) return SURFACE_HOME;
             redraw=true;
@@ -441,30 +511,50 @@ struct App {
         return -1;
     }
     void drawEdit(UI_Display *d) {
-        d->draw_text_raw(6,22,12,UI_COL_INK,-1,"z =");
-        enum { Chars=33 };
+        const auto &lbl = flint::pal::keymap::labels();
+        const int bx = kCompact ? 20 : 28;
+        const int by = kCompact ? 11 : 18;
+        const int bw = LCD_PIX_W - bx - 1;
+        const int bh = kCompact ? 14 : 21;
+        const int text_y = kCompact ? (by + 3) : 22;
+        d->draw_text_raw(kCompact ? 2 : 6, text_y, kCompact ? 8 : 12, UI_COL_INK, -1, "z =");
+        enum { Chars = kCompact ? 16 : 33 };
+        const int chars_x = bx + (kCompact ? 4 : 11);
         if (caret<firstChar) firstChar=caret;
         if (caret>firstChar+Chars) firstChar=caret-Chars;
         int n=strlen(draft+firstChar);
         char screen[Chars+1];
         const int shown=n<Chars ? n : Chars;
         memcpy(screen,draft+firstChar,shown); screen[shown]=0;
-        d->draw_rect(28,18,227,21,UI_COL_INK,replace ? UI_COL_FOCUS_BG : UI_COL_WHITE);
+        d->draw_rect(bx, by, bw, bh, UI_COL_INK, replace ? UI_COL_FOCUS_BG : UI_COL_WHITE);
         const int color=replace ? UI_COL_WHITE : UI_COL_INK;
-        if (firstChar) d->draw_text_raw(30,22,12,color,-1,"<");
-        if (n>shown) d->draw_text_raw(244,22,12,color,-1,">");
-        d->draw_text_raw(39,22,12,color,-1,screen);
-        if (!replace) d->draw_vline(39+6*(caret-firstChar),21,35,UI_COL_INK);
+        if constexpr (!kCompact) {
+            if (firstChar) d->draw_text_raw(bx+2, text_y, 12, color, -1, "<");
+            if (n>shown) d->draw_text_raw(bx+bw-11, text_y, 12, color, -1, ">");
+        }
+        d->draw_text_raw(chars_x, text_y, kCompact ? 8 : 12, color, -1, screen);
+        if (!replace) d->draw_vline(chars_x+6*(caret-firstChar), by+2, by+bh-3, color);
         const bool zh = ui_is_zh();
-        const uint8_t hf = zh ? 12 : 8;
-        const char *h0 = replace ? ui_tr("Type to replace; left/right to edit", "输入即替换；按左右键进入微调")
-                                 : ui_tr("Arrows: move   UP/DOWN: start/end", "左右:移动光标  上下:跳至首尾");
-        d->draw_text_clipped(7, zh ? 44 : 46, 246, hf, UI_COL_TEXT, -1, h0);
-        d->draw_text_clipped(7, zh ? 57 : 59, 246, hf, UI_COL_MUTED, -1,
-                             ui_tr("Use x*y, x^2, sin(x), sqrt(x+y)", "示例: x*y, x^2, sin(x), sqrt(x+y)"));
-        d->draw_text_clipped(7, 72, 246, 8, UI_COL_MUTED, -1, "SH+LN: exp   SH+F3: abs   a b/c: pi");
-        d->draw_text_clipped(7, zh ? 83 : 85, 246, hf, UI_COL_MUTED, -1,
-                             ui_tr("Use radians. ENTER: plot   ON: back", "弧度制  ENTER:绘图  ON:返回"));
+        char kbd_hint[56];
+        char done_hint[56];
+        snprintf(kbd_hint, sizeof(kbd_hint), "%s: exp   SH+F3: abs   %s: pi", lbl.exp_combo, lbl.pi_key);
+        snprintf(done_hint, sizeof(done_hint),
+                 zh ? "弧度制  %s:绘图  %s:返回" : "Use radians. %s: plot   %s: back",
+                 lbl.enter, lbl.on);
+        if constexpr (kCompact) {
+            d->draw_text_clipped(2, 28, LCD_PIX_W - 4, 8, UI_COL_TEXT, -1,
+                                 replace ? "Type replace / L/R edit" : "Arrows: move  BS: del");
+            d->draw_text_clipped(2, 37, LCD_PIX_W - 4, 8, UI_COL_MUTED, -1, done_hint);
+        } else {
+            const uint8_t hf = zh ? 12 : 8;
+            const char *h0 = replace ? ui_tr("Type to replace; left/right to edit", "输入即替换；按左右键进入微调")
+                                     : ui_tr("Arrows: move   UP/DOWN: start/end", "左右:移动光标  上下:跳至首尾");
+            d->draw_text_clipped(7, zh ? 44 : 46, LCD_PIX_W - 10, hf, UI_COL_TEXT, -1, h0);
+            d->draw_text_clipped(7, zh ? 57 : 59, LCD_PIX_W - 10, hf, UI_COL_MUTED, -1,
+                                 ui_tr("Use x*y, x^2, sin(x), sqrt(x+y)", "示例: x*y, x^2, sin(x), sqrt(x+y)"));
+            d->draw_text_clipped(7, 72, LCD_PIX_W - 10, 8, UI_COL_MUTED, -1, kbd_hint);
+            d->draw_text_clipped(7, zh ? 83 : 85, LCD_PIX_W - 10, hf, UI_COL_MUTED, -1, done_hint);
+        }
         keys(d, "x", "y", shift ? "abs" : "sqrt",
              ui_tr("Clear", "清空"), ui_tr("Draw", "绘图"), ui_tr("Back", "返回"));
     }
@@ -491,7 +581,7 @@ struct App {
         double z=0;
         const bool valid=height!=Hole && mesh.shown.point(x,y,z);
         if (section) anchor=Section::point(alongY ? row : col,valid ? height : Hole);
-        else if (valid) anchor=Projection(view).point(col,row,height);
+        else if (valid) anchor=Projection(view,LCD_PIX_W,GraphTop,GraphBottom).point(col,row,height);
         marker=(section || valid) && anchor.x>=-3 && anchor.x<=DisplayRight+3 &&
                anchor.y>=GraphTop-3 && anchor.y<=GraphBottom+3;
         if (marker) {
@@ -532,9 +622,10 @@ struct App {
             d->beginFrame();
         }
         const bool zb = UI_Display::hasNonAscii(buf);
-        if (zb || !partial || !*readout || n>=int(sizeof(readout)) || !d->updateLabel8(4,101,readout,buf)) {
+        const int info_y = GraphBottom + (kCompact ? 1 : 2);
+        if (zb || !partial || !*readout || n>=int(sizeof(readout)) || !d->updateLabel8(4,info_y,readout,buf)) {
             if (partial) d->draw_rect(0,GraphBottom+1,LCD_PIX_W,UI_SOFTKEY_Y-GraphBottom-1,-1,UI_COL_WHITE);
-            d->draw_text_clipped(4, zb ? GraphBottom+1 : GraphBottom+2, LCD_PIX_W-8, zb ? 12 : 8, UI_COL_INK, -1, buf);
+            d->draw_text_clipped(kCompact ? 2 : 4, zb ? GraphBottom+1 : info_y, LCD_PIX_W-(kCompact ? 4 : 8), zb ? 12 : 8, UI_COL_INK, -1, buf);
         }
         if (!zb && n<int(sizeof(readout))) memcpy(readout,buf,n+1);
         else readout[0]=0;
@@ -543,11 +634,16 @@ struct App {
 
     void drawInfo(UI_Display *d) {
         if (trace) drawTrace(d,false);
-        else {
+        else if constexpr (kCompact) {
+            char combined[40];
+            snprintf(combined,sizeof(combined),"A%d E%d %d%% +/-%d",
+                     view.azimuth*15,view.elevation*15,view.zoom*25,mesh.span);
+            d->draw_text_clipped(2,GraphBottom+1,LCD_PIX_W-4,8,UI_COL_INK,-1,combined);
+        } else {
             char angle[24];
             snprintf(angle,sizeof(angle),"A%d E%d %d%%",view.azimuth*15,view.elevation*15,view.zoom*25);
-            d->draw_text_raw(4,101,8,UI_COL_INK,-1,angle);
-            d->draw_text_clipped(92,101,160,8,UI_COL_MUTED,-1,limits);
+            d->draw_text_raw(4,GraphBottom+2,8,UI_COL_INK,-1,angle);
+            d->draw_text_clipped(92,GraphBottom+2,LCD_PIX_W-96,8,UI_COL_MUTED,-1,limits);
         }
     }
 
@@ -583,9 +679,13 @@ struct App {
             if (switched) { d->beginFrame(); graphKeys(d); d->endFrame(); }
             return;
         }
+        const int pb_x = kCompact ? 12 : 34;
+        const int pb_y = kCompact ? 26 : 53;
+        const int pb_w = LCD_PIX_W - 2 * pb_x;
+        const int pb_h = kCompact ? 7 : 9;
         d->beginFrame();
         if (!full) {
-            if (mesh.busy) d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
+            if (mesh.busy) d->draw_progress_bar(pb_x,pb_y,pb_w,pb_h,100*mesh.row/Side);
             else if (camera) {
                 flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
                 d->draw_rect(0,GraphTop,LCD_PIX_W,UI_SOFTKEY_Y-GraphTop,-1,UI_COL_WHITE);
@@ -595,60 +695,84 @@ struct App {
             d->endFrame();
             return;
         }
+        const auto &lbl = flint::pal::keymap::labels();
         marker=false;
         d->clear(UI_COL_WHITE);
         d->draw_rect(0,0,LCD_PIX_W,UI_TOPBAR_H,-1,UI_COL_INK);
-        d->draw_text_raw(5,3,8,UI_COL_WHITE,-1,"3D");
-        d->draw_text_raw(197,3,8,UI_COL_SURFACE,-1,shift ? "SH  RAD" : "RAD MATH?");
+        const int ty = kCompact ? 0 : 3;
+        d->draw_text_raw(kCompact ? 2 : 5, ty, 8, UI_COL_WHITE, -1, "3D");
+        const char *rt = kCompact ? (shift ? "SH" : "RAD") : (shift ? "SH  RAD" : "RAD MATH?");
+        const int rt_x = LCD_PIX_W - d->measure_text_px(rt, 8) - 3;
+        d->draw_text_raw(rt_x, ty, 8, kIsMono1 ? UI_COL_WHITE : UI_COL_SURFACE, -1, rt);
         const bool zh = ui_is_zh();
         if (mesh.busy) {
-            d->draw_text_clipped(25,3,175,8,UI_COL_WHITE,-1,mesh.next.text);
-            d->draw_text_centered(0,34,LCD_PIX_W,12,UI_COL_INK,-1,
+            const int expr_x = kCompact ? 18 : 25;
+            d->draw_text_clipped(expr_x, ty, rt_x - expr_x - 3, 8, UI_COL_WHITE, -1, mesh.next.text);
+            d->draw_text_centered(0, kCompact ? 13 : 34, LCD_PIX_W, kCompact ? 8 : 12, UI_COL_INK, -1,
                                   zh ? "正在生成 25x25 曲面" : "Building 25 x 25 surface");
-            d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
-            d->draw_text_centered(0, zh ? 71 : 73, LCD_PIX_W, zh ? 12 : 8, UI_COL_MUTED, -1,
-                                  zh ? "按 ON / F6 取消" : "ON / F6: cancel");
+            d->draw_progress_bar(pb_x,pb_y,pb_w,pb_h,100*mesh.row/Side);
+            char cancel_hint[40];
+            snprintf(cancel_hint, sizeof(cancel_hint), zh ? "按 %s / F6 取消" : "%s / F6: cancel", lbl.on);
+            d->draw_text_centered(0, kCompact ? 38 : (zh ? 71 : 73), LCD_PIX_W, kCompact ? 8 : (zh ? 12 : 8),
+                                  UI_COL_MUTED, -1, cancel_hint);
             keys(d,"","","","","", zh ? "取消" : "Cancel");
         } else if (help) {
-            static const char *const rows_en[]={"Orbit: arrows   Zoom: +/-   BS: reset",
-                "4/6: turn 90 deg   2/8: low/high tilt",
-                "F5: trace (LEFT/RIGHT x, UP/DOWN y)", "F4: XY +/-1, 2, 4, 8, 16; Z auto",
-                "F1: edit   F2: demo   F3: mesh/shade", "Type * for x*y. Angles in radians.",
-                "ON: back   HOME: menu   APPS: Calc", "PLOT: slice through the traced point"};
-            static const char *const cuts_en[]={"F1 X-Z: fix y     F2 Y-Z: fix x",
-                "Left/right: trace    Up/down: move cut",
-                "F3/F4: first/last   BS: go to (0,0)",
-                "25 samples; Z scale matches surface",
-                "Down arrow at top = missing sample",
-                "F5 / ENTER: show this point in 3D",
-                "F6: back   HOME: menu   APPS: Calc",
-                "MATH / VIEWS: help   Any key: close"};
-            static const char *const rows_zh[]={
+            char row6_en[48], row7_en[48], cut6_en[48], cut7_en[48];
+            char row6_zh[56], row7_zh[56], cut6_zh[56], cut7_zh[56];
+            snprintf(row6_en, sizeof(row6_en), "%s:back %s:menu %s:Calc", lbl.on, lbl.home, lbl.apps);
+            snprintf(row7_en, sizeof(row7_en), "%s: slice through traced point", lbl.plot);
+            snprintf(cut6_en, sizeof(cut6_en), "F6:back %s:menu %s:Calc", lbl.home, lbl.apps);
+            snprintf(cut7_en, sizeof(cut7_en), "%s/%s:help  Any:close", lbl.math, lbl.views);
+            snprintf(row6_zh, sizeof(row6_zh), "%s:返回 %s:主页 %s:计算", lbl.on, lbl.home, lbl.apps);
+            snprintf(row7_zh, sizeof(row7_zh), "%s / SH+F5: 2D 截面切片", lbl.plot);
+            snprintf(cut6_zh, sizeof(cut6_zh), "F6:退出 %s:主页 %s:计算", lbl.home, lbl.apps);
+            snprintf(cut7_zh, sizeof(cut7_zh), "%s/%s:帮助 任意键关闭", lbl.math, lbl.views);
+            const char *rows_en[8]={"Orbit: arrows  Zoom:+/-  BS:reset",
+                "4/6: turn 90 deg  2/8: low/high",
+                "F5: trace (L/R x, U/D y)", "F4: XY +/-1..16; Z auto",
+                "F1:edit  F2:demo  F3:mesh/shade", "Type * for x*y. Radians.",
+                row6_en, row7_en};
+            const char *cuts_en[8]={"F1 X-Z: fix y  F2 Y-Z: fix x",
+                "L/R: trace  U/D: move cut",
+                "F3/F4: first/last  BS:(0,0)",
+                "25 samples; shared Z scale",
+                "Top caret = missing sample",
+                "F5/ENTER: show point in 3D",
+                cut6_en, cut7_en};
+            const char *rows_zh[8]={
                 "方向键:旋转  +/-:缩放  BS:复位",
                 "4/6:水平转90度  2/8:最小/大俯仰",
                 "F5:追踪顶点 (左右改x 上下改y)",
                 "F4:量程 +/-1,2,4,8,16  Z轴自动",
                 "F1:编辑  F2:演示  F3:网格/着色",
                 "乘法请写 * (如 x*y)，固定弧度制",
-                "ON:返回  HOME:主页  APPS:计算",
-                "PLOT / SH+F5: 2D 截面切片"
+                row6_zh, row7_zh
             };
-            static const char *const cuts_zh[]={
+            const char *cuts_zh[8]={
                 "F1 X-Z:固定 y   F2 Y-Z:固定 x",
                 "左右:沿截面追踪   上下:移动切片",
                 "F3/F4:首/末点   BS:回到 (0,0)",
                 "25点采样，Z轴比例与3D曲面一致",
                 "顶部倒三角表示该点无定义",
                 "F5 / ENTER: 携带坐标返回3D追踪",
-                "F6:退出  HOME:主页  APPS:计算",
-                "MATH / VIEWS:帮助   按任意键关闭"
+                cut6_zh, cut7_zh
             };
             const char *htitle = section ? (zh ? "截面切片操作" : "Slice controls")
                                          : (zh ? "3D 曲面操作" : "Surface controls");
-            d->draw_text_raw(25, zh ? 1 : 3, zh ? 12 : 8, UI_COL_WHITE, -1, htitle);
+            d->draw_text_clipped(kCompact ? 18 : 25, kCompact ? 0 : (zh ? 1 : 3), rt_x - (kCompact ? 20 : 28),
+                                 kCompact ? 8 : (zh ? 12 : 8), UI_COL_WHITE, -1, htitle);
             const char *const *lines = section ? (zh ? cuts_zh : cuts_en) : (zh ? rows_zh : rows_en);
-            for (int i=0;i<8;++i) {
-                d->draw_text_clipped(7, (zh ? 15 : 18) + i*12, 246, zh ? 12 : 8, UI_COL_TEXT, -1, lines[i]);
+            if constexpr (kCompact) {
+                const int start = (helpPage & 1) ? 4 : 0;
+                for (int i=0;i<4;++i) {
+                    d->draw_text_clipped(2, UI_CONTENT_Y + 2 + i*9, LCD_PIX_W - 4, 8, UI_COL_TEXT, -1, lines[start + i]);
+                }
+                d->draw_text_centered(0, LCD_PIX_H - 9, LCD_PIX_W, 8, UI_COL_MUTED, -1,
+                                      (helpPage & 1) ? "2/2 Arrows:p1 Other:close" : "1/2 Arrows:p2 Other:close");
+            } else {
+                for (int i=0;i<8;++i) {
+                    d->draw_text_clipped(7, (zh ? 15 : 18) + i*12, LCD_PIX_W - 10, zh ? 12 : 8, UI_COL_TEXT, -1, lines[i]);
+                }
             }
         } else if (section) {
             const int fixed=alongY ? col : row;
@@ -656,30 +780,37 @@ struct App {
             calc_decimal::format(value,Mesh::axis(fixed,mesh.span),4);
             const char *slbl = alongY ? (zh ? "Y-Z 切片 x=" : "Y-Z slice   x=")
                                       : (zh ? "X-Z 切片 y=" : "X-Z slice   y=");
-            const uint8_t sf = zh ? 12 : 8;
-            d->draw_text_raw(25, zh ? 1 : 3, sf, UI_COL_WHITE, -1, slbl);
-            d->draw_text_raw(25 + d->measure_text_px(slbl, sf), 3, 8, UI_COL_WHITE, -1, value);
-            d->draw_text_centered(4,16,248,8,UI_COL_MUTED,-1,limits);
+            const uint8_t sf = kCompact ? 8 : (zh ? 12 : 8);
+            const int sx = kCompact ? 18 : 25;
+            d->draw_text_raw(sx, kCompact ? 0 : (zh ? 1 : 3), sf, UI_COL_WHITE, -1, kCompact ? (alongY ? "YZ x=" : "XZ y=") : slbl);
+            d->draw_text_raw(sx + d->measure_text_px(kCompact ? (alongY ? "YZ x=" : "XZ y=") : slbl, sf), ty, 8, UI_COL_WHITE, -1, value);
+            if constexpr (!kCompact) {
+                d->draw_text_centered(4,16,LCD_PIX_W-8,8,UI_COL_MUTED,-1,limits);
+            }
             Section{mesh,fixed,alongY}.paint(d);
             drawTrace(d,false);
             keys(d, alongY ? "X-Z" : "[X-Z]", alongY ? "[Y-Z]" : "Y-Z",
                  zh ? "首点" : "First", zh ? "末点" : "Last",
                  zh ? "追踪" : "Trace", zh ? "返回" : "Back");
         } else if (editing) {
-            d->draw_text_raw(25, zh ? 1 : 3, zh ? 12 : 8, UI_COL_WHITE, -1,
-                             zh ? "编辑 3D 曲面" : "Edit surface");
+            d->draw_text_clipped(kCompact ? 18 : 25, kCompact ? 0 : (zh ? 1 : 3), rt_x - (kCompact ? 20 : 28),
+                                 kCompact ? 8 : (zh ? 12 : 8), UI_COL_WHITE, -1,
+                                 zh ? "编辑 3D 曲面" : "Edit surface");
             drawEdit(d);
         } else if (mesh.ready) {
-            d->draw_text_raw(25,3,8,UI_COL_SURFACE,-1,"z=");
-            d->draw_text_clipped(37,3,164,8,UI_COL_WHITE,-1,mesh.shown.text);
+            const int ex = kCompact ? 18 : 25;
+            d->draw_text_raw(ex, ty, 8, kIsMono1 ? UI_COL_WHITE : UI_COL_SURFACE, -1, "z=");
+            d->draw_text_clipped(ex + 12, ty, rt_x - (ex + 12) - 3, 8, UI_COL_WHITE, -1, mesh.shown.text);
             renderMesh(d,mesh,view,wire);
             drawInfo(d);
             graphKeys(d);
         }
         if (message) {
-            const bool zm = UI_Display::hasNonAscii(message);
-            d->draw_rect(0,UI_SOFTKEY_Y-14,LCD_PIX_W,14,-1,UI_COL_INK);
-            d->draw_text_clipped(5, zm ? 99 : 101, 246, zm ? 12 : 8, UI_COL_WHITE, -1, message);
+            const bool zm = !kCompact && UI_Display::hasNonAscii(message);
+            const int mh = kCompact ? 10 : 14;
+            d->draw_rect(0,UI_SOFTKEY_Y-mh,LCD_PIX_W,mh,-1,UI_COL_INK);
+            d->draw_text_clipped(kCompact ? 2 : 5, kCompact ? (UI_SOFTKEY_Y - mh + 1) : (zm ? 99 : 101),
+                                 LCD_PIX_W - (kCompact ? 4 : 10), zm ? 12 : 8, UI_COL_WHITE, -1, message);
         }
         d->endFrame();
     }

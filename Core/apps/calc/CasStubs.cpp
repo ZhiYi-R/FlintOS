@@ -22,7 +22,7 @@
 // Otherwise mpz_t is declared as GNU GMP here but LibTomMath in the CAS.
 #include "External/giac/config.h"
 #include "giac.h"
-static_assert(sizeof(mpz_t) == sizeof(mp_int), "HP39 Giac integer ABI");
+static_assert(sizeof(mpz_t) == sizeof(mp_int), "FlintOS Giac LibTomMath ABI");
 #include "gen.h"
 #include "plot.h"
 #include "plot3d.h"
@@ -53,28 +53,24 @@ extern "C" const char *cas_console_get(void) {
 }
 
 /*
- * Fast fixed-address small-object slab tables for Giac (28 KB total at
- * 0x02000000..0x02006FFF, reclaiming the 4 KB screen_1bpp gap previously
- * reserved for legacy 1bpp KhiCAS).
+ * Optional fixed-address small-object slab tables for Giac provided by the port.
  */
 extern "C" void giac_ensure_slab_init(void) {
     static bool slab_inited = false;
     if (!slab_inited) {
         const auto slab = flint::pal::sysinfo::get_cas_slab();
-        giac::tab16 = (giac::four_int *)slab.tab16;
-        giac::tab24 = (giac::six_int *)slab.tab24;
-        giac::tab32 = (giac::eight_int *)slab.tab32;
-        giac::tab48 = (giac::twelve_int *)slab.tab48;
+        if (slab.tab16 != nullptr) giac::tab16 = (giac::four_int *)slab.tab16;
+        if (slab.tab24 != nullptr) giac::tab24 = (giac::six_int *)slab.tab24;
+        if (slab.tab32 != nullptr) giac::tab32 = (giac::eight_int *)slab.tab32;
+        if (slab.tab48 != nullptr) giac::tab48 = (giac::twelve_int *)slab.tab48;
         slab_inited = true;
     }
 }
 
 /* ============================================================================
- * 1. Global display / locale / UI state symbols referenced by libcas.libcpp
+ * 1. Global locale / UI state symbols referenced by libcas.libcpp
+ *    (LCD_WIDTH_PX / LCD_HEIGHT_PX are defined in CalcApp.cpp from PAL DisplaySpec)
  * ============================================================================ */
-
-extern const int LCD_WIDTH_PX = 256;
-extern const int LCD_HEIGHT_PX = 127;
 
 const char *gettext(const char *s) {
     return (s != nullptr) ? s : "";

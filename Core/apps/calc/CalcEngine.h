@@ -74,11 +74,25 @@ struct CalcPlotData {
     int edge_count;
     float y_min_auto;
     float y_max_auto;
-    // Offset 120 on 32-bit ARM: allocated on demand (3136 B) only when is_implicit.
+    // Allocated on demand (up to 3136 B) only when is_implicit.
     uint8_t *implicit_bits;
+    uint16_t impl_w;
+    uint16_t impl_h;
     CalcPlotSamples samples;
 
-    CalcPlotData() : implicit_bits(NULL) {
+    static inline size_t calcImplStrideBytes(int w) {
+        return static_cast<size_t>((w + 31) / 32) * 4U;
+    }
+
+    size_t implStrideBytes() const {
+        return calcImplStrideBytes(impl_w);
+    }
+
+    size_t implTotalBytes() const {
+        return implStrideBytes() * static_cast<size_t>(impl_h);
+    }
+
+    CalcPlotData() : implicit_bits(NULL), impl_w(CALC_PLOT_IMPL_W), impl_h(CALC_PLOT_IMPL_H) {
         resetMetadata();
         memset(&samples, 0, sizeof(samples));
     }
@@ -107,9 +121,21 @@ struct CalcPlotData {
         y_max_auto = 0.0f;
     }
 
-    bool ensureImplicitBits() {
+    bool ensureImplicitBits(int w = 0, int h = 0) {
+        if (w <= 0) w = impl_w;
+        if (h <= 0) h = impl_h;
+        if (w > CALC_PLOT_IMPL_W) w = CALC_PLOT_IMPL_W;
+        if (h > CALC_PLOT_IMPL_H) h = CALC_PLOT_IMPL_H;
+        const size_t need = calcImplStrideBytes(w) * static_cast<size_t>(h);
+        if (implicit_bits != NULL && (impl_w != static_cast<uint16_t>(w) || impl_h != static_cast<uint16_t>(h))) {
+            if (need > implTotalBytes()) {
+                releaseImplicitBits();
+            }
+        }
+        impl_w = static_cast<uint16_t>(w);
+        impl_h = static_cast<uint16_t>(h);
         if (implicit_bits != NULL) return true;
-        implicit_bits = (uint8_t *)malloc(CALC_PLOT_IMPL_BYTES);
+        implicit_bits = (uint8_t *)malloc(need);
         return implicit_bits != NULL;
     }
 
@@ -139,6 +165,8 @@ struct CalcPlotData {
         y_min_auto = src.y_min_auto;
         y_max_auto = src.y_max_auto;
         releaseImplicitBits();
+        impl_w = src.impl_w;
+        impl_h = src.impl_h;
         if (is_implicit) {
             implicit_bits = src.implicit_bits;
             src.implicit_bits = NULL;
@@ -149,14 +177,18 @@ struct CalcPlotData {
     }
 };
 
-static inline bool calcPlotImplTestBit(const uint8_t *bits, int px, int py) {
-    return bits != NULL && (unsigned)px < CALC_PLOT_IMPL_W && (unsigned)py < CALC_PLOT_IMPL_H &&
-           (bits[py * (CALC_PLOT_IMPL_W / 8) + (px >> 3)] & (1U << (px & 7))) != 0U;
+static inline bool calcPlotImplTestBit(const uint8_t *bits, int px, int py,
+                                       int w = CALC_PLOT_IMPL_W, int h = CALC_PLOT_IMPL_H) {
+    const int stride = static_cast<int>(CalcPlotData::calcImplStrideBytes(w));
+    return bits != NULL && (unsigned)px < (unsigned)w && (unsigned)py < (unsigned)h &&
+           (bits[py * stride + (px >> 3)] & (1U << (px & 7))) != 0U;
 }
 
-static inline void calcPlotImplSetBit(uint8_t *bits, int px, int py) {
-    if (bits != NULL && (unsigned)px < CALC_PLOT_IMPL_W && (unsigned)py < CALC_PLOT_IMPL_H) {
-        bits[py * (CALC_PLOT_IMPL_W / 8) + (px >> 3)] |= (uint8_t)(1U << (px & 7));
+static inline void calcPlotImplSetBit(uint8_t *bits, int px, int py,
+                                      int w = CALC_PLOT_IMPL_W, int h = CALC_PLOT_IMPL_H) {
+    if (bits != NULL && (unsigned)px < (unsigned)w && (unsigned)py < (unsigned)h) {
+        const int stride = static_cast<int>(CalcPlotData::calcImplStrideBytes(w));
+        bits[py * stride + (px >> 3)] |= (uint8_t)(1U << (px & 7));
     }
 }
 
@@ -241,6 +273,14 @@ public:
     const char *matrixView() const { return m_eval_res.alternate; }
 
     /* Async 2D plot compile & initial sampling (slot 0 = f1, slot 1 = f2) */
+    void setPlotDims(int w, int h) {
+        if (w < 16) w = 16;
+        if (w > CALC_PLOT_IMPL_W) w = CALC_PLOT_IMPL_W;
+        if (h < 16) h = 16;
+        if (h > CALC_PLOT_IMPL_H) h = CALC_PLOT_IMPL_H;
+        m_impl_w = w;
+        m_impl_h = h;
+    }
     bool beginPlotCompile(const char *expr, bool deg_mode,
                           double x_min, double x_max,
                           double y_min, double y_max,
@@ -370,6 +410,8 @@ private:
     double m_req_ymin;
     double m_req_ymax;
     int m_req_samples;
+    int m_impl_w;
+    int m_impl_h;
     double m_root_near;
 
     /* Results (written by worker before setting *_ready, read by UI) */

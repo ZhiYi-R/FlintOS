@@ -180,26 +180,31 @@ struct Camera {
 
 struct Projection {
     int sn,cs,up,forward,zoom,di,dj;
-    explicit Projection(const Camera &c) : sn(sine(c.azimuth)), cs(sine(c.azimuth+6)),
-        up(sine(c.elevation+6)), forward(sine(c.elevation)), zoom(c.zoom),
-        di(sn>0 ? -1 : 1), dj(cs>0 ? -1 : 1) {}
+    int cx,cy;
+    bool compact;
+    explicit Projection(const Camera &c, int width = 256, int top = 14, int bottom = 99)
+        : sn(sine(c.azimuth)), cs(sine(c.azimuth+6)),
+          up(sine(c.elevation+6)), forward(sine(c.elevation)), zoom(c.zoom),
+          di(sn>0 ? -1 : 1), dj(cs>0 ? -1 : 1),
+          cx(width / 2), cy((top + bottom + 1) / 2), compact(width < 180) {}
 
     CALC_PLOT_OPT_O2 Point point(int i,int j,int h) const {
-        // X/Y use unequal screen scales to fit the wide 256x127 display.
         // Bounded Q8 products and division by powers of two only.
         const int x=i-Half, y=j-Half;
         int a=(x*cs-y*sn)*6*zoom;
         int b=((x*sn+y*cs)*forward*2+h*up*6)*zoom;
-        return {int16_t(128+a/1024),int16_t(57-b/262144)};
+        if (!compact) return {int16_t(cx+a/1024),int16_t(cy-b/262144)};
+        return {int16_t(cx+a/2048),int16_t(cy-b/524288)};
     }
 };
 
 // Parallel projection of a height field: visit cells far-to-near in
 // both axes. No depth buffer. Never close a face across a missing vertex.
 template<class Paint>
-inline CALC_PLOT_OPT_O2 int paintMesh(const Mesh &m,const Camera &camera,Paint &paint) {
+inline CALC_PLOT_OPT_O2 int paintMesh(const Mesh &m,const Camera &camera,Paint &paint,
+                                      int width = 256, int top = 14, int bottom = 99) {
     if (!m.ready) return 0;
-    Projection p(camera);
+    Projection p(camera, width, top, bottom);
     Point rows[2][Side];
     int faces=0;
     const int side=Side-1, stepY=p.dj*side;
