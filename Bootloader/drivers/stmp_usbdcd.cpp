@@ -38,7 +38,21 @@
 #include "hw_irq.h"
 
 #include "interrupt_up.h"
+#include "mmu.h"
 #include "stmp_board.hpp"
+
+extern char __dma_start[];
+extern char __dma_end[];
+
+static inline bool is_dma_coherent_buf(const void *buf, uint32_t len) {
+    if (buf == nullptr) {
+        return true;
+    }
+    const uintptr_t addr = reinterpret_cast<uintptr_t>(buf);
+    const uintptr_t start = reinterpret_cast<uintptr_t>(__dma_start);
+    const uintptr_t end = reinterpret_cast<uintptr_t>(__dma_end);
+    return (addr >= start) && (len <= (end - start)) && (addr <= (end - len));
+}
 
 //--------------------------------------------------------------------+
 // MACRO TYPEDEF CONSTANT ENUM DECLARATION
@@ -266,6 +280,7 @@ typedef struct {
 
 // Internal linkage lets -Os inline bus_reset into dcd_int_handler.
 static void bus_reset(uint8_t rhport);
+extern "C" void dcd_edpt_close_all(uint8_t rhport);
 
 class UsbDcd {
     CFG_TUSB_MEM_SECTION TU_ATTR_ALIGNED(2048) static dcd_data_t _dcd_data;
@@ -273,6 +288,7 @@ class UsbDcd {
     friend void ::bus_reset(uint8_t rhport);
     friend void ::dcd_init(uint8_t rhport);
     friend void ::dcd_int_handler(uint8_t rhport);
+    friend void ::dcd_edpt_close_all(uint8_t rhport);
     friend bool ::dcd_edpt_open(uint8_t rhport, tusb_desc_endpoint_t const* p_endpoint_desc);
     friend bool ::dcd_edpt_xfer(uint8_t rhport, uint8_t ep_addr, uint8_t* buffer, uint16_t total_bytes);
 };
@@ -432,15 +448,8 @@ void dcd_int_handler(uint8_t rhport) {
         }
     }
 
-    // TODO disconnection does not generate interrupt !!!!!!
-    //	if (int_status & INTR_PORT_CHANGE)
-    //	{
-    //	  if ( !(dcd_reg->PORTSC1 & PORTSC1_CURRENT_CONNECT_STATUS) )
-    //	  {
-    //      dcd_event_t event = { .rhport = rhport, .event_id = DCD_EVENT_UNPLUGGED };
-    //      dcd_event_handler(&event, true);
-    //	  }
-    //	}
+    // STMP3770/ChipIdea device mode does not reliably drive PORTSC1.CCS without OTGSC/VBUS
+    // integration; leaving INTR_PORT_CHANGE unplug handling disabled avoids false disconnects.
 
     if (int_status & INTR_USB) {
         uint32_t const edpt_complete = dcd_reg->ENDPTCOMPLETE;
@@ -561,10 +570,12 @@ void dcd_disconnect(uint8_t rhport)
 
 void dcd_sof_enable(uint8_t rhport, bool en)
 {
-  (void) rhport;
-  (void) en;
-
-  // TODO implement later
+    dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
+    if (en) {
+        dcd_reg->USBINTR = dcd_reg->USBINTR | INTR_SOF;
+    } else {
+        dcd_reg->USBINTR = dcd_reg->USBINTR & ~INTR_SOF;
+    }
 }
 
 //--------------------------------------------------------------------+
@@ -572,8 +583,27 @@ void dcd_sof_enable(uint8_t rhport, bool en)
 //--------------------------------------------------------------------+
 void dcd_edpt_close_all (uint8_t rhport)
 {
-  (void) rhport;
-  // TODO implement dcd_edpt_close_all()
+    dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
+    const uint32_t non_ep0_mask = 0xFFFEFFFEu;
+
+    for (uint8_t epnum = 1u; epnum < _dcd_controller[rhport].ep_count; ++epnum) {
+        dcd_reg->ENDPTCTRL[epnum] = (TUSB_XFER_BULK << 2) | (TUSB_XFER_BULK << 18);
+    }
+
+    dcd_reg->ENDPTFLUSH = non_ep0_mask;
+    uint32_t start = Board::getTime_ms();
+    while ((dcd_reg->ENDPTFLUSH & non_ep0_mask) != 0u) {
+        if (static_cast<uint32_t>(Board::getTime_ms() - start) >= 50u) {
+            break;
+        }
+    }
+    dcd_reg->ENDPTCOMPLETE = dcd_reg->ENDPTCOMPLETE & non_ep0_mask;
+
+    for (uint8_t ep_idx = 2u; ep_idx < QHD_MAX; ++ep_idx) {
+        tu_memclr(&UsbDcd::_dcd_data.qhd[ep_idx], sizeof(dcd_qhd_t));
+        tu_memclr(&UsbDcd::_dcd_data.qtd[ep_idx], sizeof(dcd_qtd_t));
+        UsbDcd::_dcd_data.qhd[ep_idx].qtd_overlay.next = QTD_NEXT_INVALID;
+    }
 }
 
 
@@ -616,31 +646,31 @@ bool dcd_edpt_xfer (uint8_t rhport, uint8_t ep_addr, uint8_t * buffer, uint16_t 
     uint8_t const ep_idx = 2 * epnum + dir;
     if (epnum == 0) {
         // follows UM 24.10.8.1.1 Setup packet handling using setup lockout mechanism
-        // wait until ENDPTSETUPSTAT before priming data/status in response TODO add time out
-        uint32_t start = Board::getTime_s();
+        // wait until ENDPTSETUPSTAT clears before priming data/status in response
+        uint32_t start = Board::getTime_ms();
         while (dcd_reg->ENDPTSETUPSTAT & TU_BIT(0)) {
-            if(Board::getTime_s() - start > 3)
-            {
+            if (static_cast<uint32_t>(Board::getTime_ms() - start) > 50u) {
                 printf("USB TIME OUT!!\n");
                 break;
             }
-            
         }
     }
 
     dcd_qhd_t *p_qhd = &UsbDcd::_dcd_data.qhd[ep_idx];
     dcd_qtd_t *p_qtd = &UsbDcd::_dcd_data.qtd[ep_idx];
 
-    // Force the CPU to flush the buffer. We increase the size by 32 because the call aligns the
-    // address to 32-byte boundaries.
-    // void* cast to suppress cast-align warning, buffer must be
-    //CleanInvalidateDCache_by_Addr((uint32_t*) tu_align((uint32_t) buffer, 4), total_bytes + 31);
-    //------------- Prepare qtd -------------//
     qtd_init(p_qtd, buffer, total_bytes);
     p_qtd->int_on_complete = true;
     p_qhd->qtd_overlay.next = (uint32_t)((uint8_t *)p_qtd); // link qtd to qhd
 
-    //CleanInvalidateDCache_by_Addr((uint32_t*) &UsbDcd::_dcd_data, sizeof(dcd_data_t));
+    if ((buffer != nullptr) && (total_bytes > 0u) && !is_dma_coherent_buf(buffer, total_bytes)) {
+        if (dir == TUSB_DIR_IN) {
+            mmu_clean_dcache(reinterpret_cast<uint32_t>(buffer), total_bytes);
+        } else {
+            mmu_clean_invalidated_dcache(reinterpret_cast<uint32_t>(buffer), total_bytes);
+        }
+    }
+    mmu_drain_buffer();
     // start transfer
     dcd_reg->ENDPTPRIME = TU_BIT(ep_idx2bit(ep_idx));
 

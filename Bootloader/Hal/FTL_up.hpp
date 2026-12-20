@@ -91,6 +91,7 @@ private:
         FTL_Operates       curOpa;
         uint32_t           maxFtlPages;
         uint32_t           meta;
+        uint8_t            lastReadMaxEcc;
         bool               inited;
 #ifdef PR_FTL_TIMING_STATUS
         uint32_t           rdt;

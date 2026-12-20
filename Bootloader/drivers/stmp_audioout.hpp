@@ -35,9 +35,9 @@ public:
     static void init();
 
 private:
-    static inline uint32_t pcm_buffer1[4096] __attribute__((aligned(4)));
-    static inline uint32_t pcm_buffer2[4096] __attribute__((aligned(4)));
-    static inline pcm_dma_command_t dac_dma;
+    static uint32_t pcm_buffer1[4096];
+    static uint32_t pcm_buffer2[4096];
+    static pcm_dma_command_t dac_dma;
 
     // Group co-accessed state into one aggregate for base+offset addressing.
     struct SharedState {

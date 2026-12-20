@@ -78,13 +78,13 @@ static struct LCDIF_Timing_t defaultTiming = {
     .minReadBackTime_us = 30
 };
 
-static LCDIF_DMADesc chains_wr __attribute__((aligned(32)));
-static LCDIF_DMADesc chains_emitIRQ __attribute__((aligned(32)));
+static __attribute__((section(".dma_bss"))) LCDIF_DMADesc chains_wr __attribute__((aligned(32)));
+static __attribute__((section(".dma_bss"))) LCDIF_DMADesc chains_emitIRQ __attribute__((aligned(32)));
 
 // Double-buffered 288-byte lines (9 x 32-byte cache lines each) for ping-pong DMA streaming.
-static uint8_t lineBuffers[2][288] __attribute__((aligned(32)));
+static __attribute__((section(".dma_bss"))) uint8_t lineBuffers[2][288] __attribute__((aligned(32)));
 #define lineBuffer (lineBuffers[0])
-static uint32_t lcdif_dma_buf[8] __attribute__((aligned(32)));
+static __attribute__((section(".dma_bss"))) uint32_t lcdif_dma_buf[8] __attribute__((aligned(32)));
 
 void Lcdif::interfaceInit() {
     reg::PINCTRL_MUXSEL2::clr(
@@ -174,7 +174,7 @@ inline void Lcdif::DMAChainsInit() {
     chains_wr.DMA_Semaphore = 1;
     chains_wr.DMA_Command = reg::APBH_CHn_CMD_::COMMAND::val(reg::APBH_CHn_CMD_sym::COMMAND__DMA_READ);
     chains_wr.DMA_Chain = 0;
-    chains_wr.DMA_IRQOnCompletion = 1;
+    chains_wr.DMA_IRQOnCompletion = 0;
     chains_wr.DMA_NANDLock = 0;
     chains_wr.DMA_NANDWaitForReady = 0;
     chains_wr.DMA_PIOWords = 1;
@@ -524,6 +524,41 @@ static const uint8_t kNibTo8[16] = {
     0x88u, 0x99u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu, 0xFFu
 };
 
+static const uint16_t kByteTo2Pix[256] = {
+    0x0000u, 0x1100u, 0x2200u, 0x3300u, 0x4400u, 0x5500u, 0x6600u, 0x7700u,
+    0x8800u, 0x9900u, 0xAA00u, 0xBB00u, 0xCC00u, 0xDD00u, 0xEE00u, 0xFF00u,
+    0x0011u, 0x1111u, 0x2211u, 0x3311u, 0x4411u, 0x5511u, 0x6611u, 0x7711u,
+    0x8811u, 0x9911u, 0xAA11u, 0xBB11u, 0xCC11u, 0xDD11u, 0xEE11u, 0xFF11u,
+    0x0022u, 0x1122u, 0x2222u, 0x3322u, 0x4422u, 0x5522u, 0x6622u, 0x7722u,
+    0x8822u, 0x9922u, 0xAA22u, 0xBB22u, 0xCC22u, 0xDD22u, 0xEE22u, 0xFF22u,
+    0x0033u, 0x1133u, 0x2233u, 0x3333u, 0x4433u, 0x5533u, 0x6633u, 0x7733u,
+    0x8833u, 0x9933u, 0xAA33u, 0xBB33u, 0xCC33u, 0xDD33u, 0xEE33u, 0xFF33u,
+    0x0044u, 0x1144u, 0x2244u, 0x3344u, 0x4444u, 0x5544u, 0x6644u, 0x7744u,
+    0x8844u, 0x9944u, 0xAA44u, 0xBB44u, 0xCC44u, 0xDD44u, 0xEE44u, 0xFF44u,
+    0x0055u, 0x1155u, 0x2255u, 0x3355u, 0x4455u, 0x5555u, 0x6655u, 0x7755u,
+    0x8855u, 0x9955u, 0xAA55u, 0xBB55u, 0xCC55u, 0xDD55u, 0xEE55u, 0xFF55u,
+    0x0066u, 0x1166u, 0x2266u, 0x3366u, 0x4466u, 0x5566u, 0x6666u, 0x7766u,
+    0x8866u, 0x9966u, 0xAA66u, 0xBB66u, 0xCC66u, 0xDD66u, 0xEE66u, 0xFF66u,
+    0x0077u, 0x1177u, 0x2277u, 0x3377u, 0x4477u, 0x5577u, 0x6677u, 0x7777u,
+    0x8877u, 0x9977u, 0xAA77u, 0xBB77u, 0xCC77u, 0xDD77u, 0xEE77u, 0xFF77u,
+    0x0088u, 0x1188u, 0x2288u, 0x3388u, 0x4488u, 0x5588u, 0x6688u, 0x7788u,
+    0x8888u, 0x9988u, 0xAA88u, 0xBB88u, 0xCC88u, 0xDD88u, 0xEE88u, 0xFF88u,
+    0x0099u, 0x1199u, 0x2299u, 0x3399u, 0x4499u, 0x5599u, 0x6699u, 0x7799u,
+    0x8899u, 0x9999u, 0xAA99u, 0xBB99u, 0xCC99u, 0xDD99u, 0xEE99u, 0xFF99u,
+    0x00AAu, 0x11AAu, 0x22AAu, 0x33AAu, 0x44AAu, 0x55AAu, 0x66AAu, 0x77AAu,
+    0x88AAu, 0x99AAu, 0xAAAAu, 0xBBAAu, 0xCCAAu, 0xDDAAu, 0xEEAAu, 0xFFAAu,
+    0x00BBu, 0x11BBu, 0x22BBu, 0x33BBu, 0x44BBu, 0x55BBu, 0x66BBu, 0x77BBu,
+    0x88BBu, 0x99BBu, 0xAABBu, 0xBBBBu, 0xCCBBu, 0xDDBBu, 0xEEBBu, 0xFFBBu,
+    0x00CCu, 0x11CCu, 0x22CCu, 0x33CCu, 0x44CCu, 0x55CCu, 0x66CCu, 0x77CCu,
+    0x88CCu, 0x99CCu, 0xAACCu, 0xBBCCu, 0xCCCCu, 0xDDCCu, 0xEECCu, 0xFFCCu,
+    0x00DDu, 0x11DDu, 0x22DDu, 0x33DDu, 0x44DDu, 0x55DDu, 0x66DDu, 0x77DDu,
+    0x88DDu, 0x99DDu, 0xAADDu, 0xBBDDu, 0xCCDDu, 0xDDDDu, 0xEEDDu, 0xFFDDu,
+    0x00EEu, 0x11EEu, 0x22EEu, 0x33EEu, 0x44EEu, 0x55EEu, 0x66EEu, 0x77EEu,
+    0x88EEu, 0x99EEu, 0xAAEEu, 0xBBEEu, 0xCCEEu, 0xDDEEu, 0xEEEEu, 0xFFEEu,
+    0x00FFu, 0x11FFu, 0x22FFu, 0x33FFu, 0x44FFu, 0x55FFu, 0x66FFu, 0x77FFu,
+    0x88FFu, 0x99FFu, 0xAAFFu, 0xBBFFu, 0xCCFFu, 0xDDFFu, 0xEEFFu, 0xFFFFu,
+};
+
 void __attribute__((target("arm"), optimize("O2")))
 Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, const uint8_t *fb4bpp) {
     if (fb4bpp == nullptr ||
@@ -573,11 +608,33 @@ Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
             *dst++ = kNibTo8[src_row[x >> 1] & 0x0Fu];
             x++;
         }
-        while ((x + 1u) < x_limit) {
-            uint8_t packed = src_row[x >> 1];
-            *dst++ = kNibTo8[packed >> 4];
-            *dst++ = kNibTo8[packed & 0x0Fu];
-            x += 2u;
+        if ((reinterpret_cast<uintptr_t>(dst) & 3u) == 0u) {
+            uint32_t *dst32 = reinterpret_cast<uint32_t *>(dst);
+            const uint8_t *src = &src_row[x >> 1];
+            while ((x + 3u) < x_limit) {
+                uint32_t p01 = kByteTo2Pix[src[0]];
+                uint32_t p23 = kByteTo2Pix[src[1]];
+                *dst32++ = p01 | (p23 << 16);
+                src += 2;
+                x += 4u;
+            }
+            dst = reinterpret_cast<uint8_t *>(dst32);
+            while ((x + 1u) < x_limit) {
+                uint16_t pair = kByteTo2Pix[*src++];
+                dst[0] = static_cast<uint8_t>(pair);
+                dst[1] = static_cast<uint8_t>(pair >> 8);
+                dst += 2;
+                x += 2u;
+            }
+        } else {
+            const uint8_t *src = &src_row[x >> 1];
+            while ((x + 1u) < x_limit) {
+                uint16_t pair = kByteTo2Pix[*src++];
+                dst[0] = static_cast<uint8_t>(pair);
+                dst[1] = static_cast<uint8_t>(pair >> 8);
+                dst += 2;
+                x += 2u;
+            }
         }
         if (x < x_limit) {
             *dst++ = kNibTo8[src_row[x >> 1] >> 4];

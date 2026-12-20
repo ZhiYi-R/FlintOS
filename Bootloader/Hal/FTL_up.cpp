@@ -116,7 +116,8 @@ int dhara_nand_read(const struct dhara_nand *n, dhara_page_t p,
                     dhara_error_t *err) {
     int ret = 0;
     // printf("start READ page:%d, offset:%d, len:%d, buff:%p\n", p,offset,length,data);
-    ret = Mtd::readPhyPage(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), offset, length, data);
+    uint8_t eccBits = 0u;
+    ret = Mtd::readPhyPageEcc(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), offset, length, data, &eccBits);
 
     // printf("READ END\n");
     /*
@@ -130,9 +131,9 @@ int dhara_nand_read(const struct dhara_nand *n, dhara_page_t p,
         printf("READ ERR\n");
         return ret;
     }
-    /* TODO: expose per-read ECC correction count from Mtd::readPhyPage() and
-     * trigger out-of-band rewrite in Ftl::task() (re-entering dhara_map_* from
-     * this callback is invalid). */
+    if (eccBits > Ftl::st.lastReadMaxEcc) {
+        Ftl::st.lastReadMaxEcc = eccBits;
+    }
     return 0;
 }
 
@@ -262,10 +263,13 @@ void Ftl::task() {
             switch (st.curOpa.opa) {
             case FTL_SECTOR_READ:
                 for (int i = 0; i < st.curOpa.num; i++) {
+                    const uint32_t sec = st.curOpa.sector++;
+                    uint8_t *const secBuf = st.curOpa.buf;
+                    st.lastReadMaxEcc = 0u;
                     #ifdef PR_FTL_TIMING_STATUS
                     st.rdt = reg::DIGCTL_MICROSECONDS::rd();
                     #endif
-                    ret = dhara_map_read(&st.ftlMap, st.curOpa.sector++, st.curOpa.buf, &err);
+                    ret = dhara_map_read(&st.ftlMap, sec, secBuf, &err);
                     #ifdef PR_FTL_TIMING_STATUS
                     INFO("frd=%ld\n",reg::DIGCTL_MICROSECONDS::rd() - st.rdt);
                     #endif
@@ -273,6 +277,14 @@ void Ftl::task() {
                     if (ret) {
                         FTL_WARN("FTL READ FAIL:%d,%s\n", ret, dhara_strerror(err));
                         break;
+                    }
+                    // Out-of-band refresh when GPMI 4-bit ECC corrected >= 3 bits.
+                    if (st.lastReadMaxEcc >= 3u) {
+                        dhara_error_t scrub_err = DHARA_E_NONE;
+                        if (dhara_map_write(&st.ftlMap, sec, secBuf, &scrub_err) != 0) {
+                            FTL_WARN("ECC scrub failed sec=%lu err=%s\n",
+                                     static_cast<unsigned long>(sec), dhara_strerror(scrub_err));
+                        }
                     }
                 }
                 //*st.curOpa.StatusBuf = ret;

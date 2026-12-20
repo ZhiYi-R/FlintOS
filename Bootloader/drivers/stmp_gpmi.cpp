@@ -35,6 +35,17 @@ constexpr uint8_t NAND_CMD_PAGEPROG  = 0x10u;
 constexpr uint8_t NAND_CMD_STATUS    = 0x70u;
 } // namespace
 
+__attribute__((section(".dma_bss"))) alignas(32) volatile GPMI_DMA_Desc Gpmi::chains_cmd[4];
+__attribute__((section(".dma_bss"))) alignas(32) volatile GPMI_DMA_Desc Gpmi::chains_read[8 + 1];
+__attribute__((section(".dma_bss"))) alignas(32) volatile GPMI_DMA_Desc Gpmi::chains_write[10 + 1];
+__attribute__((section(".dma_bss"))) alignas(32) volatile GPMI_DMA_Desc Gpmi::chains_erase[8 + 1];
+
+__attribute__((section(".dma_bss"))) alignas(32) uint32_t Gpmi::FlashSendCommandBuffer[8];
+__attribute__((section(".dma_bss"))) alignas(32) uint32_t Gpmi::FlashSendParaBuffer[4];
+__attribute__((section(".dma_bss"))) alignas(32) uint32_t Gpmi::FlashRecCommandBuffer[4];
+
+__attribute__((section(".dma_bss"))) alignas(32) uint32_t Gpmi::GPMI_AuxiliaryBuffer[128 / 4];
+
 void Gpmi::GPMI_EnableDMAChannel(bool enable)
 {
     if (enable) {

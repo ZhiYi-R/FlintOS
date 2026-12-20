@@ -39,6 +39,7 @@ typedef struct
     uint8_t *buf;
     uint8_t *metaDat;
     uint32_t len;
+    uint8_t *outMaxEcc;
     bool needToMoveData;
     TaskHandle_t task;
 } MTD_Operates;
@@ -57,6 +58,7 @@ public:
     static bool upOpaFin(uint32_t eccResult);
 
     static int readPhyPage(uint32_t page, uint32_t offset, uint32_t len, uint8_t *buffer);
+    static int readPhyPageEcc(uint32_t page, uint32_t offset, uint32_t len, uint8_t *buffer, uint8_t *outMaxEcc);
     static int writePhyPage(uint32_t page, uint8_t *buffer);
     static int erasePhyBlock(uint32_t block);
     static int writePhyPageWithMeta(uint32_t page, uint32_t meta_len, uint8_t *buffer, uint8_t *meta);
@@ -79,8 +81,8 @@ private:
     };
     static inline State st{};
 
-    // GPMI/ECC8 DMA target: 32-byte aligned for clean bus bursts.
-    static inline uint8_t pageBuffer[2048] alignas(32);
+    // GPMI/ECC8 DMA target: 32-byte aligned in non-cacheable .dma_bss.
+    static uint8_t pageBuffer[2048];
     static inline uint32_t lastReadPage = 0xFFFFFFFFu;
     static inline uint32_t lastReadEcc = 0u;
 };

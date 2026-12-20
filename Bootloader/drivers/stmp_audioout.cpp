@@ -18,6 +18,10 @@
 
 #ifdef ENABLE_AUIDIOOUT
 
+DMA_BSS_ATTR alignas(32) uint32_t AudioOut::pcm_buffer1[4096];
+DMA_BSS_ATTR alignas(32) uint32_t AudioOut::pcm_buffer2[4096];
+DMA_BSS_ATTR alignas(32) pcm_dma_command_t AudioOut::dac_dma;
+
 inline void AudioOut::pcm_dma_load()
 {
     dac_dma.dma.buffer = (void *)st.cur_pcm_buffer;

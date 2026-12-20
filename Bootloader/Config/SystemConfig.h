@@ -6,6 +6,7 @@
 
 #ifndef __ASSEMBLER__
 #include "FreeRTOSConfig.h"
+#define DMA_BSS_ATTR __attribute__((section(".dma_bss")))
 #endif
 
 #define VERSION     "0.2.0"
@@ -45,14 +46,14 @@
     #define MEM_COMPRESSION_ALGORITHM     (MINILZO) //algorithm
 #endif
 
-#define TOTAL_MEM_PAGE  (308)
+                    #define TOTAL_MEM_PAGE  (320)
 
 #if VMRAM_USE_FTL
     #if USE_TINY_PAGE
         #if USE_HARDWARE_DFLPT
             #if SEPARATE_VMM_CACHE
                 #if MEM_COMPRESSION_ALGORITHM
-                    #define NUM_CACHEPAGE_VROM             ( 176 )
+                    #define NUM_CACHEPAGE_VROM             ( 188 )
                     #define NUM_CACHEPAGE_VRAM             ( 40 )
                     #define ZRAM_SIZE                      ( (TOTAL_MEM_PAGE - NUM_CACHEPAGE_VROM - NUM_CACHEPAGE_VRAM) * 1024 )
                     // Observed MiniLZO ratio is ~0.13-0.20; 512 KiB virtual coverage avoids
@@ -102,13 +103,13 @@
 #define PAGES_SWAPFILE      (SIZE_SWAPFILE_MB * 1048576 / PAGE_SIZE)
 
 #define VM_ROM_BASE             (0x00100000)
-#define VM_ROM_SIZE             (1048576 * 6)
+#define VM_ROM_SIZE             (1048576 * 4)
 #define VM_ROM_SEG              (VM_ROM_BASE >> 20)
 #define VM_ROM_NUM_SEG          (VM_ROM_SIZE / SEG_SIZE)
 
 #define VM_RAM_BASE             (0x02000000)
 #define VM_RAM_SIZE             (1048576 * 3)
-#define VM_RAM_SEG              (VM_ROM_BASE >> 20)
+#define VM_RAM_SEG              (VM_RAM_BASE >> 20)
 #define VM_RAM_NUM_SEG          (VM_RAM_SIZE / SEG_SIZE)
 
 #define VM_SYS_ROM_BASE         (0x03000000)

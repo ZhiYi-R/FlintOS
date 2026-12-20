@@ -192,7 +192,7 @@ char const* string_desc_arr [] =
   "ExistOS MSC",                 // 5: MSC Interface
 };
 
-static uint16_t _desc_str[32];
+CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN static uint16_t _desc_str[32];
 
 // Invoked when received GET STRING DESCRIPTOR request
 // Application return pointer to descriptor, whose contents must exist long enough for transfer to complete

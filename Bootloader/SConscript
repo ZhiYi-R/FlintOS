@@ -131,7 +131,32 @@ loader_srcs = (
     + glob_sources("Bootloader/boot/services", (".cpp",))
     + glob_sources("fonts", (".cpp",))
 )
-rom_objs = compile_objs(rom_env, loader_srcs, f"{BOOT_OBJ}/rom")
+ARM_LOADER_FILES = {"Bootloader/Src/vectors.cpp"}
+arm_loader_srcs = [s for s in loader_srcs if s.endswith(".S") or s in ARM_LOADER_FILES]
+thumb_loader_srcs = [s for s in loader_srcs if s not in arm_loader_srcs]
+
+rom_thumb_env = boot_base.Clone()
+rom_thumb_env.Append(
+    CCFLAGS=COMMON_ARM_FLAGS
+    + [
+        "-mthumb",
+        "-Wall",
+        "-Os",
+        "-DNDEBUG",
+        "-pipe",
+        "-fdata-sections",
+        "-ffunction-sections",
+        "-fno-delete-null-pointer-checks",
+        "-fcommon",
+        "-finline-functions",
+        "-finline-small-functions",
+    ],
+    CXXFLAGS=LOADER_CXX_NO_RT,
+)
+
+rom_objs = compile_objs(rom_env, arm_loader_srcs, f"{BOOT_OBJ}/rom") + compile_objs(
+    rom_thumb_env, thumb_loader_srcs, f"{BOOT_OBJ}/rom"
+)
 
 ldr_script = File("#/Script/ldr_ld.script")
 rom_env.Append(

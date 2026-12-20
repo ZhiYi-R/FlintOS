@@ -61,6 +61,7 @@ void mmu_invalidate_tlb(void);
 void mmu_invalidate_tlb_mva(uint32_t vaddr);
 void mmu_invalidate_icache(void);
 void mmu_invalidate_dcache_all(void);
+void mmu_clean_invalidate_dcache_all(void);
 void mmu_drain_buffer(void);
 
 void mmu_dumpMapInfo(void);

@@ -44,9 +44,9 @@ struct MPTE_Table_t
 #if USE_TINY_PAGE
 
 #if USE_HARDWARE_DFLPT
-    uint32_t L2PTE_BLOCK[TOTAL_VM_SEG * 1024  + (sizeof(struct MPTE_Table_t) * MAX_SEG_SUPPORTED) / 4 + 1] __attribute__((aligned(4096)));
+    DMA_BSS_ATTR alignas(4096) uint32_t L2PTE_BLOCK[TOTAL_VM_SEG * 1024];
     uint32_t *L2PTE = L2PTE_BLOCK;
-    struct MPTE_Table_t *MPTE_Table = (struct MPTE_Table_t *) (&L2PTE_BLOCK[TOTAL_VM_SEG * 1024]);
+    struct MPTE_Table_t MPTE_Table[MAX_SEG_SUPPORTED];
 #else
     uint32_t L2PTE[TOTAL_VM_SEG * 1024   + (sizeof(struct MPTE_Table_t) * MAX_SEG_SUPPORTED) / 4  ]  __attribute__((aligned(4096)));
 #endif
@@ -55,6 +55,8 @@ struct MPTE_Table_t
     uint32_t L2PTE[TOTAL_VM_SEG * 256]  __attribute__((aligned(1024)));
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE[(x) * 256]))
 #endif
+
+static DMA_BSS_ATTR alignas(1024) uint32_t Seg0_L2PTE[256];
 
 #define VADDR_TO_L1SEGn(addr)   ((addr) >> 20)
 
@@ -146,6 +148,16 @@ void mmu_invalidate_dcache_all()
     uint32_t value = 0;
 
     __asm volatile (" mcr p15, 0, %0, c7, c6, 0 " :: "r"(value) : "memory");
+}
+
+void mmu_clean_invalidate_dcache_all(void)
+{
+    __asm volatile (
+        "1: mrc p15, 0, r15, c7, c14, 3\n\t"
+        "   bne 1b\n\t"
+        ::: "cc", "memory"
+    );
+    mmu_drain_buffer();
 }
 
 void mmu_set_rs(uint32_t rs) {
@@ -310,8 +322,8 @@ void mmu_dumpMapInfo()
                     for(int j=0; j<256; j++){
                         if(L2PTE[j] != 0){
                             INFO("\tL2PTE:  VirtAddr:%08x ~ %08x MapTo %08x ~ %08x, AP:%x, buffer:%u, cache:%u, VAL:%08x\n",
-                                i*SEG_SIZE + j*PAGE_SIZE, i*SEG_SIZE + (j+1)*PAGE_SIZE - 1,
-                                (L2PTE[j] & 0xFFFFF000), (L2PTE[j] & 0xFFFFF000) | (PAGE_SIZE - 1),
+                                i*SEG_SIZE + j*4096u, i*SEG_SIZE + (j+1)*4096u - 1,
+                                (L2PTE[j] & 0xFFFFF000), (L2PTE[j] & 0xFFFFF000) | (4096u - 1),
                                 (L2PTE[j] >> 4) & 0xFF,
                                 (L2PTE[j] >> 2) & 1,
                                 (L2PTE[j] >> 3) & 1,
@@ -638,7 +650,22 @@ void mmu_init()
     memset(L1PTE, 0, sizeof(L1PTE));
 #endif
 
-    SetL1PTE(0      , L1PTE_INTERPRET_SECTION, 0         , OSLOADER_MEMORY_DOMAIN, AP_SYSRW_USROR, false, false);
+    extern char __dma_start[];
+    extern char __dma_end[];
+    const uint32_t dma_start = reinterpret_cast<uint32_t>(__dma_start);
+    const uint32_t dma_end   = reinterpret_cast<uint32_t>(__dma_end);
+    for (uint32_t page = 0u; page < 256u; ++page) {
+        const uint32_t paddr = page << 12;
+        const bool cached = (paddr < static_cast<uint32_t>(MEMORY_SIZE)) &&
+                            ((paddr < dma_start) || (paddr >= dma_end));
+        uint32_t desc = paddr |
+                        (AP_SYSRW_USROR << 4) | (AP_SYSRW_USROR << 6) |
+                        (AP_SYSRW_USROR << 8) | (AP_SYSRW_USROR << 10) |
+                        (cached ? ((1u << 3) | (1u << 2)) : 0u) |
+                        2u;
+        Seg0_L2PTE[page] = desc;
+    }
+    SetL1PTE(0      , L1PTE_INTERPRET_COARSE , reinterpret_cast<uint32_t>(Seg0_L2PTE), OSLOADER_MEMORY_DOMAIN, AP_SYSRW_USROR, false, false);
     SetL1PTE(0x800  , L1PTE_INTERPRET_SECTION, 0x80000000, HARDWARE_MEMORY_DOMAIN, AP_SYSRW_USRNONE, false, false);
     
     uint32_t j = 0;

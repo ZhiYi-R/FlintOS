@@ -69,9 +69,16 @@ StackType_t *pxPortInitialiseStack(StackType_t * pxREGSFrameStack, StackType_t *
 {
 	
 	
+	StackType_t spsr = portINITIAL_SPSR;
+	StackType_t entry = ( StackType_t ) pxCode;
+	if( ( entry & ( StackType_t ) 1U ) != 0U )
+	{
+		spsr |= portTHUMB_MODE_BIT;
+		entry &= ~( ( StackType_t ) 1U );
+	}
 	*pxREGSFrameStack = ( StackType_t ) portNO_CRITICAL_NESTING;
 	pxREGSFrameStack++;
-	*pxREGSFrameStack =	( StackType_t ) portINITIAL_SPSR;
+	*pxREGSFrameStack =	spsr;
 	pxREGSFrameStack++;
 	*pxREGSFrameStack =	( StackType_t ) pvParameters; /* R0 */
 	pxREGSFrameStack++;
@@ -103,7 +110,7 @@ StackType_t *pxPortInitialiseStack(StackType_t * pxREGSFrameStack, StackType_t *
 	pxREGSFrameStack++;
 	*pxREGSFrameStack =	( StackType_t ) 0x14141414; /* R14 */
 	pxREGSFrameStack++;
-	*pxREGSFrameStack =	( StackType_t ) pxCode + portINSTRUCTION_SIZE; /* LR */
+	*pxREGSFrameStack =	entry + portINSTRUCTION_SIZE; /* LR */
 	pxREGSFrameStack++;
 
 	return pxREGSFrameStack;

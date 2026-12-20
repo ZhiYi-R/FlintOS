@@ -78,16 +78,16 @@ private:
     static inline uint64_t GPMIFreq = 0;
     static inline uint64_t DeviceTimeOutCycles = 0;
 
-    static inline volatile GPMI_DMA_Desc chains_cmd[4] alignas(32);
-    static inline volatile GPMI_DMA_Desc chains_read[8 + 1] alignas(32);
-    static inline volatile GPMI_DMA_Desc chains_write[10 + 1] alignas(32);
-    static inline volatile GPMI_DMA_Desc chains_erase[8 + 1] alignas(32);
+    static volatile GPMI_DMA_Desc chains_cmd[4];
+    static volatile GPMI_DMA_Desc chains_read[8 + 1];
+    static volatile GPMI_DMA_Desc chains_write[10 + 1];
+    static volatile GPMI_DMA_Desc chains_erase[8 + 1];
 
-    static inline uint32_t FlashSendCommandBuffer[8] alignas(32);
-    static inline uint32_t FlashSendParaBuffer[4] alignas(32);
-    static inline uint32_t FlashRecCommandBuffer[4] alignas(32);
+    static uint32_t FlashSendCommandBuffer[8];
+    static uint32_t FlashSendParaBuffer[4];
+    static uint32_t FlashRecCommandBuffer[4];
 
-    static inline uint32_t GPMI_AuxiliaryBuffer[128 / 4] alignas(32);
+    static uint32_t GPMI_AuxiliaryBuffer[128 / 4];
 
     // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct SharedState {

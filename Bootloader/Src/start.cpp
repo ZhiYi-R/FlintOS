@@ -232,7 +232,7 @@ extern bool g_vm_inited;
 uint32_t *bootAddr;
 uint32_t *atagsAddr;
 bool isInterrupted = false;
-void System(void *par) {
+void __attribute__((target("arm"))) System(void *par) {
     bootAddr = (uint32_t *)VM_ROM_BASE;
 
     // vTaskDelay(pdMS_TO_TICKS(5000));
@@ -525,7 +525,20 @@ void parseCDCCommand(char *cmd) {
 
     if (memcmp(cmd, "ERASEB", 6) == 0) {
         uint32_t erase_blk = 30;
-        sscanf(cmd, "ERASEB:%lu", &erase_blk);
+        if (cmd[6] == ':') {
+            const char *p = cmd + 7;
+            uint32_t parsed = 0u;
+            while (*p == ' ' || *p == '\t') {
+                ++p;
+            }
+            if (*p >= '0' && *p <= '9') {
+                while (*p >= '0' && *p <= '9') {
+                    parsed = parsed * 10u + static_cast<uint32_t>(*p - '0');
+                    ++p;
+                }
+                erase_blk = parsed;
+            }
+        }
         printf("ERASEB:%lu\n", erase_blk);
 
         Mtd::erasePhyBlock(erase_blk);
@@ -539,7 +552,34 @@ void parseCDCCommand(char *cmd) {
         uint32_t prog_page = 1111;
         uint32_t wrMeta = 0;
         uint8_t mtbuff[32];
-        sscanf(cmd, "PROGP:%lu,%lu", &prog_page, &wrMeta);
+        if (cmd[5] == ':') {
+            const char *p = cmd + 6;
+            uint32_t v0 = 0u;
+            while (*p == ' ' || *p == '\t') {
+                ++p;
+            }
+            if (*p >= '0' && *p <= '9') {
+                while (*p >= '0' && *p <= '9') {
+                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
+                    ++p;
+                }
+                prog_page = v0;
+                if (*p == ',') {
+                    ++p;
+                    while (*p == ' ' || *p == '\t') {
+                        ++p;
+                    }
+                    if (*p >= '0' && *p <= '9') {
+                        uint32_t v1 = 0u;
+                        while (*p >= '0' && *p <= '9') {
+                            v1 = v1 * 10u + static_cast<uint32_t>(*p - '0');
+                            ++p;
+                        }
+                        wrMeta = v1;
+                    }
+                }
+            }
+        }
         printf("PROGP:%lu,%lu\n", prog_page, wrMeta);
 
         if (wrMeta) {
@@ -571,7 +611,37 @@ void parseCDCCommand(char *cmd) {
     if (memcmp(cmd, "MKNCB", 5) == 0) {
         uint32_t stblock = 0;
         uint32_t pages = 0;
-        if (sscanf(cmd, "MKNCB:%lu,%lu", &stblock, &pages) != 2) {
+        bool ok = false;
+        if (cmd[5] == ':') {
+            const char *p = cmd + 6;
+            while (*p == ' ' || *p == '\t') {
+                ++p;
+            }
+            if (*p >= '0' && *p <= '9') {
+                uint32_t v0 = 0u;
+                while (*p >= '0' && *p <= '9') {
+                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
+                    ++p;
+                }
+                if (*p == ',') {
+                    ++p;
+                    while (*p == ' ' || *p == '\t') {
+                        ++p;
+                    }
+                    if (*p >= '0' && *p <= '9') {
+                        uint32_t v1 = 0u;
+                        while (*p >= '0' && *p <= '9') {
+                            v1 = v1 * 10u + static_cast<uint32_t>(*p - '0');
+                            ++p;
+                        }
+                        stblock = v0;
+                        pages = v1;
+                        ok = true;
+                    }
+                }
+            }
+        }
+        if (!ok) {
             MscSetCmd("MKERR\n");
             return;
         }
@@ -1105,7 +1175,7 @@ void vApplicationIdleHook(void) {
 }
 
 extern int bootTimes;
-void _startup() {
+void __attribute__((target("arm"))) _startup() {
     // Avoid allocating a 1 KB newlib stdout buffer on the first printf().
     setvbuf(stdout, NULL, _IONBF, 0);
 

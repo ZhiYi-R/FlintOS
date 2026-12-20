@@ -20,19 +20,21 @@ SECTIONS
 	} :code
 	
 	.text :	{
-		*(.text)
+		*(.text .text.* .gnu.linkonce.t.*)
+		*(.glue_7 .glue_7t)
+		*(.vfp11_veneer .v4_bx)
 	} :code
 	
 	.rodata :
 	{
-		*(.rodata)
+		*(.rodata .rodata.* .gnu.linkonce.r.*)
 	} :code
 
 	. = ALIGN(0x1000);
 	__data_start__ = .;
 	.data : 
 	{
-		*(.data) 
+		*(.data .data.* .gnu.linkonce.d.*) 
 	} :data
 	
 	__data_end__ = .;
@@ -70,21 +72,23 @@ SECTIONS
 
 
 
-  .bss  ALIGN(4) :
+  .bss ALIGN(4) :
   {
-	__bss_start = .;
-   *(.dynbss)
-   *(SORT_BY_ALIGNMENT(.bss) SORT_BY_ALIGNMENT(.bss.*) SORT_BY_ALIGNMENT(.gnu.linkonce.b.*))
-   *(SORT_BY_ALIGNMENT(COMMON))
-   /* Align here to ensure that the .bss section occupies space up to
-      _end.  Align after .bss to ensure correct alignment even if the
-      .bss section disappears because there are no input sections.  */
-   . = ALIGN(32 / 8);
-   __bss_end = .;
+    __bss_start = .;
+    *(.dynbss)
+    *(.bss .bss.* .gnu.linkonce.b.*)
+    *(COMMON)
+    . = ALIGN(0x1000);
   } :data
-  . = ALIGN(32 / 8);
-  
-	
-	__HEAP_START = .;
+
+  .dma_bss (NOLOAD) :
+  {
+    __dma_start = .;
+    *(SORT_BY_ALIGNMENT(.dma_bss) SORT_BY_ALIGNMENT(.dma_bss.*))
+    . = ALIGN(0x1000);
+    __dma_end = .;
+  } :data
+  __bss_end = __dma_end;
+  __HEAP_START = __dma_end;
 
 }

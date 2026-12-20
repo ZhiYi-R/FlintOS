@@ -31,7 +31,10 @@ void vPortISRStartFirstTask( void )
 
 void vPortEnterCritical( void )
 {
-    ll_enable_irq( false );
+    if( ulCriticalNesting == portNO_CRITICAL_NESTING )
+    {
+        ll_enable_irq( false );
+    }
     ulCriticalNesting++;
 }
 
