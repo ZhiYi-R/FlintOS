@@ -11,6 +11,7 @@ on:
 
 jobs:
   firmware:
+    name: firmware (${{ matrix.port }})
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -154,8 +155,12 @@ jobs:
           path: release-assets
           merge-multiple: true
 
-      - name: List release assets
-        run: ls -lh release-assets
+      - name: Flatten release assets
+        run: |
+          mkdir -p release-flat
+          find release-assets -type f -exec cp -t release-flat {} +
+          ls -lh release-flat
+          test -n "$(ls -A release-flat)"
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
@@ -163,4 +168,5 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: build ${{ github.run_number }}
           prerelease: false
-          files: release-assets/*
+          fail_on_unmatched_files: true
+          files: release-flat/*
