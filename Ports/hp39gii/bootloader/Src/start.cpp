@@ -13,6 +13,7 @@
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "task.h"
+#include "timers.h"
 
 #include "tusb.h"
 #include "usbd.h"
@@ -482,6 +483,16 @@ uint32_t cdcBlockCnt;
 // linkage here so this C++ caller resolves the unmangled symbols.
 extern "C" void MscSetCmd(const char *cmd);
 extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages);
+
+static StaticTimer_t s_edb_reboot_timer_buf;
+static TimerHandle_t s_edb_reboot_timer = nullptr;
+
+static void edb_reboot_timer_cb(TimerHandle_t) {
+    tud_disconnect();
+    vTaskDelay(pdMS_TO_TICKS(50));
+    portBoardReset();
+}
+
 void parseCDCCommand(char *cmd) {
     if (strcmp(cmd, "PING") == 0) {
         Clk::slowEnable(false);
@@ -658,7 +669,18 @@ void parseCDCCommand(char *cmd) {
     }
 
     if (strcmp(cmd, "REBOOT") == 0) {
-        portBoardReset();
+        MscSetCmd("OK\n");
+        if (s_edb_reboot_timer == nullptr) {
+            s_edb_reboot_timer = xTimerCreateStatic(
+                "EdbRbt", pdMS_TO_TICKS(250), pdFALSE, nullptr,
+                edb_reboot_timer_cb, &s_edb_reboot_timer_buf);
+        }
+        if (s_edb_reboot_timer != nullptr) {
+            xTimerStart(s_edb_reboot_timer, 0);
+        } else {
+            tud_disconnect();
+            portBoardReset();
+        }
         return;
     }
 
