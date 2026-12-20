@@ -4,13 +4,18 @@
 import subprocess
 import sys
 
-Import("host_env", "BUILD_DIR", "core_info", "compile_objs")
+Import("host_env", "BUILD_DIR", "core_info", "classic_frontend", "compile_objs")
 
 TEST_OUT = f"{BUILD_DIR}/host-tests"
 TEST_OBJ = f"{TEST_OUT}/obj"
 HOST_STUBS = Dir("#/Tests/host/stubs")
-CJK_GEN_DIR = Dir(f"#/{core_info['gen_dir']}")
-cjk_font_h = core_info["cjk_font_h"]
+TEST_GEN_DIR = f"{TEST_OUT}/gen"
+CJK_GEN_DIR = Dir(f"#/{TEST_GEN_DIR}")
+cjk_font_h = core_info["make_cjk_header"](
+    host_env,
+    f"#/{TEST_GEN_DIR}/cjk_font_data.h",
+    extra_sources=list(classic_frontend["cjk_sources"]),
+)
 
 test_base = host_env.Clone()
 test_base.Append(
@@ -19,12 +24,14 @@ test_base.Append(
 )
 
 
-def build_host_test(name, sources, cpppath, needs_cjk=False):
+def build_host_test(name, sources, cpppath, needs_cjk=False, extra_deps=None):
     e = test_base.Clone()
     e.Replace(CPPPATH=cpppath)
     objs = compile_objs(e, sources, f"{TEST_OBJ}/{name}")
     if needs_cjk:
         e.Depends(objs, cjk_font_h)
+    if extra_deps:
+        e.Depends(objs, extra_deps)
     prog = e.Program(target=f"#/{TEST_OUT}/{name}", source=objs)[0]
     return prog
 
@@ -57,7 +64,7 @@ test_vromloader = build_host_test(
 test_uicore = build_host_test(
     "test_uicore",
     ["Tests/host/test_uicore.cpp", "Ports/host/pal_host.cpp", "fonts/vgafont.cpp"],
-    list(core_info["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
+    list(core_info["cpppath"]) + list(classic_frontend["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
     needs_cjk=True,
 )
 
@@ -69,7 +76,7 @@ test_natural_edit = build_host_test(
         "Ports/host/pal_host.cpp",
         "fonts/vgafont.cpp",
     ],
-    list(core_info["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
+    list(core_info["cpppath"]) + list(classic_frontend["cpppath"]) + [Dir("#/Ports/host"), CJK_GEN_DIR],
     needs_cjk=True,
 )
 
@@ -106,6 +113,47 @@ test_turbo_governor = build_host_test(
     ],
 )
 
+test_system_state = build_host_test(
+    "test_system_state",
+    [
+        "Tests/host/test_system_state.cpp",
+        "Core/system/SystemState.cpp",
+        "Core/services/SystemConfig.cpp",
+    ],
+    [Dir("#/Tests/host/system_pal")]
+    + list(core_info["cpppath"])
+    + [Dir(f"#/{core_info['gen_dir']}")],
+    extra_deps=[core_info["timestamp_h"], core_info["build_stamp_h"]],
+)
+
+test_surface_state = build_host_test(
+    "test_surface_state",
+    [
+        "Tests/host/test_surface_state.cpp",
+        "Core/apps/surface/SurfaceState.cpp",
+    ],
+    [
+        Dir("#/Core"),
+        Dir("#/Core/apps/surface"),
+    ],
+)
+
+test_calc_state = build_host_test(
+    "test_calc_state",
+    [
+        "Tests/host/test_calc_state.cpp",
+        "Core/apps/calc/CalcState.cpp",
+        "Core/apps/calc/CalcCatalog.cpp",
+        "Core/apps/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcSysPlot.cpp",
+        "Core/apps/calc/CalcPretty.cpp",
+        "Core/apps/calc/CalcNaturalEdit.cpp",
+        "Core/apps/calc/CalcStorage.cpp",
+        "Core/services/SystemConfig.cpp",
+    ],
+    [Dir("#/Tests/host/system_pal")] + list(core_info["cpppath"]),
+)
+
 all_test_bins = [
     test_flash_range,
     test_systemfs,
@@ -115,6 +163,9 @@ all_test_bins = [
     test_calc_ee,
     test_sys_plot,
     test_turbo_governor,
+    test_system_state,
+    test_surface_state,
+    test_calc_state,
 ]
 
 

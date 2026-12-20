@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "pal/display.hpp"
+#include "CanvasAdapter.hpp"
 #include "SystemUI.h"
 #include "CalcNaturalEdit.h"
 
@@ -335,7 +336,8 @@ static void test_4bpp_layout_and_render() {
     assert(h > 24 && h <= 58);
 
     const int bx = 4, by = 112 - h, bw = 248;
-    ed.render(&disp, bx, by, bw, h, true, true);
+    flint::gfx::Canvas canvas = flint::classic::make_canvas(&disp);
+    ed.render(&canvas, bx, by, bw, h, true, true);
 
     // Verify ink pixels written inside editor box and none leaked outside
     int ink = 0;
@@ -355,7 +357,7 @@ static void test_4bpp_layout_and_render() {
     for (int i = 0; i < NAT_TMPL_COUNT; ++i) {
         int gx = (i % 4) * 60 + 8;
         int gy = (i / 4) * 28 + 16;
-        calcNatDrawTemplateIcon(&disp, (NatTemplateId)i, gx, gy, 54, 24, UI_COL_INK);
+        calcNatDrawTemplateIcon(&canvas, (NatTemplateId)i, gx, gy, 54, 24, flint::gfx::Color::Ink);
         assert(calcNatTemplateName((NatTemplateId)i)[0] != '\0');
         const char *zh_name = calcNatTemplateName((NatTemplateId)i, true);
         assert(zh_name[0] != '\0' && UI_Display::hasNonAscii(zh_name));
