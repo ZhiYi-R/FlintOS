@@ -200,6 +200,7 @@ core_info = SConscript("Core/SConscript")
 Export("core_info")
 
 hp39gii_out = SConscript("Ports/hp39gii/SConscript")
+SConscript("Ports/sdl2/SConscript")
 test_out = SConscript("Tests/host/SConscript")
 
 # ---------------------------------------------------------------------------

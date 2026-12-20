@@ -1,0 +1,159 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Optional native desktop SDL2 port (explicitly built via `scons sdl2`)."""
+
+import shutil
+import subprocess
+
+Import("host_env", "BUILD_DIR", "core_info", "compile_objs")
+
+SDL2_OUT = f"{BUILD_DIR}/sdl2"
+SDL2_OBJ = f"{SDL2_OUT}/obj"
+SDL2_GEN_DIR = f"{SDL2_OUT}/gen"
+
+# Only probe sdl2-config/pkg-config when `sdl2` or `flintos-sdl2` is requested,
+# or detect cleanly without failing default ARM firmware builds.
+sdl2_requested = any(t in COMMAND_LINE_TARGETS for t in ("sdl2", "flintos-sdl2"))
+
+def _probe_sdl2():
+    sdl2_cfg = shutil.which("sdl2-config")
+    if sdl2_cfg:
+        cflags = subprocess.run([sdl2_cfg, "--cflags"], capture_output=True, text=True)
+        libs = subprocess.run([sdl2_cfg, "--libs"], capture_output=True, text=True)
+        if cflags.returncode == 0 and libs.returncode == 0:
+            return cflags.stdout.strip(), libs.stdout.strip()
+    pkg_cfg = shutil.which("pkg-config")
+    if pkg_cfg:
+        cflags = subprocess.run([pkg_cfg, "sdl2", "--cflags"], capture_output=True, text=True)
+        libs = subprocess.run([pkg_cfg, "sdl2", "--libs"], capture_output=True, text=True)
+        if cflags.returncode == 0 and libs.returncode == 0:
+            return cflags.stdout.strip(), libs.stdout.strip()
+    return None, None
+
+
+if sdl2_requested:
+    sdl2_cflags, sdl2_libs = _probe_sdl2()
+    if sdl2_cflags is None:
+        print("error: SDL2 development files not found (install SDL2-devel / libsdl2-dev).", flush=True)
+        Exit(1)
+
+    sdl2_cjk_h = core_info["make_cjk_header"](
+        host_env,
+        f"#/{SDL2_GEN_DIR}/cjk_font_data.h",
+        extra_sources=[
+            File("#/Ports/sdl2/pal_config.hpp"),
+            File("#/Ports/sdl2/pal_keymap.hpp"),
+        ],
+    )
+    timestamp_h = core_info["timestamp_h"]
+    build_stamp_h = core_info["build_stamp_h"]
+
+    # LibTomMath (native -O2 C11)
+    tm_env = host_env.Clone()
+    tm_env.Append(
+        CPPPATH=[Dir("#/External/LibTomMath")],
+        CFLAGS=["-std=gnu11"],
+        CCFLAGS=["-O2", "-ffunction-sections", "-fdata-sections", "-w"],
+    )
+    tm_objs = compile_objs(tm_env, core_info["tommath_srcs"], f"{SDL2_OBJ}/tommath")
+    lib_tm = tm_env.StaticLibrary(target=f"#/{SDL2_OUT}/libtommath_host.a", source=tm_objs)[0]
+
+    # Giac CAS core (native -O2 C++11, matching exact HP39/KHICAS defines)
+    GIAC_ISYSTEM = [
+        "-isystem", Dir("#/External/LibTomMath").abspath,
+        "-isystem", Dir("#/External/KhiCAS").abspath,
+    ]
+    GIAC_DEFINES = ["HP39", "KHICAS", "HAVE_CONFIG_H"]
+    GIAC_CXXFLAGS = [
+        "-std=c++11",
+        "-fpermissive",
+        "-fno-rtti",
+        "-fno-exceptions",
+    ]
+
+    giac_env = host_env.Clone()
+    giac_env.Append(
+        CPPDEFINES=GIAC_DEFINES,
+        CCFLAGS=["-O2", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-w"] + GIAC_ISYSTEM,
+        CXXFLAGS=GIAC_CXXFLAGS,
+    )
+    giac_shim = File("#/Ports/sdl2/giac_global_x86_64_shim.h")
+    giac_global_env = giac_env.Clone()
+    giac_global_env.Append(CCFLAGS=["-include", giac_shim.abspath])
+
+    giac_other_srcs = [s for s in core_info["giac_cas_srcs"] if s != "External/KhiCAS/global.cc"]
+    giac_objs = compile_objs(giac_env, giac_other_srcs, f"{SDL2_OBJ}/giac_cas")
+    giac_global_objs = compile_objs(giac_global_env, ["External/KhiCAS/global.cc"], f"{SDL2_OBJ}/giac_cas")
+    giac_global_env.Depends(giac_global_objs, giac_shim)
+    giac_objs.extend(giac_global_objs)
+    lib_giac = giac_env.StaticLibrary(target=f"#/{SDL2_OUT}/libgiac_host.a", source=giac_objs)[0]
+
+    SDL2_CPPPATH = (
+        [Dir("#"), Dir("#/Ports/sdl2")]
+        + core_info["cpppath"]
+        + [Dir(f"#/{SDL2_GEN_DIR}"), Dir(f"#/{core_info['gen_dir']}")]
+    )
+
+    calc_env = host_env.Clone()
+    calc_env.Replace(CPPPATH=SDL2_CPPPATH)
+    calc_env.Append(
+        CPPDEFINES=GIAC_DEFINES,
+        CCFLAGS=["-O2", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections"] + GIAC_ISYSTEM,
+        CXXFLAGS=GIAC_CXXFLAGS,
+    )
+    calc_objs = compile_objs(calc_env, core_info["core_calc_engine_srcs"], f"{SDL2_OBJ}/calc_engine")
+    host_env.Requires(calc_objs, [sdl2_cjk_h, timestamp_h, build_stamp_h])
+
+    app_env = host_env.Clone()
+    app_env.Replace(CPPPATH=SDL2_CPPPATH)
+    app_env.Append(
+        CPPDEFINES=["HP39"],
+        CCFLAGS=["-O2", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"],
+        CXXFLAGS=[
+            "-std=gnu++20",
+            "-fno-exceptions",
+            "-fno-rtti",
+            "-Wno-register",
+            "-Wno-template-id-cdtor",
+            "-Wno-deprecated-enum-enum-conversion",
+        ],
+    )
+    app_env.ParseConfig(f"echo {sdl2_cflags}")
+
+    app_srcs = (
+        core_info["core_ui_srcs"]
+        + core_info["core_service_srcs"]
+        + core_info["core_app_srcs"]
+        + ["Ports/sdl2/pal_sdl2.cpp", "Ports/sdl2/main_sdl2.cpp"]
+    )
+    app_objs = compile_objs(app_env, app_srcs, f"{SDL2_OBJ}/app")
+    host_env.Requires(app_objs, [sdl2_cjk_h, timestamp_h, build_stamp_h])
+
+    link_env = host_env.Clone()
+    link_env.Append(
+        LINKFLAGS=["-Wl,--gc-sections"],
+    )
+    link_env.MergeFlags(sdl2_libs)
+    link_env.Append(LIBS=["m", "pthread"])
+    link_env.Append(
+        _LIBFLAGS=[
+            "-Wl,--start-group",
+            lib_giac.abspath,
+            lib_tm.abspath,
+            "-Wl,--end-group",
+        ],
+    )
+    flintos_sdl2 = link_env.Program(
+        target=f"#/{SDL2_OUT}/flintos-sdl2",
+        source=app_objs + calc_objs,
+    )[0]
+    link_env.Depends(flintos_sdl2, [lib_giac, lib_tm])
+
+    Alias("sdl2", flintos_sdl2)
+    Alias("flintos-sdl2", flintos_sdl2)
+else:
+    # Keep alias listed without probing SDL2 during ARM/CI builds.
+    def _sdl2_hint(target, source, env):
+        return 0
+
+    Alias("sdl2", [], _sdl2_hint)
+    Alias("flintos-sdl2", [], _sdl2_hint)
