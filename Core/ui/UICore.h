@@ -15,10 +15,10 @@
 #include "UI_Config.h"
 #include "cjk_font.h"
 
+#include "pal/display.hpp"
 extern const unsigned char VGA_Ascii_5x8[];
 extern const unsigned char orp_Ascii_6x12[];
 extern const unsigned char VGA_Ascii_8x16[];
-extern "C" uint8_t *SystemGetSharedUiBuffer(void);
 
 #ifdef __cplusplus
 
@@ -29,9 +29,13 @@ typedef struct UI_Rect {
     uint32_t h;
 } UI_Rect;
 
-class UI_Display {
+template <flint::pal::DisplaySpec Spec>
+class UI_DisplayBase {
 private:
+    static constexpr bool kIsMono1 = (Spec.format == flint::pal::PixelFormat::Mono1bpp);
+
     uint8_t *disp_buf;
+    uint8_t *ext_buf;
     bool owns_buf;
     int disp_w, disp_h, disp_stride;
     int batch_depth;
@@ -39,9 +43,25 @@ private:
     int clip_x0, clip_y0, clip_x1, clip_y1;
     void (*drawf)(const uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
 
-    static inline uint8_t pack_pair(uint8_t c) {
-        uint8_t nib = static_cast<uint8_t>(c >> 4);
-        return static_cast<uint8_t>((nib << 4) | nib);
+    uint8_t *acquire_buf() const {
+        return (ext_buf != NULL) ? ext_buf : flint::pal::display::framebuffer();
+    }
+
+    static inline constexpr uint8_t pack_fill_byte(uint8_t c) noexcept {
+        if constexpr (kIsMono1) {
+            return (c >= 128U) ? 0xFFU : 0x00U;
+        } else {
+            const uint8_t nib = static_cast<uint8_t>(c >> 4);
+            return static_cast<uint8_t>((nib << 4) | nib);
+        }
+    }
+
+    static inline constexpr int calc_stride(int width) noexcept {
+        if constexpr (kIsMono1) {
+            return (width + 7) >> 3;
+        } else {
+            return (width + 1) >> 1;
+        }
     }
 
     // newlib-nano on ARM926 copies and fills one byte at a time. Stay
@@ -66,12 +86,22 @@ private:
         if (disp_buf != NULL &&
             x >= clip_x0 && y >= clip_y0 &&
             x <= clip_x1 && y <= clip_y1) {
-            uint8_t nib = static_cast<uint8_t>(c >> 4);
-            uint8_t &b = this->disp_buf[(x >> 1) + y * this->disp_stride];
-            if (x & 1) {
-                b = static_cast<uint8_t>((b & 0xF0U) | nib);
+            if constexpr (kIsMono1) {
+                uint8_t &b = this->disp_buf[(x >> 3) + y * this->disp_stride];
+                const uint8_t bit = static_cast<uint8_t>(0x80U >> (x & 7));
+                if (c >= 128U) {
+                    b = static_cast<uint8_t>(b | bit);
+                } else {
+                    b = static_cast<uint8_t>(b & ~bit);
+                }
             } else {
-                b = static_cast<uint8_t>((b & 0x0FU) | (nib << 4));
+                uint8_t nib = static_cast<uint8_t>(c >> 4);
+                uint8_t &b = this->disp_buf[(x >> 1) + y * this->disp_stride];
+                if (x & 1) {
+                    b = static_cast<uint8_t>((b & 0xF0U) | nib);
+                } else {
+                    b = static_cast<uint8_t>((b & 0x0FU) | (nib << 4));
+                }
             }
         }
     }
@@ -89,6 +119,29 @@ private:
         if (x0 < clip_x0) x0 = clip_x0;
         if (x1 > clip_x1) x1 = clip_x1;
         uint8_t *row = &disp_buf[y * disp_stride];
+        if constexpr (kIsMono1) {
+            const uint8_t fill = pack_fill_byte(c);
+            int b0 = x0 >> 3;
+            int b1 = x1 >> 3;
+            const uint8_t left_mask = static_cast<uint8_t>(0xFFU >> (x0 & 7));
+            const uint8_t right_mask = static_cast<uint8_t>(0xFFU << (7 - (x1 & 7)));
+            if (b0 == b1) {
+                const uint8_t mask = static_cast<uint8_t>(left_mask & right_mask);
+                row[b0] = static_cast<uint8_t>((row[b0] & ~mask) | (fill & mask));
+                return;
+            }
+            row[b0] = static_cast<uint8_t>((row[b0] & ~left_mask) | (fill & left_mask));
+            const int mid = b1 - b0 - 1;
+            if (mid > 0) {
+                if (mid < 4) {
+                    for (int i = b0 + 1; i < b1; ++i) row[i] = fill;
+                } else {
+                    fillPacked(&row[b0 + 1], static_cast<size_t>(mid), fill);
+                }
+            }
+            row[b1] = static_cast<uint8_t>((row[b1] & ~right_mask) | (fill & right_mask));
+            return;
+        }
         uint8_t nib = static_cast<uint8_t>(c >> 4);
         if (x0 & 1) {
             row[x0 >> 1] = static_cast<uint8_t>((row[x0 >> 1] & 0xF0U) | nib);
@@ -124,6 +177,20 @@ private:
         if (y0 < clip_y0) y0 = clip_y0;
         if (y1 > clip_y1) y1 = clip_y1;
         if (y0 > y1) return;
+        if constexpr (kIsMono1) {
+            const uint8_t bit = static_cast<uint8_t>(0x80U >> (x & 7));
+            uint8_t *p = &disp_buf[(x >> 3) + y0 * disp_stride];
+            for (int y = y0;; ++y) {
+                if (c >= 128U) {
+                    *p = static_cast<uint8_t>(*p | bit);
+                } else {
+                    *p = static_cast<uint8_t>(*p & ~bit);
+                }
+                if (y == y1) break;
+                p += disp_stride;
+            }
+            return;
+        }
         uint8_t nib = static_cast<uint8_t>(c >> 4);
         int bx = x >> 1;
         uint8_t *p = &disp_buf[bx + y0 * disp_stride];
@@ -152,7 +219,7 @@ private:
     int drawText6(int x, int y, int h, uint8_t fg, const char *s, int limit) {
         static constexpr TextMasks masks;
         const PixelWord *table = masks.rows[x & 1];
-        const PixelWord ink = pack_pair(fg) * UINT32_C(0x01010101);
+        const PixelWord ink = pack_fill_byte(fg) * UINT32_C(0x01010101);
         const unsigned shift = (x & 6) * 4, back = 31 - shift;
         const uint8_t *font = h == 8 ? VGA_Ascii_5x8 : orp_Ascii_6x12;
         const uint8_t *p = reinterpret_cast<const uint8_t *>(s);
@@ -228,7 +295,13 @@ private:
                     uint8_t packed = grow[col >> 1];
                     uint8_t a = (col & 1) ? static_cast<uint8_t>(packed & 0x0FU)
                                           : static_cast<uint8_t>(packed >> 4);
-                    if (a == 0U) {
+                    if constexpr (kIsMono1) {
+                        if (a >= 8U) {
+                            buf_set(x0 + col, y0 + row, fg);
+                        } else if (bg != -1) {
+                            buf_set(x0 + col, y0 + row, static_cast<uint8_t>(bg));
+                        }
+                    } else if (a == 0U) {
                         if (bg != -1) {
                             buf_set(x0 + col, y0 + row, static_cast<uint8_t>(bg));
                         }
@@ -253,13 +326,15 @@ private:
     void textSpan(int x, int y, int adv, uint8_t fontSize, uint8_t fg, int16_t bg, const char *s, int byteLimit) {
         int i = 0;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        if (bg == -1 && (fontSize == 8 || fontSize == 12) && x >= clip_x0 && x <= clip_x1 - 23 &&
-            y >= clip_y0 && y <= clip_y1 - fontSize + 1 && !(disp_w & 7) &&
-            !(reinterpret_cast<uintptr_t>(disp_buf) & 3U) &&
-            byteLimit >= 2 && s[0] && s[1]) {
-            i = drawText6(x, y, fontSize, fg, s, byteLimit);
-            if (i) mark_dirty(x, y, x + 6 * i - 1, y + fontSize - 1);
-            x += 6 * i;
+        if constexpr (!kIsMono1) {
+            if (bg == -1 && (fontSize == 8 || fontSize == 12) && x >= clip_x0 && x <= clip_x1 - 23 &&
+                y >= clip_y0 && y <= clip_y1 - fontSize + 1 && !(disp_w & 7) &&
+                !(reinterpret_cast<uintptr_t>(disp_buf) & 3U) &&
+                byteLimit >= 2 && s[0] && s[1]) {
+                i = drawText6(x, y, fontSize, fg, s, byteLimit);
+                if (i) mark_dirty(x, y, x + 6 * i - 1, y + fontSize - 1);
+                x += 6 * i;
+            }
         }
 #endif
         const char *p = s + i;
@@ -295,18 +370,21 @@ private:
         if (x1 >= disp_w) x1 = disp_w - 1;
         if (y0 < 0) y0 = 0;
         if (y1 >= disp_h) y1 = disp_h - 1;
-        /* Snap x0 down to a multiple of 3 so ST7586 skips read-modify-write */
-        x0 = (x0 / 3) * 3;
+        if constexpr (Spec.flush_x_align > 1U) {
+            constexpr int kAlign = static_cast<int>(Spec.flush_x_align);
+            x0 = (x0 / kAlign) * kAlign;
+        }
         this->drawf(this->disp_buf, static_cast<uint32_t>(x0), static_cast<uint32_t>(y0),
                     static_cast<uint32_t>(x1), static_cast<uint32_t>(y1));
     }
 
 public:
-    UI_Display(int display_width, int display_height,
-               void (*drawf_cb)(const uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1))
-        : disp_buf(NULL), owns_buf(false),
+    UI_DisplayBase(int display_width, int display_height,
+                   void (*drawf_cb)(const uint8_t *buf, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1),
+                   uint8_t *external_buf = NULL)
+        : disp_buf(NULL), ext_buf(external_buf), owns_buf(false),
           disp_w(display_width), disp_h(display_height),
-          disp_stride((display_width + 1) >> 1),
+          disp_stride(calc_stride(display_width)),
           batch_depth(0),
           dirty_x0(display_width), dirty_y0(display_height),
           dirty_x1(-1), dirty_y1(-1),
@@ -315,10 +393,10 @@ public:
           clip_y1(display_height > 0 ? display_height - 1 : 0),
           drawf(drawf_cb) {
         if (display_width > 0 && display_height > 0) {
-            this->disp_buf = SystemGetSharedUiBuffer();
+            this->disp_buf = acquire_buf();
             if (this->disp_buf != NULL) {
                 this->owns_buf = false;
-                memset(this->disp_buf, pack_pair(UI_COL_WHITE),
+                memset(this->disp_buf, pack_fill_byte(Spec.palette.white),
                        static_cast<size_t>(this->disp_stride) * static_cast<size_t>(display_height));
             }
         }
@@ -423,13 +501,13 @@ public:
         if (disp_buf != NULL) {
             return;
         }
-        disp_buf = SystemGetSharedUiBuffer();
+        disp_buf = acquire_buf();
         owns_buf = false;
     }
 
     void releaseBuffer() {
         if (disp_buf != NULL && owns_buf) {
-            vPortFree(disp_buf);
+            free(disp_buf);
         }
         disp_buf = NULL;
         owns_buf = false;
@@ -449,18 +527,18 @@ public:
         dirty_y1 = -1;
         resetClip();
         if (disp_buf == NULL && disp_w > 0 && disp_h > 0) {
-            this->disp_buf = SystemGetSharedUiBuffer();
+            this->disp_buf = acquire_buf();
             if (this->disp_buf != NULL) {
                 this->owns_buf = false;
-                memset(this->disp_buf, pack_pair(UI_COL_WHITE),
+                memset(this->disp_buf, pack_fill_byte(Spec.palette.white),
                        static_cast<size_t>(this->disp_stride) * static_cast<size_t>(disp_h));
             }
         }
     }
 
-    void clear(uint8_t c = UI_COL_WHITE) {
+    void clear(uint8_t c = Spec.palette.white) {
         if (disp_buf == NULL || disp_w <= 0 || disp_h <= 0) return;
-        fillPacked(disp_buf, static_cast<size_t>(disp_stride) * disp_h, pack_pair(c));
+        fillPacked(disp_buf, static_cast<size_t>(disp_stride) * disp_h, pack_fill_byte(c));
         mark_dirty(0, 0, disp_w - 1, disp_h - 1);
     }
 
@@ -494,9 +572,14 @@ public:
     uint8_t pixelAt(int x, int y) const {
         if (!disp_buf || static_cast<unsigned>(x) >= static_cast<unsigned>(disp_w) ||
             static_cast<unsigned>(y) >= static_cast<unsigned>(disp_h))
-            return UI_COL_WHITE;
-        const uint8_t pair = disp_buf[y * disp_stride + (x >> 1)];
-        return static_cast<uint8_t>(((x & 1) ? (pair & 15U) : (pair >> 4)) * 17U);
+            return Spec.palette.white;
+        if constexpr (kIsMono1) {
+            const uint8_t byte = disp_buf[y * disp_stride + (x >> 3)];
+            return (byte & (0x80U >> (x & 7))) ? 255U : 0U;
+        } else {
+            const uint8_t pair = disp_buf[y * disp_stride + (x >> 1)];
+            return static_cast<uint8_t>(((x & 1) ? (pair & 15U) : (pair >> 4)) * 17U);
+        }
     }
 
     void draw_point(uint32_t x, uint32_t y, uint8_t c) {
@@ -550,9 +633,9 @@ public:
     }
 
     class RasterBatch {
-        UI_Display &d;
+        UI_DisplayBase &d;
     public:
-        explicit RasterBatch(UI_Display &display) : d(display) {
+        explicit RasterBatch(UI_DisplayBase &display) : d(display) {
             d.beginFrame();
             d.mark_dirty(d.clip_x0, d.clip_y0, d.clip_x1, d.clip_y1);
         }
@@ -565,12 +648,16 @@ public:
 #endif
         void span(int x0, int x1, int y, uint8_t c) {
             if (!d.disp_buf || y < d.clip_y0 || y > d.clip_y1) return;
+            if constexpr (kIsMono1) {
+                d.hline_raw(x0, x1, y, c);
+                return;
+            }
             if (x0 > x1) { int t = x0; x0 = x1; x1 = t; }
             if (x0 < d.clip_x0) x0 = d.clip_x0;
             if (x1 > d.clip_x1) x1 = d.clip_x1;
             if (x0 > x1) return;
             uint8_t *row = d.disp_buf + y * d.disp_stride;
-            const uint8_t pair = pack_pair(c);
+            const uint8_t pair = pack_fill_byte(c);
             const unsigned keepL = x0 & 1 ? 0xf0 : 0;
             const unsigned keepR = x1 & 1 ? 0 : 0x0f;
             uint8_t *p = row + (x0 >> 1), *end = row + (x1 >> 1);
@@ -589,6 +676,10 @@ public:
 #endif
         void edge(int x0, int y0, int x1, int y1, uint8_t c) {
             if (!d.disp_buf) return;
+            if constexpr (kIsMono1) {
+                d.line_raw(x0, y0, x1, y1, c);
+                return;
+            }
             if (x0 < d.clip_x0 || x0 > d.clip_x1 || x1 < d.clip_x0 || x1 > d.clip_x1 ||
                 y0 < d.clip_y0 || y0 > d.clip_y1 || y1 < d.clip_y0 || y1 > d.clip_y1) {
                 d.line_raw(x0, y0, x1, y1, c);
@@ -598,7 +689,7 @@ public:
             const int dy = y0 < y1 ? y1 - y0 : y0 - y1;
             const int sx = x0 < x1 ? 1 : -1;
             const int sy = y0 < y1 ? d.disp_stride : -d.disp_stride;
-            const uint8_t pair = pack_pair(c);
+            const uint8_t pair = pack_fill_byte(c);
             uint8_t *row = d.disp_buf + y0 * d.disp_stride;
             if (dx >= dy) {
                 int err = dx / 2;
@@ -666,33 +757,35 @@ public:
     void fillBand(int x, int y, int w, int h, uint8_t c) {
         if (!disp_buf || w <= 0 || h <= 0) return;
 #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        if (w >= 16 && x >= clip_x0 && y >= clip_y0 && w <= clip_x1 - x + 1 && h <= clip_y1 - y + 1 &&
-            !(disp_w & 7) && !(reinterpret_cast<uintptr_t>(disp_buf) & 3U)) {
-            uint8_t *row = disp_buf + y * disp_stride;
-            const uint8_t pair = pack_pair(c);
-            if (x == 0 && w == disp_w) {
-                fillPacked(row, static_cast<size_t>(h) * disp_stride, pair);
-            } else {
-                static constexpr PixelWord prefix[9] = {
-                    0, 0xf0, 0xff, 0xf0ff, 0xffff, 0xf0ffff, 0xffffff, 0xf0ffffff, 0xffffffff};
-                const PixelWord ink = pair * UINT32_C(0x01010101);
-                const PixelWord a = ~prefix[x & 7], b = prefix[((x + w - 1) & 7) + 1];
-                const int first = x >> 3, last = ((x + w - 1) >> 3) - first;
-                for (int j = 0; j < h; ++j) {
-                    PixelWord *p = reinterpret_cast<PixelWord *>(row) + first;
-                    p[0] ^= (p[0] ^ ink) & a;
-                    int i = 1;
-                    for (; i + 7 < last; i += 8) {
-                        p[i] = p[i + 1] = p[i + 2] = p[i + 3] = ink;
-                        p[i + 4] = p[i + 5] = p[i + 6] = p[i + 7] = ink;
+        if constexpr (!kIsMono1) {
+            if (w >= 16 && x >= clip_x0 && y >= clip_y0 && w <= clip_x1 - x + 1 && h <= clip_y1 - y + 1 &&
+                !(disp_w & 7) && !(reinterpret_cast<uintptr_t>(disp_buf) & 3U)) {
+                uint8_t *row = disp_buf + y * disp_stride;
+                const uint8_t pair = pack_fill_byte(c);
+                if (x == 0 && w == disp_w) {
+                    fillPacked(row, static_cast<size_t>(h) * disp_stride, pair);
+                } else {
+                    static constexpr PixelWord prefix[9] = {
+                        0, 0xf0, 0xff, 0xf0ff, 0xffff, 0xf0ffff, 0xffffff, 0xf0ffffff, 0xffffffff};
+                    const PixelWord ink = pair * UINT32_C(0x01010101);
+                    const PixelWord a = ~prefix[x & 7], b = prefix[((x + w - 1) & 7) + 1];
+                    const int first = x >> 3, last = ((x + w - 1) >> 3) - first;
+                    for (int j = 0; j < h; ++j) {
+                        PixelWord *p = reinterpret_cast<PixelWord *>(row) + first;
+                        p[0] ^= (p[0] ^ ink) & a;
+                        int i = 1;
+                        for (; i + 7 < last; i += 8) {
+                            p[i] = p[i + 1] = p[i + 2] = p[i + 3] = ink;
+                            p[i + 4] = p[i + 5] = p[i + 6] = p[i + 7] = ink;
+                        }
+                        for (; i < last; ++i) p[i] = ink;
+                        p[last] ^= (p[last] ^ ink) & b;
+                        if (j + 1 < h) row += disp_stride;
                     }
-                    for (; i < last; ++i) p[i] = ink;
-                    p[last] ^= (p[last] ^ ink) & b;
-                    if (j + 1 < h) row += disp_stride;
                 }
+                mark_dirty(x, y, x + w - 1, y + h - 1);
+                return;
             }
-            mark_dirty(x, y, x + w - 1, y + h - 1);
-            return;
         }
 #endif
         draw_rect(x, y, w, h, -1, c);
@@ -729,14 +822,14 @@ public:
         if (disp_buf == NULL || w < 4 || h < 3) return;
         if (pct > 100U) pct = 100U;
         beginFrame();
-        draw_round_rect(x, y, w, h, UI_COL_BORDER, UI_COL_SURFACE);
+        draw_round_rect(x, y, w, h, Spec.palette.border, Spec.palette.surface);
         int pad = (h >= 6) ? 2 : 1;
         int iw = w - pad * 2;
         int ih = h - pad * 2;
         if (iw > 0 && ih > 0 && pct > 0U) {
             int fw = static_cast<int>((static_cast<uint32_t>(iw) * pct) / 100U);
             if (fw == 0) fw = 1;
-            draw_rect(x + pad, y + pad, fw, ih, -1, UI_COL_FOCUS_BG);
+            draw_rect(x + pad, y + pad, fw, ih, -1, Spec.palette.focus_bg);
         }
         endFrame();
     }
@@ -749,23 +842,23 @@ public:
         uint8_t track_fill, track_border, knob_col;
         if (focused) {
             if (on) {
-                track_fill = UI_COL_WHITE;
-                track_border = UI_COL_WHITE;
-                knob_col = UI_COL_INK;
+                track_fill = Spec.palette.white;
+                track_border = Spec.palette.white;
+                knob_col = Spec.palette.ink;
             } else {
-                track_fill = UI_COL_INK;
-                track_border = UI_COL_BORDER;
-                knob_col = UI_COL_BORDER;
+                track_fill = Spec.palette.ink;
+                track_border = Spec.palette.border;
+                knob_col = Spec.palette.border;
             }
         } else {
             if (on) {
-                track_fill = UI_COL_INK;
-                track_border = UI_COL_INK;
-                knob_col = UI_COL_WHITE;
+                track_fill = Spec.palette.ink;
+                track_border = Spec.palette.ink;
+                knob_col = Spec.palette.white;
             } else {
-                track_fill = UI_COL_SURFACE;
-                track_border = UI_COL_MUTED;
-                knob_col = UI_COL_MUTED;
+                track_fill = Spec.palette.surface;
+                track_border = Spec.palette.muted;
+                knob_col = Spec.palette.muted;
             }
         }
         draw_round_rect(x, y, w, h, track_border, track_fill);
@@ -779,7 +872,7 @@ public:
             return;
         }
         beginFrame();
-        vline_raw(x + 1, y, y + h - 1, UI_COL_PILL_BG);
+        vline_raw(x + 1, y, y + h - 1, Spec.palette.pill_bg);
         int thumb_h = static_cast<int>((static_cast<uint64_t>(h) * static_cast<uint64_t>(visible)) / static_cast<uint64_t>(total));
         if (thumb_h < 6) thumb_h = 6;
         if (thumb_h > h) thumb_h = h;
@@ -789,7 +882,7 @@ public:
         if (max_off > 0U && h > thumb_h) {
             thumb_y = y + static_cast<int>((static_cast<uint64_t>(h - thumb_h) * static_cast<uint64_t>(offset)) / static_cast<uint64_t>(max_off));
         }
-        draw_rect(x, thumb_y, 3, thumb_h, -1, UI_COL_MUTED);
+        draw_rect(x, thumb_y, 3, thumb_h, -1, Spec.palette.muted);
         mark_dirty(x, y, x + 2, y + h - 1);
         endFrame();
     }
@@ -809,6 +902,10 @@ public:
     __attribute__((target("arm"), optimize("O2")))
 #endif
     bool updateLabel8(int x, int y, const char *before, const char *after) {
+        if constexpr (kIsMono1) {
+            (void)x; (void)y; (void)before; (void)after;
+            return false;
+        } else {
         if (!disp_buf || !before || !after || (x & 1) || x < clip_x0 || x > clip_x1 ||
             y < clip_y0 || y > clip_y1 - 7) return false;
         size_t start = 0;
@@ -816,7 +913,7 @@ public:
         const size_t was = start + strlen(before + start), now = start + strlen(after + start);
         const size_t n = was > now ? was : now;
         if (n > static_cast<size_t>((clip_x1 - x + 1) / 6)) return false;
-        constexpr unsigned ink = UI_COL_INK >> 4, bg = UI_COL_WHITE >> 4;
+        constexpr unsigned ink = Spec.palette.ink >> 4, bg = Spec.palette.white >> 4;
         static const uint8_t pairs[4] = {bg * 17, bg * 16 + ink, ink * 16 + bg, ink * 17};
         int first = -1, last = 0;
         for (size_t i = start; i < n; ++i) {
@@ -840,15 +937,20 @@ public:
         }
         if (first >= 0) mark_dirty(first, y, last, y + 7);
         return true;
+        }
     }
 
 #ifdef __arm__
     __attribute__((target("arm"), optimize("O2")))
 #endif
     bool drawEditorCell(int x, int y, char ch, bool caret, int mark = 0) {
+        if constexpr (kIsMono1) {
+            (void)x; (void)y; (void)ch; (void)caret; (void)mark;
+            return false;
+        } else {
         if (!disp_buf || x < clip_x0 || x > clip_x1 - 5 || y < clip_y0 || y > clip_y1 - 11)
             return false;
-        constexpr unsigned ink = UI_COL_INK >> 4, bg = UI_COL_WHITE >> 4;
+        constexpr unsigned ink = Spec.palette.ink >> 4, bg = Spec.palette.white >> 4;
         static const uint8_t palette[3][4] = {
             {bg * 17, bg * 16 + ink, ink * 16 + bg, ink * 17},
             {11 * 17, 11 * 16 + ink, ink * 16 + 11, ink * 17},
@@ -875,6 +977,7 @@ public:
         }
         mark_dirty(x, y, x + 5, y + 11);
         return true;
+        }
     }
 
     void draw_math_glyph(int x, int y, const uint8_t *rows, int w, int h, uint8_t fg) {
@@ -885,9 +988,21 @@ public:
         const int r = x + w - 1 > clip_x1 ? clip_x1 : x + w - 1;
         const int b = y + h - 1 > clip_y1 ? clip_y1 : y + h - 1;
         if (l > r || t > b) return;
+        if constexpr (kIsMono1) {
+            for (int j = t; j <= b; ++j) {
+                const uint8_t bits = rows[j - y];
+                for (int col = l; col <= r; ++col) {
+                    if ((bits << (col - x)) & 0x80U) {
+                        buf_set(col, j, fg);
+                    }
+                }
+            }
+            mark_dirty(l, t, r, b);
+            return;
+        }
         const unsigned odd = l & 1, skip = l - x;
         const uint8_t visible = static_cast<uint8_t>(0xffU << (7 - (r - l)));
-        const uint8_t ink = pack_pair(fg);
+        const uint8_t ink = pack_fill_byte(fg);
         static const uint8_t masks[4] = {0, 15, 240, 255};
         for (int j = t; j <= b; ++j) {
             uint8_t bits = static_cast<uint8_t>(((rows[j - y] << skip) & visible) >> odd);
@@ -931,11 +1046,11 @@ public:
             return;
 
         const int odd = x0 & 1;
-        if ((bg == -1 || !odd) && x0 >= clip_x0 && y0 >= clip_y0 &&
+        if (!kIsMono1 && (bg == -1 || !odd) && x0 >= clip_x0 && y0 >= clip_y0 &&
             x0 <= clip_x1 - font_w + 1 && y0 <= clip_y1 - font_h + 1) {
             static const uint8_t masks[4] = {0, 15, 240, 255};
             const int pairs = font_w / 2 + odd;
-            const uint8_t ink = pack_pair(fg);
+            const uint8_t ink = pack_fill_byte(fg);
             if (font_w == 6 && bg == -1) {
                 for (int i = 0; i < font_h; ++i) {
                     unsigned bits = (pCh[i] & 0xfcU) >> odd;
@@ -949,7 +1064,7 @@ public:
                 mark_dirty(x0, y0, x0 + 5, y0 + font_h - 1);
                 return;
             }
-            const uint8_t paper = pack_pair(static_cast<uint8_t>(bg));
+            const uint8_t paper = pack_fill_byte(static_cast<uint8_t>(bg));
             const unsigned mask = font_w == 6 ? 0xfc : 0xff;
             for (int y = 0; y < font_h; ++y) {
                 uint8_t *line = disp_buf + (y0 + y) * disp_stride + (x0 >> 1);
@@ -1073,19 +1188,27 @@ public:
         return ret;
     }
 
-    ~UI_Display() {
+    ~UI_DisplayBase() {
         releaseBuffer();
     }
+};
+
+class UI_Display : public UI_DisplayBase<flint::pal::display::kSpec> {
+public:
+    using Base = UI_DisplayBase<flint::pal::display::kSpec>;
+    using Base::Base;
 };
 
 class UI_Modal {
 public:
     static void drawCard(UI_Display *disp, const char *title, const char *line1, const char *hint) {
         if (disp == NULL || !disp->hasBuffer()) return;
-        const int mx = 16;
-        const int my = 26;
-        const int mw = 224;
-        const int mh = 72;
+        const int dw = disp->width();
+        const int dh = disp->height();
+        const int mw = (dw >= 256) ? 224 : ((dw > 16) ? (dw - 16) : dw);
+        const int mh = (dh >= 127) ? 72 : ((dh > 12) ? (dh - 12) : dh);
+        const int mx = (dw - mw) / 2;
+        const int my = (dh >= 127) ? 26 : ((dh - mh) / 2);
 
         disp->beginFrame();
         /* Subtle 2px drop shadow */
@@ -1118,13 +1241,13 @@ public:
     }
 };
 
-#define SH_FONTS 8
-#define SH_DISPX 2
-#define SH_DISPY 15
-#define SH_DISPW 252
-#define SH_DISPH 96
-#define SH_CONSH (SH_DISPH / 8) /* 12 */
-#define SH_CONSW (SH_DISPW / 6) /* 42 */
+static constexpr int SH_FONTS = 8;
+static constexpr int SH_DISPX = 2;
+static constexpr int SH_DISPY = UI_CONTENT_Y + 1;
+static constexpr int SH_DISPW = LCD_PIX_W - 4;
+static constexpr int SH_DISPH = ((UI_CONTENT_H - 2) / SH_FONTS) * SH_FONTS;
+static constexpr int SH_CONSH = SH_DISPH / SH_FONTS; /* 12 on 256x127 */
+static constexpr int SH_CONSW = SH_DISPW / 6;        /* 42 on 256x127 */
 
 struct SimpShell {
     typedef void (*CmdCallback)(SimpShell *sh, const char *cmd);
@@ -1394,13 +1517,5 @@ struct SimpShell {
         }
     }
 };
-
-#undef SH_FONTS
-#undef SH_DISPX
-#undef SH_DISPY
-#undef SH_DISPW
-#undef SH_DISPH
-#undef SH_CONSH
-#undef SH_CONSW
 
 #endif

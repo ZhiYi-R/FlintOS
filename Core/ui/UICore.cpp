@@ -3,9 +3,6 @@
  * @brief Modern 4bpp bilingual desktop UI (Apps, Files+Viewer, Term, Sys, Set, Info)
  */
 
-#include "FreeRTOS.h"
-#include "task.h"
-
 #include "SystemUI.h"
 
 #include <ctype.h>
@@ -14,9 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "keyboard_gii39.h"
-#include "SysConf.h"
-#include "sys_llapi.h"
+#include "pal/pal.hpp"
 
 #include "UICore.h"
 #include "UI_Config.h"
@@ -24,32 +19,13 @@
 #include "UI_build_stamp.h"
 #include "flint_emblem.h"
 #include "SystemConfig.h"
-#include "../Crash/CrashLog.h"
-#include "ff.h"
-#include "SystemFs.h"
-#include "fs_delete.h"
 #include "timestamp.h"
-#include "Apps/user/calc/CalcApp.h"
-#include "Apps/user/surface/SurfaceApp.h"
-
-#ifndef CONFIG_ENABLE_USB_CHARGING
-#define CONFIG_ENABLE_USB_CHARGING 0
-#endif
+#include "calc/CalcApp.h"
+#include "surface/SurfaceApp.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-extern void enableMemSwap(bool enable);
-extern bool isSwapHeapActive(void);
-extern void SystemPrintStats(void);
-extern uint32_t OnChipMemorySize;
-extern uint32_t TotalAllocatableSize;
-extern bool MemorySwapEnable;
-extern size_t getOnChipHeapAllocated(void);
-extern size_t getSwapMemHeapAllocated(void);
-extern uint32_t getHeapAllocateSize(void);
-extern size_t getTotalHeapCapacity(void);
 
 enum UIPage {
     PAGE_APPS  = 0,
@@ -61,13 +37,13 @@ enum UIPage {
     PAGE_COUNT = 6
 };
 
-#define FM_PATH_MAX          (2048U)
-#define FM_VISIBLE_ROWS      (5U)
-#define FM_MAX_ENTRIES       (256U)
-#define FM_NAME_ARENA_BYTES  (4096U)
-#define VIEWER_MAX_BYTES     (4096U)
-#define VIEWER_COLS          (40U)
-#define VIEWER_VISIBLE_LINES (11U)
+static constexpr uint32_t FM_PATH_MAX          = 2048U;
+static constexpr uint32_t FM_VISIBLE_ROWS      = 5U;
+static constexpr uint32_t FM_MAX_ENTRIES       = 256U;
+static constexpr uint32_t FM_NAME_ARENA_BYTES  = 4096U;
+static constexpr uint32_t VIEWER_MAX_BYTES     = 4096U;
+static constexpr uint32_t VIEWER_COLS          = 40U;
+static constexpr uint32_t VIEWER_VISIBLE_LINES = 11U;
 
 enum SettingRow {
     SET_LANGUAGE = 0,
@@ -80,7 +56,7 @@ enum SettingRow {
     SET_USB_CHARGE,
     SET_ITEM_COUNT
 };
-#define SET_VISIBLE_ROWS     (5)
+static constexpr int SET_VISIBLE_ROWS = 5;
 
 UI_Display *uidisp = NULL;
 SimpShell *console = NULL;
@@ -103,35 +79,39 @@ static uint32_t g_last_activity_ms = 0U;
 static uint8_t g_low_batt_secs = 0U;
 
 /* Terminal 4-entry command history */
-#define TERM_HIST_MAX 4
+static constexpr int TERM_HIST_MAX = 4;
 static char term_hist[TERM_HIST_MAX][80];
 static int term_hist_count = 0;
 static int term_hist_pos = -1;
 
 void SystemNotifyUserActivity(void) {
-    g_last_activity_ms = ll_get_time_ms();
+    g_last_activity_ms = flint::pal::os::ticks_ms();
 }
 
 bool SystemCheckAutoPowerOff(void) {
-    uint32_t mv = ll_get_bat_voltage();
-    /* Low-battery protection: 400..950 mV sustained for 15 s on battery */
-    if (mv >= 400U && mv <= 950U) {
-        if (++g_low_batt_secs >= 15U) {
-            return true;
-        }
+    if constexpr (!flint::pal::caps().has_battery) {
+        return false;
     } else {
-        g_low_batt_secs = 0U;
-    }
-
-    /* Idle auto-power-off (only when running on battery, not USB) */
-    uint32_t mins = static_cast<uint32_t>(config_get_auto_off_min());
-    if (mins > 0U && mv >= 400U) {
-        uint32_t idle_ms = ll_get_time_ms() - g_last_activity_ms;
-        if (idle_ms >= mins * 60000U) {
-            return true;
+        uint32_t mv = flint::pal::power::battery_mv();
+        /* Low-battery protection: 400..950 mV sustained for 15 s on battery */
+        if (mv >= 400U && mv <= 950U) {
+            if (++g_low_batt_secs >= 15U) {
+                return true;
+            }
+        } else {
+            g_low_batt_secs = 0U;
         }
+
+        /* Idle auto-power-off (only when running on battery, not USB) */
+        uint32_t mins = static_cast<uint32_t>(config_get_auto_off_min());
+        if (mins > 0U && mv >= 400U) {
+            uint32_t idle_ms = flint::pal::os::ticks_ms() - g_last_activity_ms;
+            if (idle_ms >= mins * 60000U) {
+                return true;
+            }
+        }
+        return false;
     }
-    return false;
 }
 
 /* Cached FATFS disk stats for Sys dashboard */
@@ -193,43 +173,49 @@ static void UI_keyScanner(void *arg);
  * ============================================================================ */
 
 static void drainKeyFifo(void) {
-    while (ll_vm_pop_key() != 0xFFFFFFFFU) {
-    }
+    flint::pal::input::drain();
 }
 
 static uint32_t waitModalKey(void) {
     drainKeyFifo();
     for (;;) {
-        SystemUICheckSuspendPoint();
-        uint32_t ev = ll_vm_pop_key();
-        if (ev != 0xFFFFFFFFU) {
-            uint32_t press = ev >> 16;
-            uint32_t key = ev & 0xFFFFU;
-            if (press != 0U) {
-                while (ll_vm_is_key_down(key) != 0U) {
-                    vTaskDelay(pdMS_TO_TICKS(15));
-                }
-                drainKeyFifo();
-                return key;
-            }
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) {
+            return KEY_VIEWS;
         }
-        vTaskDelay(pdMS_TO_TICKS(15));
+        flint::pal::os::check_ui_suspend_point();
+        flint::pal::KeyEvent ev{};
+        if (flint::pal::input::pop_event(ev) && ev.pressed) {
+            while (flint::pal::input::is_key_down(ev.key)) {
+                flint::pal::sysinfo::poll_events();
+                if (flint::pal::power::should_quit()) {
+                    return KEY_VIEWS;
+                }
+                flint::pal::os::sleep_ms(15);
+            }
+            drainKeyFifo();
+            return static_cast<uint32_t>(ev.key);
+        }
+        flint::pal::os::sleep_ms(15);
     }
 }
 
 static void refreshIndicator(void) {
-    uint32_t ind = 0U;
-    if (alpha == 1) ind |= INDICATE_A__Z;
-    else if (alpha == 2) ind |= INDICATE_a__z;
+    if constexpr (flint::pal::caps().has_indicators) {
+        using namespace flint::pal::display;
+        IndicatorState state{};
+        if (alpha == 1) state.alpha = AlphaState::Upper;
+        else if (alpha == 2) state.alpha = AlphaState::Lower;
 
-    if (shift == 1) ind |= INDICATE_LEFT;
-    else if (shift == 2) ind |= INDICATE_RIGHT;
+        if (shift == 1) state.shift = ShiftState::Primary;
+        else if (shift == 2) state.shift = ShiftState::Secondary;
 
-    ll_disp_set_indicator(static_cast<int>(ind), -1);
+        set_indicators(state);
+    }
 }
 
 static void getTimeStrHMS(char *s, size_t max_len) {
-    uint32_t sec = ll_rtc_get_sec();
+    uint32_t sec = flint::pal::power::rtc_get_sec();
     snprintf(s, max_len, "%02lu:%02lu:%02lu",
              static_cast<unsigned long>((sec / 3600U) % 24U),
              static_cast<unsigned long>((sec / 60U) % 60U),
@@ -237,14 +223,14 @@ static void getTimeStrHMS(char *s, size_t max_len) {
 }
 
 static void getTimeStrHM(char *s, size_t max_len) {
-    uint32_t sec = ll_rtc_get_sec();
+    uint32_t sec = flint::pal::power::rtc_get_sec();
     snprintf(s, max_len, "%02lu:%02lu",
              static_cast<unsigned long>((sec / 3600U) % 24U),
              static_cast<unsigned long>((sec / 60U) % 60U));
 }
 
 static void adjustClockField(int field, int delta) {
-    uint32_t sec = ll_rtc_get_sec();
+    uint32_t sec = flint::pal::power::rtc_get_sec();
     uint32_t days = sec / 86400U;
     int hh = static_cast<int>((sec / 3600U) % 24U);
     int mm = static_cast<int>((sec / 60U) % 60U);
@@ -260,7 +246,7 @@ static void adjustClockField(int field, int delta) {
 
     uint32_t new_sec = days * 86400U + static_cast<uint32_t>(hh) * 3600U +
                        static_cast<uint32_t>(mm) * 60U + static_cast<uint32_t>(ss);
-    ll_rtc_set_sec(new_sec);
+    flint::pal::power::rtc_set_sec(new_sec);
 }
 
 static void formatHumanSize(uint32_t bytes, char *out, size_t max_len) {
@@ -295,34 +281,21 @@ static int ciStrCmp(const char *a, const char *b) {
 }
 
 int exf_getfree(uint8_t *drv, uint32_t *total, uint32_t *free_kb) {
+    (void)drv;
     if (total != NULL) *total = 0U;
     if (free_kb != NULL) *free_kb = 0U;
-    if (!SystemFSIsMounted()) {
-        return static_cast<int>(FR_NOT_READY);
-    }
-
-    FATFS *fs1 = NULL;
-    DWORD fre_clust = 0;
-    FRESULT res = f_getfree(reinterpret_cast<const TCHAR *>(drv), &fre_clust, &fs1);
-    if (res == FR_OK && fs1 != NULL) {
-        uint64_t tot_sect = static_cast<uint64_t>(fs1->n_fatent - 2U) * fs1->csize;
-        uint64_t fre_sect = static_cast<uint64_t>(fre_clust) * fs1->csize;
-#if FF_MAX_SS != FF_MIN_SS
-        tot_sect *= (fs1->ssize / 512U);
-        fre_sect *= (fs1->ssize / 512U);
-#elif FF_MAX_SS != 512
-        tot_sect *= (FF_MAX_SS / 512U);
-        fre_sect *= (FF_MAX_SS / 512U);
-#endif
-        if (total != NULL) *total = static_cast<uint32_t>(tot_sect >> 1);
-        if (free_kb != NULL) *free_kb = static_cast<uint32_t>(fre_sect >> 1);
+    flint::pal::fs::SpaceInfo info{};
+    flint::pal::fs::Status res = flint::pal::fs::get_space(info);
+    if (res == flint::pal::fs::Status::Ok) {
+        if (total != NULL) *total = info.total_kb;
+        if (free_kb != NULL) *free_kb = info.free_kb;
     }
     return static_cast<int>(res);
 }
 
 static void sysRefreshDisk(void) {
     uint32_t total = 0U, free_kb = 0U;
-    if (exf_getfree(reinterpret_cast<uint8_t *>(const_cast<char *>("0:")), &total, &free_kb) == static_cast<int>(FR_OK)) {
+    if (exf_getfree(NULL, &total, &free_kb) == static_cast<int>(flint::pal::fs::Status::Ok)) {
         sys_disk_total_kb = total;
         sys_disk_used_kb = (total >= free_kb) ? (total - free_kb) : 0U;
         sys_disk_valid = true;
@@ -340,6 +313,9 @@ static void launchCalc(void) {
     config_flush_if_dirty();
     drainKeyFifo();
     int ret = RunNativeCalc(uidisp);
+    if (flint::pal::power::should_quit()) {
+        return;
+    }
     drainKeyFifo();
     shift = 0;
     alpha = 0;
@@ -514,33 +490,41 @@ static void drawTopBar(void) {
     rx -= hm_w;
     uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_WHITE, -1, hm);
 
-    rx -= 6;
-    uint32_t mv = ll_get_bat_voltage();
-    char bat[12];
-    if (mv < 400U) {
-        snprintf(bat, sizeof(bat), "USB");
-    } else {
-        snprintf(bat, sizeof(bat), "%lu.%luV",
-                 static_cast<unsigned long>(mv / 1000U),
-                 static_cast<unsigned long>((mv % 1000U) / 100U));
-    }
-    int bat_w = uidisp->measure_text_px(bat, 8);
-    rx -= bat_w;
-    uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_PILL_BG, -1, bat);
-
-    if (MemorySwapEnable) {
-        rx -= 5;
-        int swp_w = uidisp->measure_text_px("SWP", 8);
-        rx -= swp_w;
-        uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_BORDER, -1, "SWP");
-    }
-
-    char ps = config_get_power_save();
-    if (ps == 'S' || ps == 'L') {
-        rx -= 5;
-        char ps_s[2] = { ps, '\0' };
+    if constexpr (flint::pal::caps().has_battery) {
         rx -= 6;
-        uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_WHITE, -1, ps_s);
+        uint32_t mv = flint::pal::power::battery_mv();
+        char bat[12];
+        if (mv < 400U) {
+            snprintf(bat, sizeof(bat), "USB");
+        } else {
+            snprintf(bat, sizeof(bat), "%lu.%luV",
+                     static_cast<unsigned long>(mv / 1000U),
+                     static_cast<unsigned long>((mv % 1000U) / 100U));
+        }
+        int bat_w = uidisp->measure_text_px(bat, 8);
+        rx -= bat_w;
+        uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_PILL_BG, -1, bat);
+    }
+
+    if constexpr (flint::pal::caps().has_swap) {
+        flint::pal::sysinfo::MemStats mem{};
+        flint::pal::sysinfo::get_mem_stats(mem);
+        if (mem.swap_enabled) {
+            rx -= 5;
+            int swp_w = uidisp->measure_text_px("SWP", 8);
+            rx -= swp_w;
+            uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_BORDER, -1, "SWP");
+        }
+    }
+
+    if constexpr (flint::pal::caps().has_power_save) {
+        char ps = config_get_power_save();
+        if (ps == 'S' || ps == 'L') {
+            rx -= 5;
+            char ps_s[2] = { ps, '\0' };
+            rx -= 6;
+            uidisp->draw_text_raw(rx, UI_TOPBAR_Y + 3, 8, UI_COL_WHITE, -1, ps_s);
+        }
     }
 
     /* Left title clipped cleanly before status cluster */
@@ -827,50 +811,49 @@ static void sortDirEntries(void) {
 static void refreshDir(void) {
     freeDirEntries();
     fm_notice = NULL;
-    if (fm_path_buf == NULL || !SystemFSIsMounted()) {
+    if (fm_path_buf == NULL || !flint::pal::fs::is_mounted()) {
         return;
     }
 
-    DIR *dir = static_cast<DIR *>(malloc(sizeof(DIR)));
-    FILINFO *fno = static_cast<FILINFO *>(malloc(sizeof(FILINFO)));
+    flint::pal::fs::Entry *fno = static_cast<flint::pal::fs::Entry *>(malloc(sizeof(flint::pal::fs::Entry)));
     fm_entries = static_cast<FmEntry *>(malloc(FM_MAX_ENTRIES * sizeof(FmEntry)));
     fm_name_arena = static_cast<char *>(malloc(FM_NAME_ARENA_BYTES));
-    if (dir == NULL || fno == NULL || fm_entries == NULL || fm_name_arena == NULL) {
+    if (fno == NULL || fm_entries == NULL || fm_name_arena == NULL) {
         free(fno);
-        free(dir);
         freeDirEntries();
         fm_notice = UI_FILES_OOM;
         return;
     }
 
     size_t arena_pos = 0U;
-    FRESULT res = f_opendir(dir, fm_path_buf);
-    if (res == FR_OK) {
+    flint::pal::fs::Dir dir{};
+    flint::pal::fs::Status res = flint::pal::fs::opendir(dir, fm_path_buf);
+    if (res == flint::pal::fs::Status::Ok) {
         while (fm_count < FM_MAX_ENTRIES) {
-            res = f_readdir(dir, fno);
-            if (res != FR_OK || fno->fname[0] == '\0') {
+            bool has_entry = false;
+            res = flint::pal::fs::readdir(dir, *fno, &has_entry);
+            if (res != flint::pal::fs::Status::Ok || !has_entry || fno->name[0] == '\0') {
                 break;
             }
-            size_t nlen = strlen(fno->fname);
+            size_t nlen = strlen(fno->name);
             if (arena_pos + nlen + 1U > FM_NAME_ARENA_BYTES) {
                 break;
             }
             char *name = fm_name_arena + arena_pos;
-            memcpy(name, fno->fname, nlen + 1U);
+            memcpy(name, fno->name, nlen + 1U);
             arena_pos += nlen + 1U;
-            fm_entries[fm_count++] = {name, static_cast<uint32_t>(fno->fsize), (fno->fattrib & AM_DIR) != 0U};
+            fm_entries[fm_count++] = {name, fno->size, fno->is_dir};
         }
-        FRESULT close_res = f_closedir(dir);
-        if (res == FR_OK) {
+        flint::pal::fs::Status close_res = flint::pal::fs::closedir(dir);
+        if (res == flint::pal::fs::Status::Ok) {
             res = close_res;
         }
     }
-    if (res != FR_OK) {
-        fm_notice = (res == FR_NOT_ENOUGH_CORE) ? UI_FILES_OOM : UI_FILES_READ_ERR;
+    if (res != flint::pal::fs::Status::Ok) {
+        fm_notice = UI_FILES_READ_ERR;
     }
 
     free(fno);
-    free(dir);
     if (fm_count == 0U) {
         freeDirEntries();
     } else {
@@ -957,33 +940,27 @@ static void openFileViewer(const char *full_path, const char *display_name) {
         viewer_name[sizeof(viewer_name) - 1U] = '\0';
     }
 
-    FIL *fp = static_cast<FIL *>(malloc(sizeof(FIL)));
-    if (fp == NULL) {
-        viewer_error = UI_FILES_OOM;
-        return;
-    }
-
-    UINT bytes_read = 0U;
-    FRESULT res = f_open(fp, full_path, FA_READ);
-    if (res == FR_OK) {
-        viewer_file_size = static_cast<uint32_t>(f_size(fp));
+    flint::pal::fs::File fp{};
+    uint32_t bytes_read = 0U;
+    flint::pal::fs::Status res = flint::pal::fs::open(fp, full_path, flint::pal::fs::OpenMode::Read);
+    if (res == flint::pal::fs::Status::Ok) {
+        viewer_file_size = flint::pal::fs::size(fp);
         uint32_t to_read = (viewer_file_size > VIEWER_MAX_BYTES) ? VIEWER_MAX_BYTES : viewer_file_size;
         if (to_read > 0U) {
             viewer_buf = static_cast<char *>(malloc(to_read + 1U));
-            res = (viewer_buf != NULL) ? f_read(fp, viewer_buf, to_read, &bytes_read)
-                                       : FR_NOT_ENOUGH_CORE;
+            res = (viewer_buf != NULL) ? flint::pal::fs::read(fp, viewer_buf, to_read, &bytes_read)
+                                       : flint::pal::fs::Status::IoError;
         }
-        FRESULT close_res = f_close(fp);
-        if (res == FR_OK) {
+        flint::pal::fs::Status close_res = flint::pal::fs::close(fp);
+        if (res == flint::pal::fs::Status::Ok) {
             res = close_res;
         }
     }
-    free(fp);
 
-    if (res != FR_OK) {
+    if (res != flint::pal::fs::Status::Ok) {
         free(viewer_buf);
         viewer_buf = NULL;
-        viewer_error = (res == FR_NOT_ENOUGH_CORE) ? UI_FILES_OOM : UI_VIEWER_ERR;
+        viewer_error = UI_VIEWER_ERR;
         return;
     }
     if (bytes_read == 0U) {
@@ -1100,7 +1077,7 @@ static void drawPageFiles(void) {
     }
     uidisp->resetClip();
 
-    if (!SystemFSIsMounted()) {
+    if (!flint::pal::fs::is_mounted()) {
         uidisp->draw_text_centered(8, UI_CONTENT_Y + 50, LCD_PIX_W - 16, 12, UI_COL_MUTED, -1, UI_FILES_NO_FS);
         uidisp->endFrame();
         return;
@@ -1271,7 +1248,9 @@ static void fmDeleteSelected(void) {
     }
 
     UI_Modal::drawCard(uidisp, title, UI_WAIT_TEXT, NULL);
-    FRESULT res = entry.is_dir ? FS_DeleteFolderOrFile(fm_path_buf) : f_unlink(fm_path_buf);
+    flint::pal::fs::Status res = entry.is_dir
+        ? flint::pal::fs::remove_recursive(fm_path_buf)
+        : flint::pal::fs::remove(fm_path_buf);
     fm_path_buf[path_len] = '\0';
     sys_disk_valid = false;
 
@@ -1279,8 +1258,8 @@ static void fmDeleteSelected(void) {
     refreshDir();
     fm_sel = old_sel;
     fmEnsureVisible();
-    if (res != FR_OK && fm_notice == NULL) {
-        fm_notice = (res == FR_NOT_ENOUGH_CORE) ? UI_FILES_OOM : UI_FILES_DELETE_ERR;
+    if (res != flint::pal::fs::Status::Ok && fm_notice == NULL) {
+        fm_notice = UI_FILES_DELETE_ERR;
     }
     renderFullUI();
 }
@@ -1354,9 +1333,9 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
     if (strcmp(cmd, "reboot") == 0) {
         sh->puts("Syncing & rebooting...\n");
         config_flush_if_dirty();
-        (void)ll_flash_sync();
-        vTaskDelay(pdMS_TO_TICKS(150));
-        ll_power_reset();
+        (void)flint::pal::fs::sync_storage();
+        flint::pal::os::sleep_ms(150);
+        flint::pal::power::reboot();
         return;
     }
 
@@ -1367,49 +1346,68 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
                  "ls [dir]  cat <file>  rm <path>\n"
                  "sync  reboot  off\n");
     } else if (strcmp(cmd, "ps") == 0) {
-        SystemPrintStats();
-        sh->printf("Tasks: %lu (stats -> UART)\n", static_cast<unsigned long>(uxTaskGetNumberOfTasks()));
+        flint::pal::os::print_task_stats();
+        sh->printf("Tasks: %lu (stats -> UART)\n", static_cast<unsigned long>(flint::pal::os::task_count()));
     } else if (strcmp(cmd, "clear") == 0) {
         sh->clear();
     } else if (strcmp(cmd, "ver") == 0) {
         sh->printf("FlintOS %s\n%s\n", BUILD_STAMP, _TIMEZ_);
     } else if (strcmp(cmd, "free") == 0) {
-        uint32_t zfree_b = 0U, ztot_b = 0U;
-        (void)ll_mem_phy_info(&zfree_b, &ztot_b);
-        uint32_t ztot_kb = ztot_b / 1024U;
-        uint32_t zfree_kb = zfree_b / 1024U;
-        uint32_t zused_kb = (ztot_kb >= zfree_kb) ? (ztot_kb - zfree_kb) : 0U;
-        float cr = ll_mem_comprate();
+        flint::pal::sysinfo::MemStats mem{};
+        flint::pal::sysinfo::get_mem_stats(mem);
         sh->printf("RAM:  %lu/%lu KB\n",
-                   static_cast<unsigned long>(getHeapAllocateSize() / 1024U),
-                   static_cast<unsigned long>(TotalAllocatableSize / 1024U));
-        sh->printf("ZRAM: %lu/%lu KB (%.2f)\n",
-                   static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb), static_cast<double>(cr));
-        sh->printf("Heap: %luK+%luK swap:%s\n",
-                   static_cast<unsigned long>(getOnChipHeapAllocated() / 1024U),
-                   static_cast<unsigned long>(getSwapMemHeapAllocated() / 1024U),
-                   MemorySwapEnable ? "on" : "off");
+                   static_cast<unsigned long>(mem.heap_used_bytes / 1024U),
+                   static_cast<unsigned long>(mem.heap_total_bytes / 1024U));
+        if constexpr (flint::pal::caps().has_zram) {
+            uint32_t ztot_kb = mem.zram_total_bytes / 1024U;
+            uint32_t zused_kb = mem.zram_used_bytes / 1024U;
+            sh->printf("ZRAM: %lu/%lu KB (%.2f)\n",
+                       static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb),
+                       static_cast<double>(mem.zram_comp_rate));
+        } else {
+            sh->puts("ZRAM: N/A\n");
+        }
+        if constexpr (flint::pal::caps().has_swap) {
+            sh->printf("Heap: %luK+%luK swap:%s\n",
+                       static_cast<unsigned long>(mem.onchip_heap_bytes / 1024U),
+                       static_cast<unsigned long>(mem.swap_heap_bytes / 1024U),
+                       mem.swap_enabled ? "on" : "off");
+        } else {
+            sh->printf("Platform: %s\n", flint::pal::caps().platform_name);
+        }
     } else if (strcmp(cmd, "sys") == 0) {
-        uint32_t mv = ll_get_bat_voltage();
-        char ps = config_get_power_save();
-        const char *ps_str = (ps == 'S') ? "Save" : ((ps == 'L') ? "Low" : "Off");
+        const char *ps_str = "N/A";
+        if constexpr (flint::pal::caps().has_power_save) {
+            char ps = config_get_power_save();
+            ps_str = (ps == 'S') ? "Save" : ((ps == 'L') ? "Low" : "Off");
+        }
         char hms[12];
         getTimeStrHMS(hms, sizeof(hms));
-        sh->printf("CPU: %lu MHz  Temp: %ld C\n",
-                   static_cast<unsigned long>(ll_get_cur_freq()),
-                   static_cast<long>(static_cast<int32_t>(ll_get_core_temp())));
-        if (mv < 400U) {
-            sh->printf("Batt: USB  Pwr: %s\n", ps_str);
+        if constexpr (flint::pal::caps().has_temp_sensor) {
+            uint32_t mhz = flint::pal::power::cpu_freq_mhz();
+            sh->printf("CPU: %lu MHz  Temp: %ld C\n",
+                       static_cast<unsigned long>(mhz),
+                       static_cast<long>(flint::pal::power::core_temp_c()));
         } else {
-            sh->printf("Batt: %lu mV  Pwr: %s\n", static_cast<unsigned long>(mv), ps_str);
+            sh->printf("CPU: %s  Temp: N/A\n", flint::pal::caps().platform_name);
+        }
+        if constexpr (!flint::pal::caps().has_battery) {
+            sh->printf("Batt: N/A  Pwr: %s\n", ps_str);
+        } else {
+            uint32_t mv = flint::pal::power::battery_mv();
+            if (mv < 400U) {
+                sh->printf("Batt: USB  Pwr: %s\n", ps_str);
+            } else {
+                sh->printf("Batt: %lu mV  Pwr: %s\n", static_cast<unsigned long>(mv), ps_str);
+            }
         }
         sh->printf("Time: %s\n", hms);
     } else if (strcmp(cmd, "df") == 0) {
-        if (!SystemFSIsMounted()) {
+        if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
         } else {
             uint32_t tot = 0U, fre = 0U;
-            if (exf_getfree(reinterpret_cast<uint8_t *>(const_cast<char *>("0:")), &tot, &fre) == static_cast<int>(FR_OK)) {
+            if (exf_getfree(NULL, &tot, &fre) == static_cast<int>(flint::pal::fs::Status::Ok)) {
                 uint32_t used = (tot >= fre) ? (tot - fre) : 0U;
                 sh->printf("Used: %lu/%lu KB (%lu free)\n",
                            static_cast<unsigned long>(used), static_cast<unsigned long>(tot), static_cast<unsigned long>(fre));
@@ -1418,26 +1416,28 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
             }
         }
     } else if (strcmp(cmd, "ls") == 0) {
-        if (!SystemFSIsMounted()) {
+        if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
         } else {
             char lpath[80];
             normalizeTermPath(argbuf, lpath, sizeof(lpath));
-            DIR *dir = static_cast<DIR *>(pvPortMalloc(sizeof(DIR)));
-            FILINFO *fno = static_cast<FILINFO *>(pvPortMalloc(sizeof(FILINFO)));
-            if (dir == NULL || fno == NULL) {
+            flint::pal::fs::Dir dir{};
+            flint::pal::fs::Entry *fno = static_cast<flint::pal::fs::Entry *>(malloc(sizeof(flint::pal::fs::Entry)));
+            if (fno == NULL) {
                 sh->puts("OOM\n");
-            } else if (f_opendir(dir, lpath) != FR_OK) {
+            } else if (flint::pal::fs::opendir(dir, lpath) != flint::pal::fs::Status::Ok) {
                 sh->printf("ls: cannot open %s\n", lpath);
             } else {
                 uint32_t n = 0U;
-                while (f_readdir(dir, fno) == FR_OK && fno->fname[0] != '\0') {
-                    if (fno->fattrib & AM_DIR) {
-                        sh->printf("[D] %.36s\n", fno->fname);
+                bool has_entry = false;
+                while (flint::pal::fs::readdir(dir, *fno, &has_entry) == flint::pal::fs::Status::Ok &&
+                       has_entry && fno->name[0] != '\0') {
+                    if (fno->is_dir) {
+                        sh->printf("[D] %.36s\n", fno->name);
                     } else {
                         char sz[12];
-                        formatHumanSize(static_cast<uint32_t>(fno->fsize), sz, sizeof(sz));
-                        sh->printf("    %-28.28s %7s\n", fno->fname, sz);
+                        formatHumanSize(fno->size, sz, sizeof(sz));
+                        sh->printf("    %-28.28s %7s\n", fno->name, sz);
                     }
                     n++;
                     if (n >= 64U) {
@@ -1448,32 +1448,31 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
                 if (n == 0U) {
                     sh->puts("(empty)\n");
                 }
-                (void)f_closedir(dir);
+                (void)flint::pal::fs::closedir(dir);
             }
-            vPortFree(fno);
-            vPortFree(dir);
+            free(fno);
         }
     } else if (strcmp(cmd, "cat") == 0) {
         if (argbuf[0] == '\0') {
             sh->puts("usage: cat <path>\n");
-        } else if (!SystemFSIsMounted()) {
+        } else if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
         } else {
             char fpath[80];
             normalizeTermPath(argbuf, fpath, sizeof(fpath));
-            FIL *fp = static_cast<FIL *>(pvPortMalloc(sizeof(FIL)));
-            char *buf = static_cast<char *>(pvPortMalloc(513U));
-            if (fp == NULL || buf == NULL) {
+            flint::pal::fs::File fp{};
+            char *buf = static_cast<char *>(malloc(513U));
+            if (buf == NULL) {
                 sh->puts("OOM\n");
-            } else if (f_open(fp, fpath, FA_READ) != FR_OK) {
+            } else if (flint::pal::fs::open(fp, fpath, flint::pal::fs::OpenMode::Read) != flint::pal::fs::Status::Ok) {
                 sh->printf("cat: cannot open %s\n", fpath);
             } else {
-                UINT br = 0U;
-                FRESULT fr = f_read(fp, buf, 512U, &br);
-                uint32_t fsz = static_cast<uint32_t>(f_size(fp));
-                (void)f_close(fp);
-                if (fr == FR_OK) {
-                    for (UINT i = 0U; i < br; i++) {
+                uint32_t br = 0U;
+                flint::pal::fs::Status fr = flint::pal::fs::read(fp, buf, 512U, &br);
+                uint32_t fsz = flint::pal::fs::size(fp);
+                (void)flint::pal::fs::close(fp);
+                if (fr == flint::pal::fs::Status::Ok) {
+                    for (uint32_t i = 0U; i < br; i++) {
                         unsigned char ch = static_cast<unsigned char>(buf[i]);
                         if (ch == '\t') buf[i] = ' ';
                         else if (ch != '\n' && ch != '\r' && (ch < 0x20U || ch > 0x7EU)) buf[i] = '.';
@@ -1490,16 +1489,15 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
                     sh->puts("cat: read error\n");
                 }
             }
-            vPortFree(buf);
-            vPortFree(fp);
+            free(buf);
         }
     } else if (strcmp(cmd, "rm") == 0) {
         if (argbuf[0] == '\0') {
             sh->puts("usage: rm <path>\n");
-        } else if (!SystemFSIsMounted()) {
+        } else if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
         } else {
-            char *pbuf = static_cast<char *>(pvPortMalloc(FM_PATH_MAX));
+            char *pbuf = static_cast<char *>(malloc(FM_PATH_MAX));
             if (pbuf == NULL) {
                 sh->puts("OOM\n");
             } else {
@@ -1507,20 +1505,20 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
                 if (strcmp(pbuf, "/") == 0 || strcmp(pbuf, "/.") == 0 || strcmp(pbuf, "/..") == 0) {
                     sh->puts("rm: refused\n");
                 } else {
-                    FRESULT fr = FS_DeleteFolderOrFile(pbuf);
-                    if (fr == FR_OK) {
+                    flint::pal::fs::Status fr = flint::pal::fs::remove_recursive(pbuf);
+                    if (fr == flint::pal::fs::Status::Ok) {
                         sys_disk_valid = false;
                         sh->puts("OK\n");
                     } else {
                         sh->printf("rm: err %d\n", static_cast<int>(fr));
                     }
                 }
-                vPortFree(pbuf);
+                free(pbuf);
             }
         }
     } else if (strcmp(cmd, "sync") == 0) {
         config_save();
-        if (ll_flash_sync() == 0) {
+        if (flint::pal::fs::sync_storage() == flint::pal::fs::Status::Ok) {
             sh->puts("Sync OK\n");
         } else {
             sh->puts("Sync FAILED\n");
@@ -1560,31 +1558,44 @@ static void drawMetricBlock(int y, const char *label, const char *val_str, uint3
     uidisp->draw_progress_bar(8, y + 16, LCD_PIX_W - 16, bar_h, pct);
 }
 
+static inline const char *uiCapNA(void) {
+    return ui_tr("N/A", "无");
+}
+
 static void drawPageSys(void) {
     if (uidisp == NULL || !uidisp->hasBuffer()) return;
 
     const bool zh = ui_is_zh();
+    flint::pal::sysinfo::MemStats mem{};
+    flint::pal::sysinfo::get_mem_stats(mem);
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
 
     /* 1. RAM */
-    uint32_t ram_used = getHeapAllocateSize() / 1024U;
-    uint32_t ram_tot = static_cast<uint32_t>(getTotalHeapCapacity() / 1024U);
-    uint32_t ram_pct = (ram_tot > 0U) ? ((ram_used * 100U) / ram_tot) : 0U;
     char vbuf[36];
-    snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB", static_cast<unsigned long>(ram_used), static_cast<unsigned long>(ram_tot));
+    uint32_t ram_pct = 0U;
+    if (mem.heap_total_bytes > 0U) {
+        uint32_t ram_used = mem.heap_used_bytes / 1024U;
+        uint32_t ram_tot = mem.heap_total_bytes / 1024U;
+        ram_pct = (ram_tot > 0U) ? ((ram_used * 100U) / ram_tot) : 0U;
+        snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB", static_cast<unsigned long>(ram_used), static_cast<unsigned long>(ram_tot));
+    } else {
+        snprintf(vbuf, sizeof(vbuf), "%s", uiCapNA());
+    }
     drawMetricBlock(zh ? 15 : 16, UI_SYS_RAM, vbuf, ram_pct, zh ? 6 : 7);
 
     /* 2. ZRAM */
-    uint32_t zfree_b = 0U, ztot_b = 0U;
-    (void)ll_mem_phy_info(&zfree_b, &ztot_b);
-    float cmpr = ll_mem_comprate();
-    uint32_t ztot_kb = ztot_b / 1024U;
-    uint32_t zfree_kb = zfree_b / 1024U;
-    uint32_t zused_kb = (ztot_kb >= zfree_kb) ? (ztot_kb - zfree_kb) : 0U;
-    uint32_t zpct = (ztot_kb > 0U) ? ((zused_kb * 100U) / ztot_kb) : 0U;
-    snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB (%.2f)",
-             static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb), static_cast<double>(cmpr));
+    uint32_t zpct = 0U;
+    if constexpr (flint::pal::caps().has_zram) {
+        uint32_t ztot_kb = mem.zram_total_bytes / 1024U;
+        uint32_t zused_kb = mem.zram_used_bytes / 1024U;
+        zpct = (ztot_kb > 0U) ? ((zused_kb * 100U) / ztot_kb) : 0U;
+        snprintf(vbuf, sizeof(vbuf), "%lu/%lu KB (%.2f)",
+                 static_cast<unsigned long>(zused_kb), static_cast<unsigned long>(ztot_kb),
+                 static_cast<double>(mem.zram_comp_rate));
+    } else {
+        snprintf(vbuf, sizeof(vbuf), "%s", uiCapNA());
+    }
     drawMetricBlock(zh ? 38 : 40, UI_SYS_ZRAM, vbuf, zpct, zh ? 6 : 7);
 
     /* 3. Disk */
@@ -1606,24 +1617,44 @@ static void drawPageSys(void) {
     /* 4. Bottom 2-row hardware strip (EN: y=88..109 h=22, ZH: y=84..110 h=27 for 2x12px) */
     uidisp->draw_round_rect(6, zh ? 84 : 88, LCD_PIX_W - 12, zh ? 27 : 22, UI_COL_BORDER, UI_COL_SURFACE);
 
+    char cpu_str[24];
+    uint32_t mhz = flint::pal::power::cpu_freq_mhz();
+    if (mhz > 0U) {
+        snprintf(cpu_str, sizeof(cpu_str), "%lu MHz", static_cast<unsigned long>(mhz));
+    } else {
+        snprintf(cpu_str, sizeof(cpu_str), "%s", flint::pal::caps().platform_name);
+    }
+    char temp_str[16];
+    if constexpr (flint::pal::caps().has_temp_sensor) {
+        snprintf(temp_str, sizeof(temp_str), "%ldC", static_cast<long>(flint::pal::power::core_temp_c()));
+    } else {
+        snprintf(temp_str, sizeof(temp_str), "%s", uiCapNA());
+    }
     char hw1[64];
-    snprintf(hw1, sizeof(hw1), "%s: %lu MHz | %s: %ldC",
-             UI_SYS_CPU, static_cast<unsigned long>(ll_get_cur_freq()),
-             UI_SYS_TEMP, static_cast<long>(static_cast<int32_t>(ll_get_core_temp())));
+    snprintf(hw1, sizeof(hw1), "%s: %s | %s: %s", UI_SYS_CPU, cpu_str, UI_SYS_TEMP, temp_str);
     uidisp->draw_text_clipped(12, zh ? 85 : 91, LCD_PIX_W - 24, zh ? 12 : 8, UI_COL_TEXT, -1, hw1);
 
-    uint32_t mv = ll_get_bat_voltage();
-    uint32_t onchip_k = static_cast<uint32_t>(getOnChipHeapAllocated() / 1024U);
-    uint32_t swap_k = static_cast<uint32_t>(getSwapMemHeapAllocated() / 1024U);
+    char batt_str[16];
+    if constexpr (!flint::pal::caps().has_battery) {
+        snprintf(batt_str, sizeof(batt_str), "%s", uiCapNA());
+    } else {
+        uint32_t mv = flint::pal::power::battery_mv();
+        if (mv < 400U) {
+            snprintf(batt_str, sizeof(batt_str), "USB");
+        } else {
+            snprintf(batt_str, sizeof(batt_str), "%lu mV", static_cast<unsigned long>(mv));
+        }
+    }
     char hw2[64];
-    if (mv < 400U) {
-        snprintf(hw2, sizeof(hw2), "%s: USB | %s: %luK+%luK",
-                 UI_SYS_BATT, UI_SYS_HEAP,
+    if constexpr (flint::pal::caps().has_swap) {
+        uint32_t onchip_k = mem.onchip_heap_bytes / 1024U;
+        uint32_t swap_k = mem.swap_heap_bytes / 1024U;
+        snprintf(hw2, sizeof(hw2), "%s: %s | %s: %luK+%luK",
+                 UI_SYS_BATT, batt_str, UI_SYS_HEAP,
                  static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
     } else {
-        snprintf(hw2, sizeof(hw2), "%s: %lu mV | %s: %luK+%luK",
-                 UI_SYS_BATT, static_cast<unsigned long>(mv),
-                 UI_SYS_HEAP, static_cast<unsigned long>(onchip_k), static_cast<unsigned long>(swap_k));
+        snprintf(hw2, sizeof(hw2), "%s: %s | %s: %s",
+                 UI_SYS_BATT, batt_str, UI_SYS_HEAP, uiCapNA());
     }
     uidisp->draw_text_clipped(12, zh ? 97 : 100, LCD_PIX_W - 24, zh ? 12 : 8, UI_COL_MUTED, -1, hw2);
 
@@ -1693,47 +1724,73 @@ static void drawPageSet(void) {
             break;
         }
         case SET_POWER: {
-            char ps = config_get_power_save();
-            const char *ps_val = (ps == 'S') ? UI_SET_PWR_SAVE :
-                                 ((ps == 'L') ? UI_SET_PWR_LOW : UI_SET_PWR_OFF);
+            const char *ps_val = uiCapNA();
+            uint8_t col = muted;
+            if constexpr (flint::pal::caps().has_power_save) {
+                char ps = config_get_power_save();
+                ps_val = (ps == 'S') ? UI_SET_PWR_SAVE :
+                         ((ps == 'L') ? UI_SET_PWR_LOW : UI_SET_PWR_OFF);
+                col = fg;
+            }
             int vw = uidisp->measure_text_px(ps_val, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, ps_val);
+            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, ps_val);
             break;
         }
         case SET_CONTRAST: {
-            char cbuf[12];
-            snprintf(cbuf, sizeof(cbuf), "%u", static_cast<unsigned>(config_get_contrast()));
+            char cbuf[16];
+            uint8_t col = muted;
+            if constexpr (flint::pal::caps().has_contrast) {
+                snprintf(cbuf, sizeof(cbuf), "%u", static_cast<unsigned>(config_get_contrast()));
+                col = fg;
+            } else {
+                snprintf(cbuf, sizeof(cbuf), "%s", uiCapNA());
+            }
             int vw = uidisp->measure_text_px(cbuf, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, cbuf);
+            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, cbuf);
             break;
         }
         case SET_AUTO_OFF: {
-            uint8_t mins = static_cast<uint8_t>(config_get_auto_off_min());
             char abuf[24];
-            if (mins == 0U) {
-                snprintf(abuf, sizeof(abuf), "%s", UI_SET_PWR_OFF);
+            uint8_t col = muted;
+            if constexpr (flint::pal::caps().has_battery) {
+                uint8_t mins = static_cast<uint8_t>(config_get_auto_off_min());
+                if (mins == 0U) {
+                    snprintf(abuf, sizeof(abuf), "%s", UI_SET_PWR_OFF);
+                } else {
+                    snprintf(abuf, sizeof(abuf), UI_SET_AUTOOFF_FMT, static_cast<unsigned>(mins));
+                }
+                col = fg;
             } else {
-                snprintf(abuf, sizeof(abuf), UI_SET_AUTOOFF_FMT, static_cast<unsigned>(mins));
+                snprintf(abuf, sizeof(abuf), "%s", uiCapNA());
             }
             int vw = uidisp->measure_text_px(abuf, 12);
-            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, fg, -1, abuf);
+            uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, col, -1, abuf);
             break;
         }
         case SET_MEM_SWAP: {
-            uidisp->draw_toggle(rx_end - 22, ry + 3, MemorySwapEnable, focused);
-            bool show_reboot = false;
-            if (MemorySwapEnable && !config_get_enable_mem_swap()) {
-                show_reboot = true;
-            } else if (swap_reboot_notice_until != 0U &&
-                       static_cast<int32_t>(swap_reboot_notice_until - ll_get_time_ms()) > 0) {
-                show_reboot = true;
+            if constexpr (!flint::pal::caps().has_swap) {
+                const char *na = uiCapNA();
+                int vw = uidisp->measure_text_px(na, 12);
+                uidisp->draw_text_raw(rx_end - vw, ry + 2, 12, muted, -1, na);
+                break;
+            } else {
+                flint::pal::sysinfo::MemStats mem{};
+                flint::pal::sysinfo::get_mem_stats(mem);
+                uidisp->draw_toggle(rx_end - 22, ry + 3, mem.swap_enabled, focused);
+                bool show_reboot = false;
+                if (mem.swap_enabled && !config_get_enable_mem_swap()) {
+                    show_reboot = true;
+                } else if (swap_reboot_notice_until != 0U &&
+                           static_cast<int32_t>(swap_reboot_notice_until - flint::pal::os::ticks_ms()) > 0) {
+                    show_reboot = true;
+                }
+                if (show_reboot) {
+                    const char *rb = UI_SET_SWAP_REBOOT;
+                    int rw = uidisp->measure_text_px(rb, 12);
+                    uidisp->draw_text_raw(rx_end - 26 - rw, ry + 2, 12, muted, -1, rb);
+                }
+                break;
             }
-            if (show_reboot) {
-                const char *rb = UI_SET_SWAP_REBOOT;
-                int rw = uidisp->measure_text_px(rb, 12);
-                uidisp->draw_text_raw(rx_end - 26 - rw, ry + 2, 12, muted, -1, rb);
-            }
-            break;
         }
         case SET_AUTO_START: {
             int am = config_get_auto_start();
@@ -1743,7 +1800,7 @@ static void drawPageSet(void) {
             break;
         }
         case SET_CLOCK: {
-            uint32_t sec = ll_rtc_get_sec();
+            uint32_t sec = flint::pal::power::rtc_get_sec();
             char hh[4], mm[4], ss[4];
             snprintf(hh, sizeof(hh), "%02lu", static_cast<unsigned long>((sec / 3600U) % 24U));
             snprintf(mm, sizeof(mm), "%02lu", static_cast<unsigned long>((sec / 60U) % 60U));
@@ -1767,27 +1824,29 @@ static void drawPageSet(void) {
             }
             break;
         }
-        case SET_USB_CHARGE:
-#if CONFIG_ENABLE_USB_CHARGING
-            uidisp->draw_toggle(rx_end - 22, ry + 3, config_get_enable_charge(), focused);
-#else
-        {
-            const char *ltxt = UI_SET_LOCKED_OFF;
-            const bool zh_l = UI_Display::hasNonAscii(ltxt);
-            const uint8_t lf = zh_l ? 12 : 8;
-            int lw = uidisp->measure_text_px(ltxt, lf);
-            int pw = lw + 8;
-            int px = rx_end - pw;
-            if (focused) {
-                uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_INK);
-                uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_BORDER, -1, ltxt);
+        case SET_USB_CHARGE: {
+            if constexpr (flint::pal::caps().has_usb_charge) {
+                uidisp->draw_toggle(rx_end - 22, ry + 3, config_get_enable_charge(), focused);
             } else {
-                uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_SURFACE);
-                uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_MUTED, -1, ltxt);
+                const char *ltxt = UI_SET_LOCKED_OFF;
+                if constexpr (!flint::pal::caps().has_battery) {
+                    ltxt = uiCapNA();
+                }
+                const bool zh_l = UI_Display::hasNonAscii(ltxt);
+                const uint8_t lf = zh_l ? 12 : 8;
+                int lw = uidisp->measure_text_px(ltxt, lf);
+                int pw = lw + 8;
+                int px = rx_end - pw;
+                if (focused) {
+                    uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_INK);
+                    uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_BORDER, -1, ltxt);
+                } else {
+                    uidisp->draw_round_rect(px, ry + 2, pw, 13, UI_COL_BORDER, UI_COL_SURFACE);
+                    uidisp->draw_text_raw(px + 4, ry + (zh_l ? 2 : 5), lf, UI_COL_MUTED, -1, ltxt);
+                }
             }
             break;
         }
-#endif
         default:
             break;
         }
@@ -1844,7 +1903,8 @@ static void drawPageInfo(void) {
     uidisp->draw_text_raw(56, zh ? 15 : 17, 12, UI_COL_INK, -1, "FlintOS");
     uidisp->draw_text_clipped(104, zh ? 18 : 20, 146, 8, UI_COL_MUTED, -1, BUILD_STAMP);
     uidisp->draw_text_clipped(56, zh ? 27 : 30, 194, 8, UI_COL_MUTED, -1, _TIMEZ_);
-    const char *proj = UI_INFO_PROJECT;
+    const char *proj = zh ? flint::pal::caps().info_subtitle_zh : flint::pal::caps().info_subtitle_en;
+    if (proj == NULL) proj = UI_INFO_PROJECT;
     const bool zh_proj = UI_Display::hasNonAscii(proj);
     uidisp->setClip(56, zh ? 34 : 38, 250, zh ? 47 : 52);
     uidisp->draw_text_clipped(56, zh ? 35 : (zh_proj ? 39 : 40), 194, zh_proj ? 12 : 8, UI_COL_TEXT, -1, proj);
@@ -1853,33 +1913,24 @@ static void drawPageInfo(void) {
     /* 2-column quick-reference shortcut card (EN: y=55..107 h=53, ZH: y=48..110 h=63 for 5x12px) */
     uidisp->draw_round_rect(6, zh ? 48 : 55, LCD_PIX_W - 12, zh ? 63 : 53, UI_COL_BORDER, UI_COL_SURFACE);
 
-    struct KeyHint {
-        const char *k1;
-        const char *d1;
-        const char *k2;
-        const char *d2;
-    };
-    const KeyHint hints[] = {
-        { "HOME",    UI_INFO_K_HOME,     "APPS",   UI_INFO_K_APPS     },
-        { "VIEWS",   UI_INFO_K_VIEWS,    "F1-F6",  UI_INFO_K_FKEYS    },
-        { "SH+ON",   UI_INFO_K_OFF,      "ON++/-", UI_INFO_K_CONTRAST },
-        { "ON+F5",   UI_INFO_K_RECOVERY, "ON+F6",  UI_INFO_K_REBOOT   },
-        { "Boot F2", UI_INFO_K_MSC,      "USB",    UI_INFO_K_USB      }
-    };
+    const auto &hints = flint::pal::keymap::shortcut_hints();
+    const size_t hint_count = flint::pal::keymap::shortcut_hint_count();
 
-    for (size_t i = 0; i < sizeof(hints) / sizeof(hints[0]); i++) {
+    for (size_t i = 0; i < hint_count; i++) {
+        const char *d1 = zh ? hints[i].d1_zh : hints[i].d1_en;
+        const char *d2 = zh ? hints[i].d2_zh : hints[i].d2_en;
         if (zh) {
             int y = 49 + static_cast<int>(i) * 12;
             uidisp->draw_text_raw(10, y + 2, 8, UI_COL_INK, -1, hints[i].k1);
-            uidisp->draw_text_clipped(56, y, 70, 12, UI_COL_MUTED, -1, hints[i].d1);
+            uidisp->draw_text_clipped(56, y, 70, 12, UI_COL_MUTED, -1, d1);
             uidisp->draw_text_raw(130, y + 2, 8, UI_COL_INK, -1, hints[i].k2);
-            uidisp->draw_text_clipped(172, y, 76, 12, UI_COL_MUTED, -1, hints[i].d2);
+            uidisp->draw_text_clipped(172, y, 76, 12, UI_COL_MUTED, -1, d2);
         } else {
             int y = 58 + static_cast<int>(i) * 10;
             uidisp->draw_text_raw(12, y, 8, UI_COL_INK, -1, hints[i].k1);
-            uidisp->draw_text_raw(60, y, 8, UI_COL_MUTED, -1, hints[i].d1);
+            uidisp->draw_text_raw(60, y, 8, UI_COL_MUTED, -1, d1);
             uidisp->draw_text_raw(130, y, 8, UI_COL_INK, -1, hints[i].k2);
-            uidisp->draw_text_raw(178, y, 8, UI_COL_MUTED, -1, hints[i].d2);
+            uidisp->draw_text_raw(178, y, 8, UI_COL_MUTED, -1, d2);
         }
     }
 
@@ -1981,11 +2032,11 @@ static void performShutdown(void) {
         printf("Trig Power Off\n");
         config_flush_if_dirty();
 
-        if (ll_flash_sync() == 0) {
-            vTaskDelay(pdMS_TO_TICKS(250));
-            (void)ll_power_off();
-            vTaskDelay(pdMS_TO_TICKS(300));
-            (void)ll_power_off();
+        if (flint::pal::fs::sync_storage() == flint::pal::fs::Status::Ok) {
+            flint::pal::os::sleep_ms(250);
+            flint::pal::power::power_off();
+            flint::pal::os::sleep_ms(300);
+            flint::pal::power::power_off();
             return;
         }
 
@@ -2014,55 +2065,73 @@ static void handleSettingsAdjust(int dir) {
         break;
     }
     case SET_POWER: {
-        char ps = config_get_power_save();
-        char next_ps = ' ';
-        if (dir >= 0) {
-            next_ps = (ps == ' ') ? 'S' : ((ps == 'S') ? 'L' : ' ');
+        if constexpr (!flint::pal::caps().has_power_save) {
+            break;
         } else {
-            next_ps = (ps == ' ') ? 'L' : ((ps == 'L') ? 'S' : ' ');
+            char ps = config_get_power_save();
+            char next_ps = ' ';
+            if (dir >= 0) {
+                next_ps = (ps == ' ') ? 'S' : ((ps == 'S') ? 'L' : ' ');
+            } else {
+                next_ps = (ps == ' ') ? 'L' : ((ps == 'L') ? 'S' : ' ');
+            }
+            config_set_power_save(next_ps);
+            flint::pal::power::set_power_save(next_ps);
+            renderFullUI();
+            break;
         }
-        config_set_power_save(next_ps);
-        ll_cpu_slowdown_enable((next_ps == 'S') ? 1 : ((next_ps == 'L') ? 2 : 0));
-        renderFullUI();
-        break;
     }
     case SET_CONTRAST: {
-        int cur = config_get_contrast();
-        int next = cur + (dir >= 0 ? 5 : -5);
-        if (next < 20) next = 20;
-        if (next > 110) next = 110;
-        config_set_contrast(next);
-        ll_disp_set_contrast(static_cast<uint32_t>(next));
-        drawPageSet();
-        break;
+        if constexpr (!flint::pal::caps().has_contrast) {
+            break;
+        } else {
+            int cur = config_get_contrast();
+            int next = cur + (dir >= 0 ? 5 : -5);
+            if (next < 20) next = 20;
+            if (next > 110) next = 110;
+            config_set_contrast(next);
+            flint::pal::display::set_contrast(static_cast<uint32_t>(next));
+            drawPageSet();
+            break;
+        }
     }
     case SET_AUTO_OFF: {
-        static const uint8_t kAutoOffSteps[4] = { 0, 5, 10, 15 };
-        uint8_t cur = static_cast<uint8_t>(config_get_auto_off_min());
-        int idx = 0;
-        for (int i = 0; i < 4; i++) {
-            if (kAutoOffSteps[i] == cur) { idx = i; break; }
+        if constexpr (!flint::pal::caps().has_battery) {
+            break;
+        } else {
+            static constexpr uint8_t kAutoOffSteps[4] = { 0, 5, 10, 15 };
+            uint8_t cur = static_cast<uint8_t>(config_get_auto_off_min());
+            int idx = 0;
+            for (int i = 0; i < 4; i++) {
+                if (kAutoOffSteps[i] == cur) { idx = i; break; }
+            }
+            idx = (dir >= 0) ? ((idx + 1) & 3) : ((idx + 3) & 3);
+            config_set_auto_off_min(kAutoOffSteps[idx]);
+            drawPageSet();
+            break;
         }
-        idx = (dir >= 0) ? ((idx + 1) & 3) : ((idx + 3) & 3);
-        config_set_auto_off_min(kAutoOffSteps[idx]);
-        drawPageSet();
-        break;
     }
     case SET_MEM_SWAP: {
-        if (!MemorySwapEnable) {
-            enableMemSwap(true);
-            config_set_enable_mem_swap(true);
-            swap_reboot_notice_until = 0U;
-        } else if (isSwapHeapActive()) {
-            config_set_enable_mem_swap(false);
-            swap_reboot_notice_until = ll_get_time_ms() + 2500U;
+        if constexpr (!flint::pal::caps().has_swap) {
+            break;
         } else {
-            enableMemSwap(false);
-            config_set_enable_mem_swap(false);
-            swap_reboot_notice_until = 0U;
+            flint::pal::sysinfo::MemStats mem{};
+            flint::pal::sysinfo::get_mem_stats(mem);
+            if (!mem.swap_enabled) {
+                flint::pal::sysinfo::set_swap_enabled(true);
+                config_set_enable_mem_swap(true);
+                swap_reboot_notice_until = 0U;
+            } else if (mem.swap_active) {
+                config_set_enable_mem_swap(false);
+                swap_reboot_notice_until = flint::pal::os::ticks_ms() + 2500U;
+            } else {
+                flint::pal::sysinfo::set_swap_enabled(false);
+                config_set_enable_mem_swap(false);
+                swap_reboot_notice_until = 0U;
+            }
+            renderFullUI();
+            break;
         }
-        renderFullUI();
-        break;
     }
     case SET_AUTO_START: {
         int am = config_get_auto_start();
@@ -2071,31 +2140,37 @@ static void handleSettingsAdjust(int dir) {
         break;
     }
     case SET_CLOCK: {
-        clock_edit_mode = true;
-        clock_edit_field = 0;
-        uidisp->beginFrame();
-        drawPageSet();
-        drawSoftkeyBar();
-        uidisp->endFrame();
-        break;
+        if constexpr (!flint::pal::caps().has_rtc_write) {
+            break;
+        } else {
+            clock_edit_mode = true;
+            clock_edit_field = 0;
+            uidisp->beginFrame();
+            drawPageSet();
+            drawSoftkeyBar();
+            uidisp->endFrame();
+            break;
+        }
     }
     case SET_USB_CHARGE: {
-#if CONFIG_ENABLE_USB_CHARGING
-        if (config_get_enable_charge()) {
-            config_set_enable_charge(false);
-            ll_charge_enable(false);
-        } else {
-            if (config_get_power_save() != 'L') {
-                config_set_power_save('L');
-                ll_cpu_slowdown_enable(2);
+        if constexpr (flint::pal::caps().has_usb_charge) {
+            if (config_get_enable_charge()) {
+                config_set_enable_charge(false);
+                flint::pal::power::set_usb_charge(false);
+            } else {
+                if constexpr (flint::pal::caps().has_power_save) {
+                    if (config_get_power_save() != 'L') {
+                        config_set_power_save('L');
+                        flint::pal::power::set_power_save('L');
+                    }
+                }
+                config_set_enable_charge(true);
+                flint::pal::power::set_usb_charge(true);
             }
-            config_set_enable_charge(true);
-            ll_charge_enable(true);
+            renderFullUI();
+        } else {
+            flint::pal::power::set_usb_charge(false);
         }
-        renderFullUI();
-#else
-        (void)ll_charge_enable(false);
-#endif
         break;
     }
     default:
@@ -2140,60 +2215,14 @@ static void handleTermKey(uint32_t key) {
         return;
     }
 
-    const char *out = NULL;
+    using flint::pal::display::AlphaState;
+    using flint::pal::display::ShiftState;
+    const ShiftState shift_st = (shift != 0) ? ShiftState::Primary : ShiftState::None;
+    const AlphaState alpha_st = (alpha == 1) ? AlphaState::Upper
+                              : (alpha == 2) ? AlphaState::Lower
+                                             : AlphaState::None;
     bool consume_shift = false;
-
-#define K(KEY, NORM, SHIFT_S, ALPHA_U, ALPHA_L) \
-    case KEY:                                   \
-        if (shift != 0) {                       \
-            out = SHIFT_S;                      \
-            consume_shift = true;               \
-        } else if (alpha == 1) {                \
-            out = ALPHA_U;                      \
-        } else if (alpha == 2) {                \
-            out = ALPHA_L;                      \
-        } else {                                \
-            out = NORM;                         \
-        }                                       \
-        break;
-
-    switch (key) {
-        K(KEY_0, "0", "@", "\"", "\"")
-        K(KEY_1, "1", "$", "X", "x")
-        K(KEY_2, "2", "?", "Y", "y")
-        K(KEY_3, "3", "%", "Z", "z")
-        K(KEY_4, "4", "#", "T", "t")
-        K(KEY_5, "5", "[", "U", "u")
-        K(KEY_6, "6", "]", "V", "v")
-        K(KEY_7, "7", "&", "P", "p")
-        K(KEY_8, "8", "{", "Q", "q")
-        K(KEY_9, "9", "}", "R", "r")
-        K(KEY_VARS, "~", "`", "A", "a")
-        K(KEY_MATH, " ", "$", "B", "b")
-        K(KEY_ABC, "'", "'", "C", "c")
-        K(KEY_XTPHIN, "x", "e", "D", "d")
-        K(KEY_BACKSPACE, "\b", "\b", "\b", "\b")
-        K(KEY_SIN, "e", "E", "E", "e")
-        K(KEY_COS, "f", "F", "F", "f")
-        K(KEY_TAN, "g", "G", "G", "g")
-        K(KEY_LN, "h", "H", "H", "h")
-        K(KEY_LOG, "i", "I", "I", "i")
-        K(KEY_X2, "j", "J", "J", "j")
-        K(KEY_XY, "^", "^", "K", "k")
-        K(KEY_LEFTBRACKET, "(", "<", "L", "l")
-        K(KEY_RIGHTBRACKET, ")", ">", "M", "m")
-        K(KEY_DIVISION, "/", "\\", "N", "n")
-        K(KEY_COMMA, ",", "`", "O", "o")
-        K(KEY_MULTIPLICATION, "*", "!", "S", "s")
-        K(KEY_SUBTRACTION, "-", "-", "W", "w")
-        K(KEY_PLUS, "+", "+", " ", " ")
-        K(KEY_DOT, ".", "=", ":", ":")
-        K(KEY_NEGATIVE, "_", "|", ";", ";")
-        K(KEY_ENTER, "\n", "\n", "\n", "\n")
-    default:
-        break;
-    }
-#undef K
+    const char *out = flint::pal::keymap::term_text(key, shift_st, alpha_st, &consume_shift);
 
     if (consume_shift) {
         shift = 0;
@@ -2398,6 +2427,9 @@ static void keyMsg(uint32_t key, int state) {
                 clearDesktopModifiers();
                 drainKeyFifo();
                 int ret = RunSurfaceApp(uidisp);
+                if (flint::pal::power::should_quit()) {
+                    return;
+                }
                 drainKeyFifo();
                 home_sel = 0;
                 refreshIndicator();
@@ -2527,49 +2559,51 @@ static void keyMsg(uint32_t key, int state) {
 
 static uint32_t waitForFsKey(bool can_format) {
     drainKeyFifo();
-    while (ll_vm_is_key_down(KEY_ENTER) || ll_vm_is_key_down(KEY_F6) || ll_vm_is_key_down(KEY_F2)) {
-        vTaskDelay(pdMS_TO_TICKS(15));
+    while (flint::pal::input::is_key_down(flint::pal::Key::Enter) ||
+           flint::pal::input::is_key_down(flint::pal::Key::F6) ||
+           flint::pal::input::is_key_down(flint::pal::Key::F2)) {
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) return KEY_F6;
+        flint::pal::os::sleep_ms(15);
     }
     drainKeyFifo();
 
     for (;;) {
-        uint32_t ev = ll_vm_pop_key();
-        if (ev != 0xFFFFFFFFU) {
-            uint32_t press = ev >> 16;
-            uint32_t key = ev & 0xFFFFU;
-            if (press != 0U &&
-                (key == KEY_ENTER || key == KEY_F6 || (can_format && key == KEY_F2))) {
-                while (ll_vm_is_key_down(key) != 0U) {
-                    vTaskDelay(pdMS_TO_TICKS(15));
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) return KEY_F6;
+        flint::pal::KeyEvent ev{};
+        if (flint::pal::input::pop_event(ev) && ev.pressed) {
+            uint32_t key = static_cast<uint32_t>(ev.key);
+            if (key == KEY_ENTER || key == KEY_F6 || (can_format && key == KEY_F2)) {
+                while (flint::pal::input::is_key_down(ev.key)) {
+                    flint::pal::sysinfo::poll_events();
+                    if (flint::pal::power::should_quit()) return KEY_F6;
+                    flint::pal::os::sleep_ms(15);
                 }
                 drainKeyFifo();
                 return key;
             }
         }
-        vTaskDelay(pdMS_TO_TICKS(15));
+        flint::pal::os::sleep_ms(15);
     }
 }
 
 static void checkFS(void) {
-    if (SystemFSIsMounted()) {
+    if (flint::pal::fs::is_mounted()) {
         return;
     }
 
-    FATFS *fs = static_cast<FATFS *>(GetFsObj());
-    if (fs == NULL) {
-        return;
-    }
-
-    FRESULT fres;
+    flint::pal::fs::Status fres = flint::pal::fs::Status::Ok;
     for (;;) {
-        fres = f_mount(fs, FS_FLASH_PATH, 1);
-        if (fres == FR_OK) {
-            SystemFSSetMounted(true);
-            crash_log_init();
+        fres = flint::pal::fs::mount();
+        if (fres == flint::pal::fs::Status::Ok) {
             return;
         }
 
-        bool can_format = (fres == FR_NO_FILESYSTEM);
+        bool can_format = false;
+        if constexpr (flint::pal::caps().has_storage_format) {
+            can_format = (fres == flint::pal::fs::Status::NoFilesystem);
+        }
         if (uidisp != NULL && uidisp->hasBuffer()) {
             uidisp->beginFrame();
             uidisp->clear(UI_COL_WHITE);
@@ -2602,38 +2636,26 @@ static void checkFS(void) {
         }
     }
 
-    if (uidisp != NULL && uidisp->hasBuffer()) {
-        uidisp->beginFrame();
-        uidisp->clear(UI_COL_WHITE);
-        uidisp->draw_box(0, 0, LCD_PIX_W - 1, UI_TOPBAR_H - 1, -1, UI_COL_INK);
-        uidisp->draw_text_raw(5, ui_is_zh() ? 1 : 0, 12, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
-        uidisp->draw_round_rect(20, 34, LCD_PIX_W - 40, 56, UI_COL_BORDER, UI_COL_SURFACE);
-        uidisp->draw_text_centered(24, 56, LCD_PIX_W - 48, 12, UI_COL_INK, -1, UI_FS_FORMATTING);
-        uidisp->endFrame();
-    }
+    if constexpr (flint::pal::caps().has_storage_format) {
+        if (uidisp != NULL && uidisp->hasBuffer()) {
+            uidisp->beginFrame();
+            uidisp->clear(UI_COL_WHITE);
+            uidisp->draw_box(0, 0, LCD_PIX_W - 1, UI_TOPBAR_H - 1, -1, UI_COL_INK);
+            uidisp->draw_text_raw(5, ui_is_zh() ? 1 : 0, 12, UI_COL_WHITE, -1, UI_STORAGE_TITLE);
+            uidisp->draw_round_rect(20, 34, LCD_PIX_W - 40, 56, UI_COL_BORDER, UI_COL_SURFACE);
+            uidisp->draw_text_centered(24, 56, LCD_PIX_W - 48, 12, UI_COL_INK, -1, UI_FS_FORMATTING);
+            uidisp->endFrame();
+        }
 
-    BYTE *work = static_cast<BYTE *>(pvPortMalloc(FF_MAX_SS));
-    if (work == NULL) {
-        UI_Modal::drawCard(uidisp, UI_STORAGE_MODAL, UI_FS_FMT_OOM, NULL);
-        vTaskDelay(pdMS_TO_TICKS(1500));
-        return;
+        fres = flint::pal::fs::format();
+        if (fres != flint::pal::fs::Status::Ok) {
+            char ebuf[36];
+            snprintf(ebuf, sizeof(ebuf), UI_FS_FMT_FAIL, static_cast<int>(fres));
+            UI_Modal::drawCard(uidisp, UI_STORAGE_MODAL, ebuf, NULL);
+            flint::pal::os::sleep_ms(1500);
+            return;
+        }
     }
-
-    fres = f_mkfs(FS_FLASH_PATH, 0, work, FF_MAX_SS);
-    vPortFree(work);
-
-    if (fres == FR_OK) {
-        fres = f_mount(fs, FS_FLASH_PATH, 1);
-    }
-    if (fres != FR_OK) {
-        char ebuf[36];
-        snprintf(ebuf, sizeof(ebuf), UI_FS_FMT_FAIL, static_cast<int>(fres));
-        UI_Modal::drawCard(uidisp, UI_STORAGE_MODAL, ebuf, NULL);
-        vTaskDelay(pdMS_TO_TICKS(1500));
-        return;
-    }
-    SystemFSSetMounted(true);
-    crash_log_init();
 }
 
 /* ============================================================================
@@ -2654,61 +2676,68 @@ static bool isRepeatableKey(uint32_t key) {
 void UI_Task(void *arg) {
     (void)arg;
 
-    uidisp = new UI_Display(LCD_PIX_W, LCD_PIX_H, ll_disp_put_area_4bpp);
+    uidisp = new UI_Display(LCD_PIX_W, LCD_PIX_H, flint::pal::display::flush_rect);
 
     checkFS();
     config_init();
-    g_last_activity_ms = ll_get_time_ms();
+    g_last_activity_ms = flint::pal::os::ticks_ms();
 
-    ll_disp_set_contrast(static_cast<uint32_t>(config_get_contrast()));
-
-    char power_save_mode = config_get_power_save();
-    if (power_save_mode == 'S') {
-        ll_cpu_slowdown_enable(1);
-    } else if (power_save_mode == 'L') {
-        ll_cpu_slowdown_enable(2);
+    if constexpr (flint::pal::caps().has_contrast) {
+        flint::pal::display::set_contrast(static_cast<uint32_t>(config_get_contrast()));
+    }
+    if constexpr (flint::pal::caps().has_power_save) {
+        flint::pal::power::set_power_save(config_get_power_save());
+    }
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        flint::pal::power::set_usb_charge(config_get_enable_charge());
     } else {
-        ll_cpu_slowdown_enable(0);
+        flint::pal::power::set_usb_charge(false);
     }
 
-#if CONFIG_ENABLE_USB_CHARGING
-    ll_charge_enable(config_get_enable_charge());
-#else
-    ll_charge_enable(false);
-#endif
-
-    if (config_get_enable_mem_swap()) {
-        enableMemSwap(true);
+    if constexpr (flint::pal::caps().has_swap) {
+        if (config_get_enable_mem_swap()) {
+            flint::pal::sysinfo::set_swap_enabled(true);
+        }
     }
 
     bool rendered = false;
     int boot_app = config_get_auto_start();
+    flint::pal::sysinfo::poll_events();
     if (boot_app == AUTO_START_CALC &&
-        !ll_vm_is_key_down(KEY_HOME) &&
-        !ll_vm_is_key_down(KEY_VIEWS)) {
+        !flint::pal::input::is_key_down(flint::pal::Key::Home) &&
+        !flint::pal::input::is_key_down(flint::pal::Key::Views)) {
         launchCalc();
         rendered = true;
     }
 
-    if (!rendered) {
+    if (!rendered && !flint::pal::power::should_quit()) {
         drainKeyFifo();
         renderFullUI();
     }
-    UI_keyScanner(NULL);
+    if (!flint::pal::power::should_quit()) {
+        UI_keyScanner(NULL);
+    }
 }
 
 static void UI_keyScanner(void *arg) {
     (void)arg;
     uint32_t held_key = 0xFFFFU;
     uint32_t next_repeat_ms = 0U;
-    uint32_t last_sec = ll_rtc_get_sec();
+    uint32_t last_sec = flint::pal::power::rtc_get_sec();
     uint32_t last_hm = (last_sec / 60U) % 1440U;
-    uint32_t init_mv = ll_get_bat_voltage();
+    uint32_t init_mv = 0U;
+    if constexpr (flint::pal::caps().has_battery) {
+        init_mv = flint::pal::power::battery_mv();
+    }
     uint32_t last_batt_dv = (init_mv < 400U) ? 0U : (init_mv / 100U);
-    uint32_t last_blink_ms = ll_get_time_ms();
+    uint32_t last_blink_ms = flint::pal::os::ticks_ms();
 
     for (;;) {
-        SystemUICheckSuspendPoint();
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) {
+            break;
+        }
+        flint::pal::os::check_ui_suspend_point();
 
         if (UIForceRefresh) {
             UIForceRefresh = false;
@@ -2719,15 +2748,17 @@ static void UI_keyScanner(void *arg) {
             renderFullUI();
         }
 
-        uint32_t ev;
-        while ((ev = ll_vm_pop_key()) != 0xFFFFFFFFU) {
-            uint32_t press = ev >> 16;
-            uint32_t key = ev & 0xFFFFU;
-            if (press != 0U) {
+        flint::pal::KeyEvent ev{};
+        while (flint::pal::input::pop_event(ev)) {
+            uint32_t key = static_cast<uint32_t>(ev.key);
+            if (ev.pressed) {
                 keyMsg(key, KEY_TRIG);
+                if (flint::pal::power::should_quit()) {
+                    return;
+                }
                 if (isRepeatableKey(key)) {
                     held_key = key;
-                    next_repeat_ms = ll_get_time_ms() + 260U;
+                    next_repeat_ms = flint::pal::os::ticks_ms() + 260U;
                 } else {
                     held_key = 0xFFFFU;
                 }
@@ -2739,8 +2770,8 @@ static void UI_keyScanner(void *arg) {
         }
 
         if (held_key != 0xFFFFU) {
-            if (ll_vm_is_key_down(held_key) != 0U) {
-                uint32_t now = ll_get_time_ms();
+            if (flint::pal::input::is_key_down(held_key)) {
+                uint32_t now = flint::pal::os::ticks_ms();
                 if (static_cast<int32_t>(now - next_repeat_ms) >= 0) {
                     next_repeat_ms = now + 55U;
                     keyMsg(held_key, KEY_LONG_PRESS);
@@ -2750,14 +2781,14 @@ static void UI_keyScanner(void *arg) {
             }
         }
 
-        uint32_t now_ms = ll_get_time_ms();
+        uint32_t now_ms = flint::pal::os::ticks_ms();
         if (curPage == PAGE_TERM && console != NULL &&
             static_cast<uint32_t>(now_ms - last_blink_ms) >= 500U) {
             last_blink_ms = now_ms;
             console->toggleCursor();
         }
 
-        uint32_t cur_sec = ll_rtc_get_sec();
+        uint32_t cur_sec = flint::pal::power::rtc_get_sec();
         if (cur_sec != last_sec) {
             last_sec = cur_sec;
             if (SystemCheckAutoPowerOff()) {
@@ -2766,7 +2797,10 @@ static void UI_keyScanner(void *arg) {
             }
 
             uint32_t cur_hm = (cur_sec / 60U) % 1440U;
-            uint32_t mv = ll_get_bat_voltage();
+            uint32_t mv = 0U;
+            if constexpr (flint::pal::caps().has_battery) {
+                mv = flint::pal::power::battery_mv();
+            }
             uint32_t cur_dv = (mv < 400U) ? 0U : (mv / 100U);
             bool top_dirty = (cur_hm != last_hm || cur_dv != last_batt_dv);
             if (top_dirty) {
@@ -2797,7 +2831,7 @@ static void UI_keyScanner(void *arg) {
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(10));
+        flint::pal::os::sleep_ms(10);
     }
 }
 

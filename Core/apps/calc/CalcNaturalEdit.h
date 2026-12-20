@@ -4,7 +4,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "FreeRTOS.h"
 #include "SystemUI.h"
 #include "UICore.h"
 

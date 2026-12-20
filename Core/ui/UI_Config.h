@@ -1,54 +1,77 @@
 /**
- * @file System/UI/Lang/UI_Config.h
+ * @file Core/ui/UI_Config.h
  * @brief 4bpp grayscale palette, screen geometry, and key states
  */
 
 #pragma once
 
-#include "keyboard_gii39.h"
+#include <stdint.h>
 
-/* Key event states used by UICore */
-#define KEY_TRIG            0
-#define KEY_LONG_PRESS      1
-#define KEY_RELEASE         2
+#include "pal/display.hpp"
+#include "pal/input.hpp"
 
-#define KEY_DEFAULT_PREV    KEY_UP
-#define KEY_DEFAULT_NEXT    KEY_DOWN
+namespace flint::ui {
 
-#define KEY_MESSAGE_RET_CAPTURE         1
-#define KEY_MESSAGE_RET_FOCUS_NEXT      2
-#define KEY_MESSAGE_RET_FOCUS_PREV      3
+enum class KeyState : int {
+    Trig      = 0,
+    LongPress = 1,
+    Release   = 2,
+};
 
-/* Modern 16-level Grayscale Palette (exact 4bpp multiples of 17: 0x00..0xFF) */
-#define UI_COL_WHITE        255
-#define UI_COL_ALT_ROW      238
-#define UI_COL_SURFACE      221
-#define UI_COL_PILL_BG      204
-#define UI_COL_BORDER       170
-#define UI_COL_MUTED        102
-#define UI_COL_FOCUS_BG      34
-#define UI_COL_TEXT          17
-#define UI_COL_INK           17
-#define UI_COL_BLACK          0
+enum class KeyMessageResult : int {
+    Capture   = 1,
+    FocusNext = 2,
+    FocusPrev = 3,
+};
 
-/* Screen Layout Geometry (256x127 LCD) */
-#define UI_TOPBAR_Y           0
-#define UI_TOPBAR_H          14
-#define UI_CONTENT_Y         14
-#define UI_CONTENT_H         98
-#define UI_SOFTKEY_Y        112
-#define UI_SOFTKEY_H         15
-#define UI_SOFTKEY_COUNT      6
+using Palette = flint::pal::Palette;
+using Layout = flint::pal::Layout;
+
+inline constexpr Palette kPalette = flint::pal::display::spec().palette;
+inline constexpr Layout kLayout = flint::pal::display::spec().layout;
+
+}  // namespace flint::ui
+
+/* Typed compatibility aliases for existing UI/Calc call sites. */
+inline constexpr int KEY_TRIG       = static_cast<int>(flint::ui::KeyState::Trig);
+inline constexpr int KEY_LONG_PRESS = static_cast<int>(flint::ui::KeyState::LongPress);
+inline constexpr int KEY_RELEASE    = static_cast<int>(flint::ui::KeyState::Release);
+
+inline constexpr uint32_t KEY_DEFAULT_PREV = KEY_UP;
+inline constexpr uint32_t KEY_DEFAULT_NEXT = KEY_DOWN;
+
+inline constexpr int KEY_MESSAGE_RET_CAPTURE    = static_cast<int>(flint::ui::KeyMessageResult::Capture);
+inline constexpr int KEY_MESSAGE_RET_FOCUS_NEXT = static_cast<int>(flint::ui::KeyMessageResult::FocusNext);
+inline constexpr int KEY_MESSAGE_RET_FOCUS_PREV = static_cast<int>(flint::ui::KeyMessageResult::FocusPrev);
+
+inline constexpr uint8_t UI_COL_WHITE    = flint::ui::kPalette.white;
+inline constexpr uint8_t UI_COL_ALT_ROW  = flint::ui::kPalette.alt_row;
+inline constexpr uint8_t UI_COL_SURFACE  = flint::ui::kPalette.surface;
+inline constexpr uint8_t UI_COL_PILL_BG  = flint::ui::kPalette.pill_bg;
+inline constexpr uint8_t UI_COL_BORDER   = flint::ui::kPalette.border;
+inline constexpr uint8_t UI_COL_MUTED    = flint::ui::kPalette.muted;
+inline constexpr uint8_t UI_COL_FOCUS_BG = flint::ui::kPalette.focus_bg;
+inline constexpr uint8_t UI_COL_TEXT     = flint::ui::kPalette.text;
+inline constexpr uint8_t UI_COL_INK      = flint::ui::kPalette.ink;
+inline constexpr uint8_t UI_COL_BLACK    = flint::ui::kPalette.black;
+
+inline constexpr int UI_TOPBAR_Y      = flint::ui::kLayout.topbar_y;
+inline constexpr int UI_TOPBAR_H      = flint::ui::kLayout.topbar_h;
+inline constexpr int UI_CONTENT_Y     = flint::ui::kLayout.content_y;
+inline constexpr int UI_CONTENT_H     = flint::ui::kLayout.content_h;
+inline constexpr int UI_SOFTKEY_Y     = flint::ui::kLayout.softkey_y;
+inline constexpr int UI_SOFTKEY_H     = flint::ui::kLayout.softkey_h;
+inline constexpr int UI_SOFTKEY_COUNT = flint::ui::kLayout.softkey_count;
 
 /* Legacy compatibility constants */
-#define WIN_DEFAULT_BG_COLOR            UI_COL_WHITE
-#define WIN_DEFAULT_BORDER_COLOR        UI_COL_BORDER
-#define WIN_DEFAULT_FONTSIZE            (16)
-#define WIN_DEFAULT_TITLE_BG_COLOR      UI_COL_INK
-#define WIN_DEFAULT_TITLE_FONT_COLOR    UI_COL_WHITE
-#define FUNCKEY_FONTSIZE                (12)
-#define FUNCKEY_BAR_Y                   UI_SOFTKEY_Y
-#define FUNCKEY_BAR_X                   (0)
-#define FUNCKEY_BAR_WITDH               (LCD_PIX_W)
-#define FUNCKEY_BAR_BG_COLOR            UI_COL_SURFACE
-#define FUNCKEY_ITEM_MAX_CHAR           (8)
+inline constexpr uint8_t WIN_DEFAULT_BG_COLOR         = UI_COL_WHITE;
+inline constexpr uint8_t WIN_DEFAULT_BORDER_COLOR     = UI_COL_BORDER;
+inline constexpr int WIN_DEFAULT_FONTSIZE             = 16;
+inline constexpr uint8_t WIN_DEFAULT_TITLE_BG_COLOR   = UI_COL_INK;
+inline constexpr uint8_t WIN_DEFAULT_TITLE_FONT_COLOR = UI_COL_WHITE;
+inline constexpr int FUNCKEY_FONTSIZE                 = 12;
+inline constexpr int FUNCKEY_BAR_Y                    = UI_SOFTKEY_Y;
+inline constexpr int FUNCKEY_BAR_X                    = 0;
+inline constexpr int FUNCKEY_BAR_WITDH                = LCD_PIX_W;
+inline constexpr uint8_t FUNCKEY_BAR_BG_COLOR         = UI_COL_SURFACE;
+inline constexpr int FUNCKEY_ITEM_MAX_CHAR            = 8;

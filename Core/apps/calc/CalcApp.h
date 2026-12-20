@@ -1,7 +1,6 @@
 #pragma once
 
 #include <stdbool.h>
-#include "FreeRTOS.h"
 #include "SystemUI.h"
 #include "UICore.h"
 

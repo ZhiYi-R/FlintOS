@@ -4,7 +4,7 @@
 #include "CalcDecimal.h"
 #include "UICore.h"
 #include "UI_Language.h"
-#include "keyboard_gii39.h"
+#include "pal/input.hpp"
 #include <cstdio>
 #include <initializer_list>
 #include <cstring>

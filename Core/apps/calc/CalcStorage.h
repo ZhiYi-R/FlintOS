@@ -1,8 +1,7 @@
 #pragma once
 
 #include <stddef.h>
-
-#include "ff.h"
+#include <stdint.h>
 
 struct CalcStoragePaths {
     const char *primary;
@@ -17,23 +16,23 @@ enum class CalcLoadStatus : unsigned char { Failed, Loaded, Missing };
  * records only on Loaded. CRC fallback may restart the stream. */
 struct CalcStorageReader {
     char *chunk;
-    UINT capacity;
+    uint32_t capacity;
     void *user;
     void (*consume)(void *, const char *, size_t);
 };
 
-CalcLoadStatus calcStorageStream(FIL *file, const CalcStoragePaths &paths,
-                                size_t limit, const CalcStorageReader &reader);
+CalcLoadStatus calcStorageStream(const CalcStoragePaths &paths,
+                                 size_t limit, const CalcStorageReader &reader);
 
 /* Missing means all three paths were absent. On Loaded the caller owns a
  * malloc'ed, NUL-terminated payload; otherwise data is null and size is 0.
  * A failed read never authorizes overwriting a potentially newer snapshot. */
-CalcLoadStatus calcStorageLoad(FIL *file, const CalcStoragePaths &paths, char *&data,
+CalcLoadStatus calcStorageLoad(const CalcStoragePaths &paths, char *&data,
                                size_t capacity, size_t &size);
 
 /* Writes the inactive slot, keeping the newest complete snapshot available.
  * Optional scratch must not alias data. It batches old-slot verification,
  * never bypassing CRC or byte-for-byte comparison. */
-bool calcStorageSave(FIL *file, const CalcStoragePaths &paths, const char *data,
+bool calcStorageSave(const CalcStoragePaths &paths, const char *data,
                      size_t size, size_t max_payload, char *scratch = nullptr,
-                     UINT capacity = 0);
+                     uint32_t capacity = 0);

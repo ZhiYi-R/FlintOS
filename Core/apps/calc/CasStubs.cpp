@@ -13,10 +13,10 @@
 #include <string.h>
 #include <string>
 
-#include "FreeRTOS.h"
-#include "task.h"
-#include "sys_llapi.h"
-#include "ff.h"
+#include "pal/fs.hpp"
+#include "pal/os.hpp"
+#include "pal/power.hpp"
+#include "pal/sysinfo.hpp"
 
 // Must precede giac.h -> first.h, just as in Giac's giacPCH.h.
 // Otherwise mpz_t is declared as GNU GMP here but LibTomMath in the CAS.
@@ -60,10 +60,11 @@ extern "C" const char *cas_console_get(void) {
 extern "C" void giac_ensure_slab_init(void) {
     static bool slab_inited = false;
     if (!slab_inited) {
-        giac::tab16 = (giac::four_int *)0x02000000;   /* 256 * 16 B = 4 KB  */
-        giac::tab24 = (giac::six_int *)0x02001000;    /* 512 * 24 B = 12 KB */
-        giac::tab32 = (giac::eight_int *)0x02004000;  /* 384 * 32 B = 12 KB */
-        giac::tab48 = 0;
+        const auto slab = flint::pal::sysinfo::get_cas_slab();
+        giac::tab16 = (giac::four_int *)slab.tab16;
+        giac::tab24 = (giac::six_int *)slab.tab24;
+        giac::tab32 = (giac::eight_int *)slab.tab32;
+        giac::tab48 = (giac::twelve_int *)slab.tab48;
         slab_inited = true;
     }
 }
@@ -112,12 +113,12 @@ bool back_key_pressed() {
 }
 
 double millis() {
-    return (double)ll_get_time_ms();
+    return (double)flint::pal::os::ticks_ms();
 }
 
 void os_wait_1ms(int ms) {
     if (ms > 0) {
-        vTaskDelay(pdMS_TO_TICKS((uint32_t)ms));
+        flint::pal::os::sleep_ms((uint32_t)ms);
     }
 }
 
@@ -174,7 +175,7 @@ bool os_set_angle_unit(int mode) { (void)mode; return false; }
 int os_get_angle_unit() { return 0; }
 
 int RTC_GetTicks(void) {
-    return (int)ll_rtc_get_sec();
+    return (int)flint::pal::power::rtc_get_sec();
 }
 
 void RTC_SetDateTime(unsigned char *t) {
@@ -189,11 +190,7 @@ int GetKey(int *key) {
 }
 
 bool file_exists(const char *filename) {
-    if (filename == nullptr || filename[0] == '\0') {
-        return false;
-    }
-    FILINFO fno;
-    return (f_stat(filename, &fno) == FR_OK);
+    return flint::pal::fs::exists(filename);
 }
 
 void vGL_putString(int x, int y, const char *s, int fg, int bg, int sz) {
@@ -209,7 +206,7 @@ void vGL_putString(int x, int y, const char *s, int fg, int bg, int sz) {
 namespace giac {
 
 unsigned int rtc_get_tick_ms() {
-    return (unsigned int)ll_get_time_ms();
+    return (unsigned int)flint::pal::os::ticks_ms();
 }
 
 static logo_turtle g_stub_turtle;

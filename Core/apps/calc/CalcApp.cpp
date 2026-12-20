@@ -11,23 +11,16 @@
 #include "CalcNaturalEdit.h"
 #include "CalcPlotProjection.h"
 
-#include "FreeRTOS.h"
-#include "task.h"
-
 #include "SystemConfig.h"
-#include "SystemFs.h"
 #include "SystemUI.h"
 #include "UICore.h"
 #include "UI_Config.h"
 #include "UI_Language.h"
 #include "CalcStorage.h"
-#include "../KeyChars.h"
-#include "sys_llapi.h"
+#include "pal/pal.hpp"
 
 extern "C" {
 void SystemNotifyUserActivity(void);
-void *SystemTryBorrowCasBuffer(size_t bytes);
-void SystemReleaseCasStack(void);
 bool SystemCheckAutoPowerOff(void);
 }
 
@@ -39,11 +32,6 @@ bool SystemCheckAutoPowerOff(void);
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-extern "C" {
-    uint32_t getHeapAllocateSize(void);
-    size_t getTotalHeapCapacity(void);
-}
 
 #ifdef __arm__
 #define CALC_DRAW_FAST __attribute__((target("arm"), optimize("O2")))
@@ -605,7 +593,8 @@ struct CalcState {
     uint32_t last_batt_dv;
     uint32_t last_busy_ms;
     uint8_t busy_anim;
-    int last_ind_mask;
+    flint::pal::display::IndicatorState last_ind;
+    bool last_ind_valid;
 
     enum ToastKind : uint8_t { TOAST_NONE = 0, TOAST_GENERAL, TOAST_PAIR, TOAST_F2D };
     char toast_msg[72];
@@ -688,7 +677,8 @@ struct CalcState {
           last_batt_dv(0xFFFFFFFFU),
           last_busy_ms(0U),
           busy_anim(0U),
-          last_ind_mask(-1),
+          last_ind{},
+          last_ind_valid(false),
           toast_until_ms(0U),
           exit_code(CALC_EXIT_HOME),
           running(true),
@@ -726,8 +716,7 @@ struct CalcState {
  * ============================================================================ */
 
 static void drainKeyFifo() {
-    while (ll_vm_pop_key() != 0xFFFFFFFFU) {
-    }
+    flint::pal::input::drain();
 }
 
 static bool isRepeatableKey(uint32_t key) {
@@ -753,15 +742,24 @@ static void copyStrSafe(char *dst, size_t dst_sz, const char *src) {
 
 static void refreshIndicators(CalcState *st, bool force) {
     if (st == NULL) return;
-    int ind = 0;
-    if (st->shift != 0) ind |= INDICATE_LEFT;
-    if (st->alpha == 1) ind |= INDICATE_A__Z;
-    else if (st->alpha == 2) ind |= INDICATE_a__z;
-    if (st->engine.isBusy()) ind |= INDICATE_BUSY;
+    if constexpr (!flint::pal::caps().has_indicators) {
+        (void)force;
+        st->last_ind = {};
+        st->last_ind_valid = true;
+        return;
+    } else {
+        using namespace flint::pal::display;
+        IndicatorState state{};
+        if (st->shift != 0) state.shift = ShiftState::Primary;
+        if (st->alpha == 1) state.alpha = AlphaState::Upper;
+        else if (st->alpha == 2) state.alpha = AlphaState::Lower;
+        state.busy = st->engine.isBusy();
 
-    if (force || ind != st->last_ind_mask) {
-        st->last_ind_mask = ind;
-        ll_disp_set_indicator(ind, -1);
+        if (force || !st->last_ind_valid || state != st->last_ind) {
+            st->last_ind = state;
+            st->last_ind_valid = true;
+            set_indicators(state);
+        }
     }
 }
 
@@ -927,14 +925,14 @@ static void setToast(CalcState *st, const char *msg) {
                    : (strncmp(msg, "F<>D:", 5) == 0) ? CalcState::TOAST_F2D
                    : CalcState::TOAST_GENERAL;
     copyStrSafe(st->toast_msg, sizeof(st->toast_msg), localizeUiMsg(msg));
-    st->toast_until_ms = ll_get_time_ms() + TOAST_DURATION_MS;
+    st->toast_until_ms = flint::pal::os::ticks_ms() + TOAST_DURATION_MS;
     st->dirty_mask |= CALC_DIRTY_HIST;
 }
 
 static void resetCursorBlink(CalcState *st) {
     if (st == NULL) return;
     st->cursor_visible = true;
-    st->last_blink_ms = ll_get_time_ms();
+    st->last_blink_ms = flint::pal::os::ticks_ms();
 }
 
 static void formatCompactNum(double v, char *out, size_t out_sz) {
@@ -1339,15 +1337,14 @@ static void loadHistory(CalcState *st) {
     // Only used before the first frame. The UI's variable mailbox is idle,
     // and the CAS worker has separate storage. Avoid a second FAT read and
     // a large allocation alongside concurrent variable restoration.
-    FIL file{};
     st->history_io[0] = 0;
     char *chunk = st->history_io;
     static_assert(sizeof(st->vars_list) >= CALC_HIST_LINE_MAX + 1024,
                   "history startup scratch");
     HistoryReader reader{st, chunk + 1024, 0, false};
     const CalcStorageReader stream{chunk, 1024, &reader, HistoryReader::consume};
-    const auto status = SystemFSIsMounted()
-        ? calcStorageStream(&file, CALC_HIST_FILES, CALC_HIST_FILE_MAX, stream)
+    const auto status = flint::pal::fs::is_mounted()
+        ? calcStorageStream(CALC_HIST_FILES, CALC_HIST_FILE_MAX, stream)
         : CalcLoadStatus::Failed;
     if (status == CalcLoadStatus::Loaded && reader.len) HistoryReader::consume(&reader, "\n", 1);
     st->vars_list.count = 0;
@@ -1362,7 +1359,7 @@ static void loadHistory(CalcState *st) {
 }
 
 static void saveHistory(CalcState *st) {
-    if (!st->history_dirty || st->history_read_failed || !SystemFSIsMounted()) return;
+    if (!st->history_dirty || st->history_read_failed || !flint::pal::fs::is_mounted()) return;
     size_t length = 0;
     for (int i = 0; i < st->hist_count; ++i) {
         const CalcHistEntry &e = st->hist[i];
@@ -1370,10 +1367,7 @@ static void saveHistory(CalcState *st) {
         length += 4 + strlen(e.expr) + strlen(e.result) + (*alt ? 1 + strlen(alt) : 0);
     }
     if (length > CALC_HIST_FILE_MAX) return;
-    // Only after CalcEngine::stop has synchronously retired the worker.
-    // The shared stack lease is nonblocking. A competing owner keeps its
-    // lease and we fall back to the previous heap allocation.
-    char *lease = (char *)SystemTryBorrowCasBuffer(length + 1);
+    char *lease = (char *)flint::pal::os::try_borrow_cas_scratch(length + 1);
     char *buf = lease ? lease : (char *)malloc(length + 1);
     if (!buf) return;
     char *p = buf;
@@ -1393,11 +1387,10 @@ static void saveHistory(CalcState *st) {
         if (*alt) field(alt);
         *p++ = '\n';
     }
-    FIL file{};
-    if (calcStorageSave(&file, CALC_HIST_FILES, buf, length, CALC_HIST_FILE_MAX,
+    if (calcStorageSave(CALC_HIST_FILES, buf, length, CALC_HIST_FILE_MAX,
                         st->history_io, 1024))
         st->history_dirty = false;
-    if (lease) SystemReleaseCasStack();
+    if (lease) flint::pal::os::release_cas_scratch();
     else free(buf);
 }
 
@@ -3089,7 +3082,7 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
     if (st->mode == MODE_CALC) {
         /* Right cluster: HH:MM + battery/USB */
         int rx = LCD_PIX_W - 5;
-        uint32_t sec = ll_rtc_get_sec();
+        uint32_t sec = flint::pal::power::rtc_get_sec();
         char hm[8];
         snprintf(hm, sizeof(hm), "%02lu:%02lu",
                  (unsigned long)((sec / 3600U) % 24U),
@@ -3098,19 +3091,21 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
         rx -= hm_w;
         disp->draw_text_raw(rx, 3, 8, UI_COL_WHITE, -1, hm);
 
-        rx -= 6;
-        uint32_t mv = ll_get_bat_voltage();
-        char bat[16];
-        if (mv < 400U) {
-            copyStrSafe(bat, sizeof(bat), "USB");
-        } else {
-            snprintf(bat, sizeof(bat), "%lu.%luV",
-                     (unsigned long)(mv / 1000U),
-                     (unsigned long)((mv % 1000U) / 100U));
+        if constexpr (flint::pal::caps().has_battery) {
+            rx -= 6;
+            uint32_t mv = flint::pal::power::battery_mv();
+            char bat[16];
+            if (mv < 400U) {
+                copyStrSafe(bat, sizeof(bat), "USB");
+            } else {
+                snprintf(bat, sizeof(bat), "%lu.%luV",
+                         (unsigned long)(mv / 1000U),
+                         (unsigned long)((mv % 1000U) / 100U));
+            }
+            int bat_w = disp->measure_text_px(bat, 8);
+            rx -= bat_w;
+            disp->draw_text_raw(rx, 3, 8, UI_COL_PILL_BG, -1, bat);
         }
-        int bat_w = disp->measure_text_px(bat, 8);
-        rx -= bat_w;
-        disp->draw_text_raw(rx, 3, 8, UI_COL_PILL_BG, -1, bat);
 
         int max_left = rx - 4;
 
@@ -4080,7 +4075,7 @@ static void drawCalcHistory(UI_Display *disp, CalcState *st, bool pan_only=false
         drawUiCentered(disp, 28, toast_y + 2, toast_y, 200, UI_COL_INK, -1,
                        ui_tr("Computing... [ON] Cancel", "计算中... 按 [ON] 取消"));
     } else if (st->toast_until_ms != 0U &&
-               (int32_t)(ll_get_time_ms() - st->toast_until_ms) < 0) {
+               (int32_t)(flint::pal::os::ticks_ms() - st->toast_until_ms) < 0) {
         const bool zt = UI_Display::hasNonAscii(st->toast_msg);
         int tw = disp->measure_text_px(st->toast_msg, zt ? 12 : 8) + 14;
         if (tw < 92) tw = 92;
@@ -5604,7 +5599,7 @@ drawPlotCanvas(UI_Display *disp, CalcState *st, bool accelerate=true) {
 
     /* Transient toast on Plot (e.g. Root / Min / Max / Intersect / Slope result) */
     if (!st->plot_pending && st->popup == POPUP_NONE &&
-        st->toast_until_ms != 0U && (int32_t)(ll_get_time_ms() - st->toast_until_ms) < 0) {
+        st->toast_until_ms != 0U && (int32_t)(flint::pal::os::ticks_ms() - st->toast_until_ms) < 0) {
         const bool zt = UI_Display::hasNonAscii(st->toast_msg);
         int tw = disp->measure_text_px(st->toast_msg, zt ? 12 : 8) + 14;
         if (tw < 92) tw = 92;
@@ -6348,7 +6343,7 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap, uint32_t
     }
 
     if (!shifted && alpha != 0) {
-        char ch = mapAlphaChar(key, (alpha == 1));
+        char ch = flint::pal::keymap::alpha_char(key, (alpha == 1));
         if (ch != 0) {
             if (len + 1U >= cap) { setToast(st, "Field full"); return true; }
             buf[len] = ch;
@@ -6357,14 +6352,16 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap, uint32_t
         }
     }
 
+    using flint::pal::keymap::CalcAction;
+    const CalcAction act = flint::pal::keymap::calc_action(key, shifted);
     const char *ins = NULL;
     if (shifted) {
-        switch (key) {
-        case KEY_3:      ins = "pi"; break;
-        case KEY_XTPHIN: ins = "e"; break;
-        case KEY_X2:     ins = "sqrt("; break;
-        case KEY_2:      ins = "i"; break;
-        default:         break;
+        switch (act) {
+        case CalcAction::ConstPi:    ins = "pi"; break;
+        case CalcAction::ConstE:     ins = "e"; break;
+        case CalcAction::Sqrt:       ins = "sqrt("; break;
+        case CalcAction::ConstImagI: ins = "i"; break;
+        default:                     break;
         }
         if (ins != NULL) {
             st->shift = 0;
@@ -6372,29 +6369,29 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap, uint32_t
             return false;
         }
     } else {
-        switch (key) {
-        case KEY_0:              ins = "0"; break;
-        case KEY_1:              ins = "1"; break;
-        case KEY_2:              ins = "2"; break;
-        case KEY_3:              ins = "3"; break;
-        case KEY_4:              ins = "4"; break;
-        case KEY_5:              ins = "5"; break;
-        case KEY_6:              ins = "6"; break;
-        case KEY_7:              ins = "7"; break;
-        case KEY_8:              ins = "8"; break;
-        case KEY_9:              ins = "9"; break;
-        case KEY_DOT:            ins = "."; break;
-        case KEY_NEGATIVE:       ins = "-"; break;
-        case KEY_SUBTRACTION:    ins = "-"; break;
-        case KEY_PLUS:           ins = "+"; break;
-        case KEY_MULTIPLICATION: ins = "*"; break;
-        case KEY_DIVISION:       ins = "/"; break;
-        case KEY_ABC:            ins = "/"; break;
-        case KEY_XY:             ins = "^"; break;
-        case KEY_LEFTBRACKET:    ins = "("; break;
-        case KEY_RIGHTBRACKET:   ins = ")"; break;
-        case KEY_XTPHIN:         ins = "x"; break;
-        default:                 return false;
+        switch (act) {
+        case CalcAction::Digit0:   ins = "0"; break;
+        case CalcAction::Digit1:   ins = "1"; break;
+        case CalcAction::Digit2:   ins = "2"; break;
+        case CalcAction::Digit3:   ins = "3"; break;
+        case CalcAction::Digit4:   ins = "4"; break;
+        case CalcAction::Digit5:   ins = "5"; break;
+        case CalcAction::Digit6:   ins = "6"; break;
+        case CalcAction::Digit7:   ins = "7"; break;
+        case CalcAction::Digit8:   ins = "8"; break;
+        case CalcAction::Digit9:   ins = "9"; break;
+        case CalcAction::Dot:      ins = "."; break;
+        case CalcAction::Negate:   ins = "-"; break;
+        case CalcAction::Sub:      ins = "-"; break;
+        case CalcAction::Add:      ins = "+"; break;
+        case CalcAction::Mul:      ins = "*"; break;
+        case CalcAction::Div:      ins = "/"; break;
+        case CalcAction::Fraction: ins = "/"; break;
+        case CalcAction::Power:    ins = "^"; break;
+        case CalcAction::LParen:   ins = "("; break;
+        case CalcAction::RParen:   ins = ")"; break;
+        case CalcAction::VarX:     ins = "x"; break;
+        default:                   return false;
         }
     }
 
@@ -6413,28 +6410,30 @@ static bool handleEeCellInput(CalcState *st, char *buf, size_t cap, uint32_t key
     size_t len = strlen(buf);
     const char *extra = NULL;
 
+    using flint::pal::keymap::CalcAction;
+    const CalcAction act = flint::pal::keymap::calc_action(key, shifted);
     if (shifted) {
-        switch (key) {
-        case KEY_DOT:  extra = "="; break;
-        case KEY_5:    extra = "["; break;
-        case KEY_6:    extra = "]"; break;
-        case KEY_LN:   extra = "exp("; break;
-        case KEY_8:    extra = "'"; break;
-        default:       break;
+        switch (act) {
+        case CalcAction::Equal:    extra = "="; break;
+        case CalcAction::LBracket: extra = "["; break;
+        case CalcAction::RBracket: extra = "]"; break;
+        case CalcAction::Exp:      extra = "exp("; break;
+        case CalcAction::LBrace:   extra = "'"; break;
+        default:                   break;
         }
         if (extra != NULL) {
             st->shift = 0;
         }
     } else if (st->alpha == 0) {
-        switch (key) {
-        case KEY_COMMA: extra = ","; break;
-        case KEY_SIN:   extra = "sin("; break;
-        case KEY_COS:   extra = "cos("; break;
-        case KEY_TAN:   extra = "tan("; break;
-        case KEY_LN:    extra = "ln("; break;
-        case KEY_LOG:   extra = "log10("; break;
-        case KEY_X2:    extra = "^2"; break;
-        default:        break;
+        switch (act) {
+        case CalcAction::Comma:  extra = ","; break;
+        case CalcAction::Sin:    extra = "sin("; break;
+        case CalcAction::Cos:    extra = "cos("; break;
+        case CalcAction::Tan:    extra = "tan("; break;
+        case CalcAction::Ln:     extra = "ln("; break;
+        case CalcAction::Log10:  extra = "log10("; break;
+        case CalcAction::Square: extra = "^2"; break;
+        default:                 break;
         }
     }
     if (extra != NULL) {
@@ -6486,7 +6485,7 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
 
     /* Sticky ALPHA mode (when not overridden by one-shot SHIFT) */
     if (!shifted && st->alpha != 0) {
-        char ch = mapAlphaChar(key, (st->alpha == 1));
+        char ch = flint::pal::keymap::alpha_char(key, (st->alpha == 1));
         if (ch != 0) {
             char tmp[2] = { ch, '\0' };
             if (!editorInsert(ed, tmp, 0, vis_chars)) setToast(st, "Editor full");
@@ -6494,35 +6493,37 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         }
     }
 
+    using flint::pal::keymap::CalcAction;
+    const CalcAction act = flint::pal::keymap::calc_action(key, shifted);
     const char *ins = NULL;
     int back = 0;
     bool auto_ans = false;
 
     if (shifted) {
-        if (key == KEY_VARS) {
+        if (act == CalcAction::OpenChars) {
             openCharsPopup(st);
             return true;
         }
-        if (key == KEY_MATH) {
+        if (act == CalcAction::OpenCas) {
             st->shift = 0;
             st->popup = POPUP_CAS;
             st->popup_sel = 0;
             st->dirty_mask = CALC_DIRTY_FULL;
             return true;
         }
-        if (key == KEY_4 && ed == &st->editor) {
+        if (act == CalcAction::OpenMatrixGrid && ed == &st->editor) {
             openGrid(st, true);
             return true;
         }
-        if (key == KEY_7 && ed == &st->editor) {
+        if (act == CalcAction::OpenListGrid && ed == &st->editor) {
             openGrid(st, false);
             return true;
         }
-        if (key == KEY_0 && ed == &st->editor) {
+        if (act == CalcAction::OpenHelp && ed == &st->editor) {
             openHelpPopup(st);
             return true;
         }
-        if (key == KEY_LEFTBRACKET) { /* SHIFT+( = Copy */
+        if (act == CalcAction::Copy) { /* Copy */
             st->shift = 0;
             if (ed->len > 0) {
                 copyStrSafe(st->clipboard, sizeof(st->clipboard), ed->buf);
@@ -6541,7 +6542,7 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
             st->dirty_mask |= CALC_DIRTY_TOP;
             return true;
         }
-        if (key == KEY_RIGHTBRACKET) { /* SHIFT+) = Paste */
+        if (act == CalcAction::Paste) { /* Paste */
             st->shift = 0;
             if (st->clipboard[0] != '\0') {
                 if (!editorInsert(ed, st->clipboard, 0, vis_chars)) setToast(st, "Editor full");
@@ -6551,10 +6552,12 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
             st->dirty_mask |= CALC_DIRTY_TOP;
             return true;
         }
-        if (key == KEY_COMMA) { /* SHIFT+, = Mem */
+        if (act == CalcAction::ShowMem) { /* Mem */
             st->shift = 0;
-            uint32_t used_kb = getHeapAllocateSize() / 1024U;
-            uint32_t tot_kb = (uint32_t)(getTotalHeapCapacity() / 1024U);
+            flint::pal::sysinfo::MemStats ms{};
+            flint::pal::sysinfo::get_mem_stats(ms);
+            uint32_t used_kb = ms.heap_used_bytes / 1024U;
+            uint32_t tot_kb = ms.heap_total_bytes / 1024U;
             uint32_t free_kb = (tot_kb > used_kb) ? (tot_kb - used_kb) : 0U;
             snprintf(st->scratch, sizeof(st->scratch),
                      ui_tr("RAM free: %lu/%lu KB", "剩余内存: %lu/%lu KB"),
@@ -6564,31 +6567,31 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
             return true;
         }
 
-        switch (key) {
-        case KEY_X2:             ins = "sqrt()";      back = 1; break;
-        case KEY_XY:             ins = "^(1/)";       back = 1; break;
-        case KEY_SIN:            ins = "asin()";      back = 1; break;
-        case KEY_COS:            ins = "acos()";      back = 1; break;
-        case KEY_TAN:            ins = "atan()";      back = 1; break;
-        case KEY_LN:             ins = "exp()";       back = 1; break;
-        case KEY_LOG:            ins = "10^()";       back = 1; break;
-        case KEY_XTPHIN:         ins = "e";           break;
-        case KEY_ABC:            ins = "*pi/180";     break;
-        case KEY_NEGATIVE:       ins = "abs()";       back = 1; break;
-        case KEY_DOT:            ins = "=";           break;
-        case KEY_PLUS:           ins = kFuncTemplates[6].text; back = kFuncTemplates[6].cursor_back; break;
-        case KEY_SUBTRACTION:    ins = "|_";          break;
-        case KEY_MULTIPLICATION: ins = "!";           break;
-        case KEY_DIVISION:       ins = "^(-1)";       break;
-        case KEY_1:              ins = ":=";          break;
-        case KEY_2:              ins = "i";           break;
-        case KEY_3:              ins = "pi";          break;
-        case KEY_5:              ins = "[";           break;
-        case KEY_6:              ins = "]";           break;
-        case KEY_8:              ins = "{";           break;
-        case KEY_9:              ins = "}";           break;
-        case KEY_ENTER:          ins = "ans";         break;
-        default:                 break;
+        switch (act) {
+        case CalcAction::Sqrt:       ins = "sqrt()";      back = 1; break;
+        case CalcAction::NthRoot:    ins = "^(1/)";       back = 1; break;
+        case CalcAction::Asin:       ins = "asin()";      back = 1; break;
+        case CalcAction::Acos:       ins = "acos()";      back = 1; break;
+        case CalcAction::Atan:       ins = "atan()";      back = 1; break;
+        case CalcAction::Exp:        ins = "exp()";       back = 1; break;
+        case CalcAction::Pow10:      ins = "10^()";       back = 1; break;
+        case CalcAction::ConstE:     ins = "e";           break;
+        case CalcAction::DegToRad:   ins = "*pi/180";     break;
+        case CalcAction::Abs:        ins = "abs()";       back = 1; break;
+        case CalcAction::Equal:      ins = "=";           break;
+        case CalcAction::Sum:        ins = kFuncTemplates[6].text; back = kFuncTemplates[6].cursor_back; break;
+        case CalcAction::Angle:      ins = "|_";          break;
+        case CalcAction::Factorial:  ins = "!";           break;
+        case CalcAction::Reciprocal: ins = "^(-1)";       break;
+        case CalcAction::Assign:     ins = ":=";          break;
+        case CalcAction::ConstImagI: ins = "i";           break;
+        case CalcAction::ConstPi:    ins = "pi";          break;
+        case CalcAction::LBracket:   ins = "[";           break;
+        case CalcAction::RBracket:   ins = "]";           break;
+        case CalcAction::LBrace:     ins = "{";           break;
+        case CalcAction::RBrace:     ins = "}";           break;
+        case CalcAction::Ans:        ins = "ans";         break;
+        default:                     break;
         }
         if (ins != NULL) {
             st->shift = 0;
@@ -6598,41 +6601,41 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         return false;
     }
 
-    if (key == KEY_ABC && ed == &st->editor && ed->len == 0 && allow_auto_ans) {
+    if (act == CalcAction::Fraction && ed == &st->editor && ed->len == 0 && allow_auto_ans) {
         handleResultView(st);
         return true;
     }
 
-    switch (key) {
-    case KEY_0:              ins = "0"; break;
-    case KEY_1:              ins = "1"; break;
-    case KEY_2:              ins = "2"; break;
-    case KEY_3:              ins = "3"; break;
-    case KEY_4:              ins = "4"; break;
-    case KEY_5:              ins = "5"; break;
-    case KEY_6:              ins = "6"; break;
-    case KEY_7:              ins = "7"; break;
-    case KEY_8:              ins = "8"; break;
-    case KEY_9:              ins = "9"; break;
-    case KEY_DOT:            ins = "."; break;
-    case KEY_COMMA:          ins = ","; break;
-    case KEY_LEFTBRACKET:    ins = "("; break;
-    case KEY_RIGHTBRACKET:   ins = ")"; break;
-    case KEY_PLUS:           ins = "+"; auto_ans = true; break;
-    case KEY_SUBTRACTION:    ins = "-"; auto_ans = true; break;
-    case KEY_MULTIPLICATION: ins = "*"; auto_ans = true; break;
-    case KEY_DIVISION:       ins = "/"; auto_ans = true; break;
-    case KEY_ABC:            ins = "/"; break;
-    case KEY_X2:             ins = "^2"; auto_ans = true; break;
-    case KEY_XY:             ins = "^";  auto_ans = true; break;
-    case KEY_SIN:            ins = "sin()";   back = 1; break;
-    case KEY_COS:            ins = "cos()";   back = 1; break;
-    case KEY_TAN:            ins = "tan()";   back = 1; break;
-    case KEY_LN:             ins = "ln()";    back = 1; break;
-    case KEY_LOG:            ins = "log10()"; back = 1; break;
-    case KEY_XTPHIN:         ins = "x"; break;
-    case KEY_NEGATIVE:       ins = "-"; break;
-    default:                 return false;
+    switch (act) {
+    case CalcAction::Digit0:   ins = "0"; break;
+    case CalcAction::Digit1:   ins = "1"; break;
+    case CalcAction::Digit2:   ins = "2"; break;
+    case CalcAction::Digit3:   ins = "3"; break;
+    case CalcAction::Digit4:   ins = "4"; break;
+    case CalcAction::Digit5:   ins = "5"; break;
+    case CalcAction::Digit6:   ins = "6"; break;
+    case CalcAction::Digit7:   ins = "7"; break;
+    case CalcAction::Digit8:   ins = "8"; break;
+    case CalcAction::Digit9:   ins = "9"; break;
+    case CalcAction::Dot:      ins = "."; break;
+    case CalcAction::Comma:    ins = ","; break;
+    case CalcAction::LParen:   ins = "("; break;
+    case CalcAction::RParen:   ins = ")"; break;
+    case CalcAction::Add:      ins = "+"; auto_ans = true; break;
+    case CalcAction::Sub:      ins = "-"; auto_ans = true; break;
+    case CalcAction::Mul:      ins = "*"; auto_ans = true; break;
+    case CalcAction::Div:      ins = "/"; auto_ans = true; break;
+    case CalcAction::Fraction: ins = "/"; break;
+    case CalcAction::Square:   ins = "^2"; auto_ans = true; break;
+    case CalcAction::Power:    ins = "^";  auto_ans = true; break;
+    case CalcAction::Sin:      ins = "sin()";   back = 1; break;
+    case CalcAction::Cos:      ins = "cos()";   back = 1; break;
+    case CalcAction::Tan:      ins = "tan()";   back = 1; break;
+    case CalcAction::Ln:       ins = "ln()";    back = 1; break;
+    case CalcAction::Log10:    ins = "log10()"; back = 1; break;
+    case CalcAction::VarX:     ins = "x"; break;
+    case CalcAction::Negate:   ins = "-"; break;
+    default:                   return false;
     }
 
     if (auto_ans && allow_auto_ans && ed->len == 0 && st->engine.hasAnswer()) {
@@ -6677,7 +6680,7 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
     }
 
     if (!shifted && st->alpha != 0) {
-        char ch = mapAlphaChar(key, (st->alpha == 1));
+        char ch = flint::pal::keymap::alpha_char(key, (st->alpha == 1));
         if (ch != 0) {
             if (!nat.insertChar(ch)) setToast(st, "Editor full");
             else syncNatToLinear(st);
@@ -6685,19 +6688,22 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
         }
     }
 
+    using flint::pal::keymap::CalcAction;
+    const CalcAction act = flint::pal::keymap::calc_action(key, shifted);
+
     if (shifted) {
-        if (key == KEY_VARS) { openCharsPopup(st); return true; }
-        if (key == KEY_MATH) {
+        if (act == CalcAction::OpenChars) { openCharsPopup(st); return true; }
+        if (act == CalcAction::OpenCas) {
             st->shift = 0;
             st->popup = POPUP_CAS;
             st->popup_sel = 0;
             st->dirty_mask = CALC_DIRTY_FULL;
             return true;
         }
-        if (key == KEY_4) { openGrid(st, true); return true; }
-        if (key == KEY_7) { openGrid(st, false); return true; }
-        if (key == KEY_0) { openHelpPopup(st); return true; }
-        if (key == KEY_LEFTBRACKET) { /* SHIFT+( = Copy */
+        if (act == CalcAction::OpenMatrixGrid) { openGrid(st, true); return true; }
+        if (act == CalcAction::OpenListGrid) { openGrid(st, false); return true; }
+        if (act == CalcAction::OpenHelp) { openHelpPopup(st); return true; }
+        if (act == CalcAction::Copy) { /* Copy */
             st->shift = 0;
             syncNatToLinear(st);
             if (st->editor.len > 0) {
@@ -6717,7 +6723,7 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
             st->dirty_mask |= CALC_DIRTY_TOP;
             return true;
         }
-        if (key == KEY_RIGHTBRACKET) { /* SHIFT+) = Paste */
+        if (act == CalcAction::Paste) { /* Paste */
             st->shift = 0;
             if (st->clipboard[0] != '\0') {
                 if (!insertMainEditorParsed(st, st->clipboard)) setToast(st, "Editor full");
@@ -6727,10 +6733,12 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
             st->dirty_mask |= CALC_DIRTY_TOP;
             return true;
         }
-        if (key == KEY_COMMA) {
+        if (act == CalcAction::ShowMem) {
             st->shift = 0;
-            uint32_t used_kb = getHeapAllocateSize() / 1024U;
-            uint32_t tot_kb = (uint32_t)(getTotalHeapCapacity() / 1024U);
+            flint::pal::sysinfo::MemStats ms{};
+            flint::pal::sysinfo::get_mem_stats(ms);
+            uint32_t used_kb = ms.heap_used_bytes / 1024U;
+            uint32_t tot_kb = ms.heap_total_bytes / 1024U;
             uint32_t free_kb = (tot_kb > used_kb) ? (tot_kb - used_kb) : 0U;
             snprintf(st->scratch, sizeof(st->scratch),
                      ui_tr("RAM free: %lu/%lu KB", "剩余内存: %lu/%lu KB"),
@@ -6742,32 +6750,32 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
 
         bool handled = true;
         bool ok = true;
-        switch (key) {
-        case KEY_X2:             ok = nat.insertSqrt(); break;
-        case KEY_XY:             ok = nat.insertNthRoot(true); break;
-        case KEY_SIN:            ok = nat.insertFunction("asin"); break;
-        case KEY_COS:            ok = nat.insertFunction("acos"); break;
-        case KEY_TAN:            ok = nat.insertFunction("atan"); break;
-        case KEY_LN:             ok = nat.insertChar('e') && nat.insertSuperscript(NULL); break;
-        case KEY_LOG:            ok = nat.insertText("10") && nat.insertSuperscript(NULL); break;
-        case KEY_XTPHIN:         ok = nat.insertChar('e'); break;
-        case KEY_ABC:            ok = nat.insertChar('*') && nat.insertSym(NAT_SYM_PI) &&
-                                      nat.insertFraction(true) && nat.insertText("180"); break;
-        case KEY_NEGATIVE:       ok = nat.insertAbs(); break;
-        case KEY_DOT:            ok = nat.insertChar('='); break;
-        case KEY_PLUS:           ok = nat.insertSum(true); break;
-        case KEY_SUBTRACTION:    ok = nat.insertSym(NAT_SYM_ANGLE); break;
-        case KEY_MULTIPLICATION: ok = nat.insertChar('!'); break;
-        case KEY_DIVISION:       ok = nat.insertSuperscript("-1"); break;
-        case KEY_1:              ok = nat.insertSym(NAT_SYM_ASSIGN); break;
-        case KEY_2:              ok = nat.insertChar('i'); break;
-        case KEY_3:              ok = nat.insertSym(NAT_SYM_PI); break;
-        case KEY_5:              ok = nat.insertParen(1); break;
-        case KEY_6:              nat.closeParen(1); break;
-        case KEY_8:              ok = nat.insertParen(2); break;
-        case KEY_9:              nat.closeParen(2); break;
-        case KEY_ENTER:          ok = nat.insertText("ans"); break;
-        default:                 handled = false; break;
+        switch (act) {
+        case CalcAction::Sqrt:       ok = nat.insertSqrt(); break;
+        case CalcAction::NthRoot:    ok = nat.insertNthRoot(true); break;
+        case CalcAction::Asin:       ok = nat.insertFunction("asin"); break;
+        case CalcAction::Acos:       ok = nat.insertFunction("acos"); break;
+        case CalcAction::Atan:       ok = nat.insertFunction("atan"); break;
+        case CalcAction::Exp:        ok = nat.insertChar('e') && nat.insertSuperscript(NULL); break;
+        case CalcAction::Pow10:      ok = nat.insertText("10") && nat.insertSuperscript(NULL); break;
+        case CalcAction::ConstE:     ok = nat.insertChar('e'); break;
+        case CalcAction::DegToRad:   ok = nat.insertChar('*') && nat.insertSym(NAT_SYM_PI) &&
+                                          nat.insertFraction(true) && nat.insertText("180"); break;
+        case CalcAction::Abs:        ok = nat.insertAbs(); break;
+        case CalcAction::Equal:      ok = nat.insertChar('='); break;
+        case CalcAction::Sum:        ok = nat.insertSum(true); break;
+        case CalcAction::Angle:      ok = nat.insertSym(NAT_SYM_ANGLE); break;
+        case CalcAction::Factorial:  ok = nat.insertChar('!'); break;
+        case CalcAction::Reciprocal: ok = nat.insertSuperscript("-1"); break;
+        case CalcAction::Assign:     ok = nat.insertSym(NAT_SYM_ASSIGN); break;
+        case CalcAction::ConstImagI: ok = nat.insertChar('i'); break;
+        case CalcAction::ConstPi:    ok = nat.insertSym(NAT_SYM_PI); break;
+        case CalcAction::LBracket:   ok = nat.insertParen(1); break;
+        case CalcAction::RBracket:   nat.closeParen(1); break;
+        case CalcAction::LBrace:     ok = nat.insertParen(2); break;
+        case CalcAction::RBrace:     nat.closeParen(2); break;
+        case CalcAction::Ans:        ok = nat.insertText("ans"); break;
+        default:                     handled = false; break;
         }
         if (handled) {
             st->shift = 0;
@@ -6778,48 +6786,48 @@ static bool handleNaturalKey(CalcState *st, uint32_t key, bool allow_auto_ans) {
         return false;
     }
 
-    if (key == KEY_ABC && nat.isEmpty() && allow_auto_ans) {
+    if (act == CalcAction::Fraction && nat.isEmpty() && allow_auto_ans) {
         handleResultView(st);
         return true;
     }
 
-    bool auto_ans = (key == KEY_PLUS || key == KEY_SUBTRACTION || key == KEY_MULTIPLICATION ||
-                     key == KEY_DIVISION || key == KEY_X2 || key == KEY_XY);
+    bool auto_ans = (act == CalcAction::Add || act == CalcAction::Sub || act == CalcAction::Mul ||
+                     act == CalcAction::Div || act == CalcAction::Square || act == CalcAction::Power);
     if (auto_ans && allow_auto_ans && nat.isEmpty() && st->engine.hasAnswer()) {
         (void)nat.insertText("ans");
     }
 
     bool ok = true;
-    switch (key) {
-    case KEY_0:              ok = nat.insertChar('0'); break;
-    case KEY_1:              ok = nat.insertChar('1'); break;
-    case KEY_2:              ok = nat.insertChar('2'); break;
-    case KEY_3:              ok = nat.insertChar('3'); break;
-    case KEY_4:              ok = nat.insertChar('4'); break;
-    case KEY_5:              ok = nat.insertChar('5'); break;
-    case KEY_6:              ok = nat.insertChar('6'); break;
-    case KEY_7:              ok = nat.insertChar('7'); break;
-    case KEY_8:              ok = nat.insertChar('8'); break;
-    case KEY_9:              ok = nat.insertChar('9'); break;
-    case KEY_DOT:            ok = nat.insertChar('.'); break;
-    case KEY_COMMA:          ok = nat.insertChar(','); break;
-    case KEY_LEFTBRACKET:    ok = nat.insertParen(0); break;
-    case KEY_RIGHTBRACKET:   nat.closeParen(0); break;
-    case KEY_PLUS:           ok = nat.insertChar('+'); break;
-    case KEY_SUBTRACTION:    ok = nat.insertChar('-'); break;
-    case KEY_MULTIPLICATION: ok = nat.insertChar('*'); break;
-    case KEY_DIVISION:       ok = nat.insertFraction(true); break;
-    case KEY_ABC:            ok = nat.insertFraction(true); break;
-    case KEY_X2:             ok = nat.insertSuperscript("2"); break;
-    case KEY_XY:             ok = nat.insertSuperscript(NULL); break;
-    case KEY_SIN:            ok = nat.insertFunction("sin"); break;
-    case KEY_COS:            ok = nat.insertFunction("cos"); break;
-    case KEY_TAN:            ok = nat.insertFunction("tan"); break;
-    case KEY_LN:             ok = nat.insertFunction("ln"); break;
-    case KEY_LOG:            ok = nat.insertFunction("log10"); break;
-    case KEY_XTPHIN:         ok = nat.insertChar('x'); break;
-    case KEY_NEGATIVE:       ok = nat.insertChar('-'); break;
-    default:                 return false;
+    switch (act) {
+    case CalcAction::Digit0:   ok = nat.insertChar('0'); break;
+    case CalcAction::Digit1:   ok = nat.insertChar('1'); break;
+    case CalcAction::Digit2:   ok = nat.insertChar('2'); break;
+    case CalcAction::Digit3:   ok = nat.insertChar('3'); break;
+    case CalcAction::Digit4:   ok = nat.insertChar('4'); break;
+    case CalcAction::Digit5:   ok = nat.insertChar('5'); break;
+    case CalcAction::Digit6:   ok = nat.insertChar('6'); break;
+    case CalcAction::Digit7:   ok = nat.insertChar('7'); break;
+    case CalcAction::Digit8:   ok = nat.insertChar('8'); break;
+    case CalcAction::Digit9:   ok = nat.insertChar('9'); break;
+    case CalcAction::Dot:      ok = nat.insertChar('.'); break;
+    case CalcAction::Comma:    ok = nat.insertChar(','); break;
+    case CalcAction::LParen:   ok = nat.insertParen(0); break;
+    case CalcAction::RParen:   nat.closeParen(0); break;
+    case CalcAction::Add:      ok = nat.insertChar('+'); break;
+    case CalcAction::Sub:      ok = nat.insertChar('-'); break;
+    case CalcAction::Mul:      ok = nat.insertChar('*'); break;
+    case CalcAction::Div:      ok = nat.insertFraction(true); break;
+    case CalcAction::Fraction: ok = nat.insertFraction(true); break;
+    case CalcAction::Square:   ok = nat.insertSuperscript("2"); break;
+    case CalcAction::Power:    ok = nat.insertSuperscript(NULL); break;
+    case CalcAction::Sin:      ok = nat.insertFunction("sin"); break;
+    case CalcAction::Cos:      ok = nat.insertFunction("cos"); break;
+    case CalcAction::Tan:      ok = nat.insertFunction("tan"); break;
+    case CalcAction::Ln:       ok = nat.insertFunction("ln"); break;
+    case CalcAction::Log10:    ok = nat.insertFunction("log10"); break;
+    case CalcAction::VarX:     ok = nat.insertChar('x'); break;
+    case CalcAction::Negate:   ok = nat.insertChar('-'); break;
+    default:                   return false;
     }
 
     if (!ok) setToast(st, "Editor full");
@@ -7395,7 +7403,8 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             return;
         }
         if (sp->editing_tf) {
-            if (key == KEY_XTPHIN && st->shift == 0 && st->alpha == 0) {
+            if (flint::pal::keymap::calc_action(key, false) == flint::pal::keymap::CalcAction::VarX &&
+                st->shift == 0 && st->alpha == 0) {
                 size_t len = strlen(sp->edit_buf);
                 if (len + 1U < sizeof(sp->edit_buf)) {
                     sp->edit_buf[len] = 's';
@@ -7496,7 +7505,7 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             }
             return;
         }
-        char ch = mapAlphaChar(key, false);
+        char ch = flint::pal::keymap::alpha_char(key, false);
         if (ch >= 'a' && ch <= 'z' && st->ee.query_len + 1 < (int)sizeof(st->ee.query)) {
             st->ee.query[st->ee.query_len++] = ch;
             st->ee.query[st->ee.query_len] = '\0';
@@ -7835,7 +7844,7 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
                 if (c < 20) c = 20;
                 if (c > 110) c = 110;
                 config_set_contrast(c);
-                ll_disp_set_contrast((uint32_t)c);
+                flint::pal::display::set_contrast((uint32_t)c);
                 break;
             }
             case MODE_NOTATION:
@@ -8065,7 +8074,7 @@ static void handlePopupKey(CalcState *st, uint32_t key) {
             return;
         }
         /* Direct letter typing filters catalog without needing ALPHA toggle */
-        char ch = mapAlphaChar(key, false);
+        char ch = flint::pal::keymap::alpha_char(key, false);
         if (ch >= 'a' && ch <= 'z' && st->cat_query_len + 1 < (int)sizeof(st->cat_query)) {
             st->cat_query[st->cat_query_len++] = ch;
             st->cat_query[st->cat_query_len] = '\0';
@@ -8443,7 +8452,7 @@ static void handlePlotKey(CalcState *st, uint32_t key, bool is_repeat) {
     }
 
     /* Normal Plot navigation / controls */
-    bool shifted = (st->shift != 0) || (is_repeat && ll_vm_is_key_down(KEY_SHIFT) != 0U);
+    bool shifted = (st->shift != 0) || (is_repeat && flint::pal::input::is_key_down(KEY_SHIFT));
     if (st->shift != 0) {
         st->shift = 0;
     }
@@ -9564,7 +9573,7 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     if (raw == NULL) {
         UI_Modal::drawCard(disp, UI_APP_CALC, ui_tr("Out of memory", "内存不足"),
                            ui_tr("Returning...", "正在返回..."));
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        flint::pal::os::sleep_ms(1000);
         return CALC_EXIT_HOME;
     }
 
@@ -9579,7 +9588,7 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
         UI_Modal::drawCard(disp, UI_APP_CALC,
                            ui_tr("CAS worker failed to start", "CAS 工作线程启动失败"),
                            ui_tr("Returning...", "正在返回..."));
-        vTaskDelay(pdMS_TO_TICKS(1200));
+        flint::pal::os::sleep_ms(1200);
         st->~CalcState();
         free(st);
         return CALC_EXIT_HOME;
@@ -9588,13 +9597,15 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     loadHistory(st);
     drainKeyFifo();
 
-    st->last_sec = ll_rtc_get_sec();
+    st->last_sec = flint::pal::power::rtc_get_sec();
     st->last_hm = (st->last_sec / 60U) % 1440U;
-    {
-        uint32_t mv = ll_get_bat_voltage();
+    if constexpr (flint::pal::caps().has_battery) {
+        uint32_t mv = flint::pal::power::battery_mv();
         st->last_batt_dv = (mv < 400U) ? 0U : (mv / 100U);
+    } else {
+        st->last_batt_dv = 0U;
     }
-    st->last_blink_ms = ll_get_time_ms();
+    st->last_blink_ms = flint::pal::os::ticks_ms();
     st->last_busy_ms = st->last_blink_ms;
 
     refreshIndicators(st, true);
@@ -9604,20 +9615,24 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
     uint32_t next_repeat_ms = 0U;
 
     while (st->running) {
-        SystemUICheckSuspendPoint();
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) {
+            st->exit_code = CALC_EXIT_SHUTDOWN;
+            st->running = false;
+            break;
+        }
+        flint::pal::os::check_ui_suspend_point();
         if (!st->engine.isRunning()) {
             UI_Modal::drawCard(disp, UI_APP_CALC, ui_tr("CAS unavailable", "CAS 不可用"),
                                ui_tr("Returning...", "正在返回..."));
-            vTaskDelay(pdMS_TO_TICKS(1200));
+            flint::pal::os::sleep_ms(1200);
             break;
         }
 
-        /* Drain FIFO key events */
-        uint32_t ev;
-        while (st->running && (ev = ll_vm_pop_key()) != 0xFFFFFFFFU) {
-            uint32_t press = ev >> 16;
-            uint32_t key = ev & 0xFFFFU;
-            if (press != 0U) {
+        flint::pal::KeyEvent kev{};
+        while (st->running && flint::pal::input::pop_event(kev)) {
+            uint32_t key = static_cast<uint32_t>(kev.key);
+            if (kev.pressed) {
                 if (((gridPopup(st->popup) && st->grid.pending) ||
                      (st->popup == POPUP_INTEGRAL && st->follow_root)) && !st->engine.isBusy())
                     pollEngineResults(st);
@@ -9632,7 +9647,7 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
                     st->popup == prev_popup &&
                     st->plot_editing_fx == prev_plot_ed) {
                     held_key = key;
-                    next_repeat_ms = ll_get_time_ms() + KEY_REPEAT_DELAY_MS;
+                    next_repeat_ms = flint::pal::os::ticks_ms() + KEY_REPEAT_DELAY_MS;
                 } else {
                     held_key = 0xFFFFU;
                 }
@@ -9645,10 +9660,9 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
 
         if (!st->running) break;
 
-        /* Smooth key-repeat (260 ms initial delay, 45 ms repeat cadence) */
         if (held_key != 0xFFFFU) {
-            if (ll_vm_is_key_down(held_key) != 0U) {
-                uint32_t now = ll_get_time_ms();
+            if (flint::pal::input::is_key_down(held_key)) {
+                uint32_t now = flint::pal::os::ticks_ms();
                 if ((int32_t)(now - next_repeat_ms) >= 0) {
                     next_repeat_ms = now + KEY_REPEAT_RATE_MS;
                     dispatchKey(st, held_key, true);
@@ -9660,23 +9674,20 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
 
         if (!st->running) break;
 
-        /* Poll async CAS / Plot worker results */
         pollEngineResults(st);
         if (st->home_wait) {
             if (!st->eval_pending) break;
-            vTaskDelay(pdMS_TO_TICKS(10));
+            flint::pal::os::sleep_ms(10);
             continue;
         }
 
-        uint32_t now_ms = ll_get_time_ms();
+        uint32_t now_ms = flint::pal::os::ticks_ms();
 
-        /* Expire transient toast */
         if (st->toast_until_ms != 0U && (int32_t)(now_ms - st->toast_until_ms) >= 0) {
             st->toast_until_ms = 0U;
             st->dirty_mask |= CALC_DIRTY_HIST;
         }
 
-        /* Busy indicator animation (4 Hz, TopBar-only 14-row redraw to avoid VRAM thrashing) */
         if (st->engine.isBusy()) {
             if ((uint32_t)(now_ms - st->last_busy_ms) >= BUSY_ANIM_MS) {
                 st->last_busy_ms = now_ms;
@@ -9685,8 +9696,6 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
             }
         }
 
-        // Blink through the regular dirty path even if a top-bar update is
-        // already pending: the software and visible cursor must stay in sync.
         bool has_cursor =
             ((st->mode == MODE_CALC && st->hist_focus < 0 && st->popup == POPUP_NONE &&
               !st->engine.isBusy()) ||
@@ -9697,8 +9706,7 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
             st->dirty_mask |= CALC_DIRTY_ED;
         }
 
-        /* 1 Hz check: only redraw TopBar when HH:MM or 0.1V battery changes, and check Auto-Off */
-        uint32_t cur_sec = ll_rtc_get_sec();
+        uint32_t cur_sec = flint::pal::power::rtc_get_sec();
         if (cur_sec != st->last_sec) {
             st->last_sec = cur_sec;
             if (!st->engine.isBusy() && SystemCheckAutoPowerOff()) {
@@ -9708,8 +9716,11 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
             }
             if (st->mode == MODE_CALC) {
                 uint32_t cur_hm = (cur_sec / 60U) % 1440U;
-                uint32_t mv = ll_get_bat_voltage();
-                uint32_t cur_dv = (mv < 400U) ? 0U : (mv / 100U);
+                uint32_t cur_dv = 0U;
+                if constexpr (flint::pal::caps().has_battery) {
+                    uint32_t mv = flint::pal::power::battery_mv();
+                    cur_dv = (mv < 400U) ? 0U : (mv / 100U);
+                }
                 if (cur_hm != st->last_hm || cur_dv != st->last_batt_dv) {
                     st->last_hm = cur_hm;
                     st->last_batt_dv = cur_dv;
@@ -9722,14 +9733,11 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
             renderScreen(disp, st);
         }
 
-        vTaskDelay(pdMS_TO_TICKS(10));
+        flint::pal::os::sleep_ms(10);
     }
 
-    // A result may already be in the mailbox when HOME arrives between
-    // dispatch and the next UI tick. Do not silently drop that history row.
     if (st->eval_pending && !st->engine.isBusy()) pollEngineResults(st);
 
-    /* Clean teardown: stop worker, persist history & config, reset LCD indicators, free heap */
     st->engine.stop();
     if (st->engine.varsUnsavedAfterStop()) {
         UI_Modal::drawCard(disp, UI_APP_CALC,
@@ -9737,17 +9745,19 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
                            st->engine.varsReadFailed()
                                ? ui_tr("Read failed - check storage", "读取失败，请检查存储")
                                : ui_tr("Check M/L size and storage", "请检查矩阵/列表大小与存储"));
-        vTaskDelay(pdMS_TO_TICKS(1500));
+        flint::pal::os::sleep_ms(1500);
     }
     saveHistory(st);
     if (st->history_dirty) {
         UI_Modal::drawCard(disp, UI_APP_CALC,
                            ui_tr("History not saved", "历史未能保存"),
                            ui_tr("Check storage", "请检查存储"));
-        vTaskDelay(pdMS_TO_TICKS(1200));
+        flint::pal::os::sleep_ms(1200);
     }
     config_flush_if_dirty();
-    ll_disp_set_indicator(0, -1);
+    if constexpr (flint::pal::caps().has_indicators) {
+        flint::pal::display::set_indicators({});
+    }
     drainKeyFifo();
 
     int ret = st->exit_code;

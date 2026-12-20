@@ -4,7 +4,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pal/fs.hpp"
+
 namespace {
+
+namespace pfs = flint::pal::fs;
 
 constexpr char MAGIC[] = "#Calc1 ";
 constexpr size_t GENERATION_OFFSET = sizeof(MAGIC) - 1;
@@ -19,13 +23,12 @@ struct Slot {
     uint32_t hash = 0;
     uint32_t expected = 0;
     bool matches = false;
-    FIL *file = nullptr;
+    pfs::File file{};
 
     bool close() {
-        if (!file) return true;
-        const FRESULT res = f_close(file);
-        file = nullptr;
-        return res == FR_OK;
+        if (!file.handle) return true;
+        const pfs::Status res = pfs::close(file);
+        return res == pfs::Status::Ok;
     }
 };
 
@@ -79,22 +82,22 @@ void writeHex(char *text, uint32_t value) {
     }
 }
 
-bool readAll(FIL *file, char *data, UINT size) {
-    UINT read = 0;
-    return f_read(file, data, size, &read) == FR_OK && read == size;
+bool readAll(pfs::File &file, char *data, uint32_t size) {
+    uint32_t read = 0;
+    return pfs::read(file, data, size, &read) == pfs::Status::Ok && read == size;
 }
 
-bool writeAll(FIL *file, const char *data, UINT size) {
-    UINT written = 0;
-    return f_write(file, data, size, &written) == FR_OK && written == size;
+bool writeAll(pfs::File &file, const char *data, uint32_t size) {
+    uint32_t written = 0;
+    return pfs::write(file, data, size, &written) == pfs::Status::Ok && written == size;
 }
 
-Slot readHeader(FIL *file, size_t max_payload, bool allow_legacy) {
-    const FSIZE_t size = f_size(file);
+Slot readHeader(pfs::File &file, size_t max_payload, bool allow_legacy) {
+    const uint32_t size = pfs::size(file);
     if (size >= HEADER_SIZE && size - HEADER_SIZE > max_payload) return {SlotState::Invalid};
 
     char header[HEADER_SIZE];
-    const UINT header_read = size < HEADER_SIZE ? static_cast<UINT>(size) : HEADER_SIZE;
+    const uint32_t header_read = size < HEADER_SIZE ? size : HEADER_SIZE;
     if (header_read > 0 && !readAll(file, header, header_read)) return {SlotState::IoError};
 
     const size_t prefix_size = header_read < GENERATION_OFFSET ? header_read : GENERATION_OFFSET;
@@ -112,17 +115,16 @@ Slot readHeader(FIL *file, size_t max_payload, bool allow_legacy) {
     return {SlotState::Candidate, generation, checksum(UINT32_MAX, header, CHECKSUM_OFFSET), expected};
 }
 
-Slot inspect(FIL *file, const char *path, size_t max_payload, bool allow_legacy) {
-    const FRESULT res = f_open(file, path, FA_READ);
-    if (res == FR_NO_FILE) return {SlotState::Missing};
-    if (res != FR_OK) return {SlotState::IoError};
+Slot inspect(const char *path, size_t max_payload, bool allow_legacy) {
+    pfs::File file{};
+    const pfs::Status res = pfs::open(file, path, pfs::OpenMode::Read);
+    if (res == pfs::Status::NoFile) return {SlotState::Missing};
+    if (res != pfs::Status::Ok) return {SlotState::IoError};
     Slot slot = readHeader(file, max_payload, allow_legacy);
     slot.file = file;
     return slot;
 }
 
-// Allocate only the selected candidate, never capacity bytes for an empty
-// device. A fallback discards the previous (invalid) candidate first.
 bool allocatePayload(char **data, size_t n) {
     free(*data);
     *data = n < SIZE_MAX ? (char *)malloc(n + 1) : nullptr;
@@ -135,16 +137,16 @@ void verify(Slot &slot, const char *compare, size_t compare_size, char **data,
             const CalcStorageReader *reader) {
     if (slot.state != SlotState::Candidate) return;
     char chunk[128];
-    const FSIZE_t payload = f_size(slot.file) - HEADER_SIZE;
+    const uint32_t payload = pfs::size(slot.file) - HEADER_SIZE;
     if (data && !allocatePayload(data, payload)) {
         slot.state = SlotState::IoError;
         return;
     }
     if (reader && reader->consume) reader->consume(reader->user, nullptr, 0);
     bool matches = compare != nullptr && payload == compare_size;
-    for (FSIZE_t remaining = payload; remaining > 0;) {
-        UINT limit = reader ? reader->capacity : sizeof(chunk);
-        const UINT count = data || remaining < limit ? static_cast<UINT>(remaining) : limit;
+    for (uint32_t remaining = payload; remaining > 0;) {
+        uint32_t limit = reader ? reader->capacity : sizeof(chunk);
+        const uint32_t count = data || remaining < limit ? remaining : limit;
         char *dst = data ? *data : reader ? reader->chunk : chunk;
         if (!readAll(slot.file, dst, count)) {
             slot.state = SlotState::IoError;
@@ -172,8 +174,6 @@ struct Snapshots {
 
     Slot &latest(const char *compare = nullptr, size_t size = 0, char **data = nullptr,
                  const CalcStorageReader *reader = nullptr) {
-        // Header generations only determine validation order. A failed CRC
-        // must never disqualify the other slot, even across generation wrap.
         const bool alt = preferAlternate(primary, alternate);
         Slot &first = alt ? alternate : primary;
         Slot &second = alt ? primary : alternate;
@@ -188,25 +188,22 @@ struct Snapshots {
     }
 };
 
-CalcLoadStatus loadSnapshot(FIL *file, const CalcStoragePaths &paths, size_t max_payload,
+CalcLoadStatus loadSnapshot(const CalcStoragePaths &paths, size_t max_payload,
                             char **data, size_t *size, const CalcStorageReader *reader = nullptr) {
     using Result = CalcLoadStatus;
-    FIL other{};
-    Snapshots slots{inspect(file, paths.primary, max_payload, true),
-                    inspect(&other, paths.alternate, max_payload, false)};
+    Snapshots slots{inspect(paths.primary, max_payload, true),
+                    inspect(paths.alternate, max_payload, false)};
     const bool missing = slots.primary.state == SlotState::Missing &&
                          slots.alternate.state == SlotState::Missing;
     Slot &selected = slots.latest(nullptr, 0, data, reader);
     Slot &unused = &selected == &slots.primary ? slots.alternate : slots.primary;
-    // CRC failure permits the last verified generation. An I/O failure is
-    // ambiguous: the inaccessible file could be newer than the fallback.
     if (!unused.close() || slots.ioError()) {
         selected.close();
         return Result::Failed;
     }
     if (selected.state != SlotState::Complete && selected.state != SlotState::Legacy) {
         if (!selected.close() || slots.ioError()) return Result::Failed;
-        selected = inspect(file, paths.legacy_temp, max_payload, true);
+        selected = inspect(paths.legacy_temp, max_payload, true);
         if (selected.state != SlotState::Legacy) {
             if (!selected.close()) return Result::Failed;
             return missing && selected.state == SlotState::Missing ? Result::Missing : Result::Failed;
@@ -214,17 +211,17 @@ CalcLoadStatus loadSnapshot(FIL *file, const CalcStoragePaths &paths, size_t max
     }
 
     const bool legacy = selected.state == SlotState::Legacy;
-    const FSIZE_t payload = f_size(selected.file) - (legacy ? 0 : HEADER_SIZE);
+    const uint32_t payload = pfs::size(selected.file) - (legacy ? 0 : HEADER_SIZE);
     bool ok = true;
     if (legacy) {
-        ok = f_lseek(selected.file, 0) == FR_OK;
+        ok = pfs::seek(selected.file, 0) == pfs::Status::Ok;
         if (data) {
             ok = ok && allocatePayload(data, payload) &&
                  (!payload || readAll(selected.file, *data, payload));
         } else {
             reader->consume(reader->user, nullptr, 0);
-            for (FSIZE_t left = payload; ok && left;) {
-                UINT n = left < reader->capacity ? static_cast<UINT>(left) : reader->capacity;
+            for (uint32_t left = payload; ok && left;) {
+                uint32_t n = left < reader->capacity ? left : reader->capacity;
                 ok = readAll(selected.file, reader->chunk, n);
                 if (ok) reader->consume(reader->user, reader->chunk, n);
                 left -= n;
@@ -238,17 +235,17 @@ CalcLoadStatus loadSnapshot(FIL *file, const CalcStoragePaths &paths, size_t max
 
 } // namespace
 
-CalcLoadStatus calcStorageStream(FIL *file, const CalcStoragePaths &paths,
-                                size_t limit, const CalcStorageReader &reader) {
+CalcLoadStatus calcStorageStream(const CalcStoragePaths &paths,
+                                 size_t limit, const CalcStorageReader &reader) {
     if (!reader.chunk || !reader.capacity || !reader.consume) return CalcLoadStatus::Failed;
-    return loadSnapshot(file, paths, limit, nullptr, nullptr, &reader);
+    return loadSnapshot(paths, limit, nullptr, nullptr, &reader);
 }
 
-CalcLoadStatus calcStorageLoad(FIL *file, const CalcStoragePaths &paths, char *&data,
+CalcLoadStatus calcStorageLoad(const CalcStoragePaths &paths, char *&data,
                                size_t capacity, size_t &size) {
     size = 0;
     data = nullptr;
-    const auto status = loadSnapshot(file, paths, capacity, &data, &size);
+    const auto status = loadSnapshot(paths, capacity, &data, &size);
     if (status != CalcLoadStatus::Loaded) {
         free(data);
         data = nullptr;
@@ -256,12 +253,11 @@ CalcLoadStatus calcStorageLoad(FIL *file, const CalcStoragePaths &paths, char *&
     return status;
 }
 
-bool calcStorageSave(FIL *file, const CalcStoragePaths &paths, const char *data,
-                     size_t size, size_t max_payload, char *scratch, UINT capacity) {
+bool calcStorageSave(const CalcStoragePaths &paths, const char *data,
+                     size_t size, size_t max_payload, char *scratch, uint32_t capacity) {
     if (size > max_payload || (size && !data)) return false;
-    FIL other{};
-    Snapshots slots{inspect(file, paths.primary, max_payload, true),
-                    inspect(&other, paths.alternate, max_payload, false)};
+    Snapshots slots{inspect(paths.primary, max_payload, true),
+                    inspect(paths.alternate, max_payload, false)};
     const CalcStorageReader verifier{scratch, capacity, nullptr, nullptr};
     const Slot &selected = slots.latest(data, size, nullptr, scratch && capacity ? &verifier : nullptr);
     const bool primary_closed = slots.primary.close();
@@ -282,10 +278,11 @@ bool calcStorageSave(FIL *file, const CalcStoragePaths &paths, const char *data,
     writeHex(header + CHECKSUM_OFFSET, hash);
     header[HEADER_SIZE - 1] = '\n';
 
-    if (f_open(file, path, FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) return false;
+    pfs::File file{};
+    if (pfs::open(file, path, pfs::OpenMode::WriteCreate) != pfs::Status::Ok) return false;
     const bool synced = writeAll(file, header, sizeof(header)) &&
-                        (size == 0 || writeAll(file, data, static_cast<UINT>(size))) &&
-                        f_sync(file) == FR_OK;
-    const FRESULT closed = f_close(file);
-    return synced && closed == FR_OK;
+                        (size == 0 || writeAll(file, data, static_cast<uint32_t>(size))) &&
+                        pfs::sync(file) == pfs::Status::Ok;
+    const pfs::Status closed = pfs::close(file);
+    return synced && closed == pfs::Status::Ok;
 }

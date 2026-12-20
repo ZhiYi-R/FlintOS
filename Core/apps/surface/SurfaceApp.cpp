@@ -1,12 +1,10 @@
 #include "SurfaceApp.h"
 #include "SurfacePlot.h"
 #include "../calc/CalcDecimal.h"
-#include "FreeRTOS.h"
-#include "task.h"
 #include "SystemUI.h"
 #include "UICore.h"
 #include "UI_Language.h"
-#include "sys_llapi.h"
+#include "pal/pal.hpp"
 #include <new>
 
 extern "C" void SystemNotifyUserActivity(void);
@@ -20,7 +18,11 @@ static const char *const examples[]={
     "sqrt(9-x^2-y^2)", "x*y", "exp(-(x^2+y^2)/4)"
 };
 
-enum { GraphTop=14, GraphBottom=99, DisplayRight=255 };
+enum {
+    GraphTop = UI_CONTENT_Y,
+    GraphBottom = UI_SOFTKEY_Y - 13,
+    DisplayRight = LCD_PIX_W - 1
+};
 
 struct Reciprocals {
     uint16_t q16[195]{};
@@ -143,14 +145,14 @@ static CALC_PLOT_ARM_O2 void renderMesh(UI_Display *d,const Mesh &mesh,const Cam
 static void keys(UI_Display *d,const char *a,const char *b,const char *c,
                  const char *e,const char *f,const char *g) {
     const char *names[]={a,b,c,e,f,g};
-    d->draw_rect(0,112,256,15,-1,UI_COL_SURFACE);
-    d->draw_hline(0,255,112,UI_COL_BORDER);
-    for (int i=0;i<6;++i) {
-        int x=i*256/6;
-        if (i) d->draw_vline(x,115,124,UI_COL_BORDER);
+    d->draw_rect(0,UI_SOFTKEY_Y,LCD_PIX_W,UI_SOFTKEY_H,-1,UI_COL_SURFACE);
+    d->draw_hline(0,LCD_PIX_W-1,UI_SOFTKEY_Y,UI_COL_BORDER);
+    for (int i=0;i<UI_SOFTKEY_COUNT;++i) {
+        int x=i*LCD_PIX_W/UI_SOFTKEY_COUNT;
+        if (i) d->draw_vline(x,UI_SOFTKEY_Y+3,LCD_PIX_H-3,UI_COL_BORDER);
         if (names[i] && names[i][0]) {
             const bool zh = UI_Display::hasNonAscii(names[i]);
-            d->draw_text_centered(x, zh ? 114 : 116, 42, zh ? 12 : 8, UI_COL_INK, -1, names[i]);
+            d->draw_text_centered(x, zh ? UI_SOFTKEY_Y+2 : UI_SOFTKEY_Y+4, LCD_PIX_W/UI_SOFTKEY_COUNT, zh ? 12 : 8, UI_COL_INK, -1, names[i]);
         }
     }
 }
@@ -289,31 +291,52 @@ struct App {
             }
             return;
         }
-        static const uint8_t digits[]={KEY_0,KEY_1,KEY_2,KEY_3,KEY_4,KEY_5,KEY_6,KEY_7,KEY_8,KEY_9};
-        for (int i=0;i<10;++i) if (k==digits[i]) {
-            char n[]={char('0'+i),0};
-            insert(n);
-            return;
+        if (k==KEY_F1) { insert(sh ? "y" : "x"); return; }
+        if (k==KEY_F2 || k==KEY_VARS) { insert("y"); return; }
+        if (k==KEY_F3) { insert(sh ? "abs(" : "sqrt("); return; }
+
+        using flint::pal::keymap::CalcAction;
+        if (sh) {
+            switch (flint::pal::keymap::calc_action(static_cast<uint32_t>(k), true)) {
+            case CalcAction::ConstE:  insert("y"); return;
+            case CalcAction::Asin:    insert("asin("); return;
+            case CalcAction::Acos:    insert("acos("); return;
+            case CalcAction::Atan:    insert("atan("); return;
+            case CalcAction::Exp:     insert("exp("); return;
+            case CalcAction::Sqrt:    insert("sqrt("); return;
+            case CalcAction::ConstPi: insert("pi"); return;
+            default: break;
+            }
         }
-        switch (k) {
-        case KEY_F1: case KEY_XTPHIN: insert(sh ? "y" : "x"); break;
-        case KEY_F2: case KEY_VARS: insert("y"); break;
-        case KEY_F3: insert(sh ? "abs(" : "sqrt("); break;
-        case KEY_SIN: insert(sh ? "asin(" : "sin("); break;
-        case KEY_COS: insert(sh ? "acos(" : "cos("); break;
-        case KEY_TAN: insert(sh ? "atan(" : "tan("); break;
-        case KEY_LN: insert(sh ? "exp(" : "ln("); break;
-        case KEY_LOG: insert("log10("); break;
-        case KEY_X2: insert(sh ? "sqrt(" : "^2"); break;
-        case KEY_XY: insert("^"); break;
-        case KEY_LEFTBRACKET: insert("("); break;
-        case KEY_RIGHTBRACKET: insert(")"); break;
-        case KEY_ABC: insert("pi"); break;
-        case KEY_PLUS: insert("+"); break;
-        case KEY_NEGATIVE: case KEY_SUBTRACTION: insert("-"); break;
-        case KEY_MULTIPLICATION: insert("*"); break;
-        case KEY_DIVISION: insert("/"); break;
-        case KEY_DOT: insert("."); break;
+        switch (flint::pal::keymap::calc_action(static_cast<uint32_t>(k), false)) {
+        case CalcAction::Digit0: insert("0"); break;
+        case CalcAction::Digit1: insert("1"); break;
+        case CalcAction::Digit2: insert("2"); break;
+        case CalcAction::Digit3: insert("3"); break;
+        case CalcAction::Digit4: insert("4"); break;
+        case CalcAction::Digit5: insert("5"); break;
+        case CalcAction::Digit6: insert("6"); break;
+        case CalcAction::Digit7: insert("7"); break;
+        case CalcAction::Digit8: insert("8"); break;
+        case CalcAction::Digit9: insert("9"); break;
+        case CalcAction::VarX: insert("x"); break;
+        case CalcAction::Sin: insert("sin("); break;
+        case CalcAction::Cos: insert("cos("); break;
+        case CalcAction::Tan: insert("tan("); break;
+        case CalcAction::Ln: insert("ln("); break;
+        case CalcAction::Log10: insert("log10("); break;
+        case CalcAction::Square: insert("^2"); break;
+        case CalcAction::Power: insert("^"); break;
+        case CalcAction::LParen: insert("("); break;
+        case CalcAction::RParen: insert(")"); break;
+        case CalcAction::Fraction:
+        case CalcAction::ConstPi: insert("pi"); break;
+        case CalcAction::Add: insert("+"); break;
+        case CalcAction::Negate:
+        case CalcAction::Sub: insert("-"); break;
+        case CalcAction::Mul: insert("*"); break;
+        case CalcAction::Div: insert("/"); break;
+        case CalcAction::Dot: insert("."); break;
         default: break;
         }
     }
@@ -510,8 +533,8 @@ struct App {
         }
         const bool zb = UI_Display::hasNonAscii(buf);
         if (zb || !partial || !*readout || n>=int(sizeof(readout)) || !d->updateLabel8(4,101,readout,buf)) {
-            if (partial) d->draw_rect(0,100,256,12,-1,UI_COL_WHITE);
-            d->draw_text_clipped(4, zb ? 100 : 101, 248, zb ? 12 : 8, UI_COL_INK, -1, buf);
+            if (partial) d->draw_rect(0,GraphBottom+1,LCD_PIX_W,UI_SOFTKEY_Y-GraphBottom-1,-1,UI_COL_WHITE);
+            d->draw_text_clipped(4, zb ? GraphBottom+1 : GraphBottom+2, LCD_PIX_W-8, zb ? 12 : 8, UI_COL_INK, -1, buf);
         }
         if (!zb && n<int(sizeof(readout))) memcpy(readout,buf,n+1);
         else readout[0]=0;
@@ -553,7 +576,7 @@ struct App {
                 restoreMarker(d);
                 d->endFrame();
                 d->beginFrame();
-                d->draw_rect(0,100,256,12,-1,UI_COL_WHITE);
+                d->draw_rect(0,GraphBottom+1,LCD_PIX_W,UI_SOFTKEY_Y-GraphBottom-1,-1,UI_COL_WHITE);
                 drawInfo(d);
                 d->endFrame();
             }
@@ -564,7 +587,7 @@ struct App {
         if (!full) {
             if (mesh.busy) d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
             else if (camera) {
-                d->draw_rect(0,GraphTop,256,112-GraphTop,-1,UI_COL_WHITE);
+                d->draw_rect(0,GraphTop,LCD_PIX_W,UI_SOFTKEY_Y-GraphTop,-1,UI_COL_WHITE);
                 renderMesh(d,mesh,view,wire);
                 drawInfo(d);
             }
@@ -573,16 +596,16 @@ struct App {
         }
         marker=false;
         d->clear(UI_COL_WHITE);
-        d->draw_rect(0,0,256,14,-1,UI_COL_INK);
+        d->draw_rect(0,0,LCD_PIX_W,UI_TOPBAR_H,-1,UI_COL_INK);
         d->draw_text_raw(5,3,8,UI_COL_WHITE,-1,"3D");
         d->draw_text_raw(197,3,8,UI_COL_SURFACE,-1,shift ? "SH  RAD" : "RAD MATH?");
         const bool zh = ui_is_zh();
         if (mesh.busy) {
             d->draw_text_clipped(25,3,175,8,UI_COL_WHITE,-1,mesh.next.text);
-            d->draw_text_centered(0,34,256,12,UI_COL_INK,-1,
+            d->draw_text_centered(0,34,LCD_PIX_W,12,UI_COL_INK,-1,
                                   zh ? "正在生成 25x25 曲面" : "Building 25 x 25 surface");
             d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
-            d->draw_text_centered(0, zh ? 71 : 73, 256, zh ? 12 : 8, UI_COL_MUTED, -1,
+            d->draw_text_centered(0, zh ? 71 : 73, LCD_PIX_W, zh ? 12 : 8, UI_COL_MUTED, -1,
                                   zh ? "按 ON / F6 取消" : "ON / F6: cancel");
             keys(d,"","","","","", zh ? "取消" : "Cancel");
         } else if (help) {
@@ -654,7 +677,7 @@ struct App {
         }
         if (message) {
             const bool zm = UI_Display::hasNonAscii(message);
-            d->draw_rect(0,98,256,14,-1,UI_COL_INK);
+            d->draw_rect(0,UI_SOFTKEY_Y-14,LCD_PIX_W,14,-1,UI_COL_INK);
             d->draw_text_clipped(5, zm ? 99 : 101, 246, zm ? 12 : 8, UI_COL_WHITE, -1, message);
         }
         d->endFrame();
@@ -672,30 +695,32 @@ int RunSurfaceApp(UI_Display *display) {
         UI_Modal::drawCard(display, UI_APP_3D,
                            ui_tr("Out of memory", "内存不足"),
                            ui_tr("Returning...", "正在返回..."));
-        vTaskDelay(pdMS_TO_TICKS(900));
+        flint::pal::os::sleep_ms(900);
         return SURFACE_HOME;
     }
     surface::App *a=new (raw) surface::App();
     a->init();
-    uint32_t held=~0U, next=0, sec=ll_rtc_get_sec();
+    uint32_t held=~0U, next=0, sec=flint::pal::power::rtc_get_sec();
     int result=-1;
     while (result<0) {
-        SystemUICheckSuspendPoint();
+        flint::pal::sysinfo::poll_events();
+        if (flint::pal::power::should_quit()) { result=SURFACE_SHUTDOWN; break; }
+        flint::pal::os::check_ui_suspend_point();
         if (UIForceRefresh) { UIForceRefresh=false; a->redraw=true; held=~0U; }
-        uint32_t ev;
-        while (result<0 && (ev=ll_vm_pop_key())!=~0U) {
-            uint32_t k=ev&0xffffU;
-            if (!(ev>>16)) { if (held==k) held=~0U; continue; }
+        flint::pal::KeyEvent kev{};
+        while (result<0 && flint::pal::input::pop_event(kev)) {
+            uint32_t k=static_cast<uint32_t>(kev.key);
+            if (!kev.pressed) { if (held==k) held=~0U; continue; }
             SystemNotifyUserActivity();
             result=a->key(k);
             held=(k==KEY_UP || k==KEY_DOWN || k==KEY_LEFT || k==KEY_RIGHT ||
                   (a->editing && k==KEY_BACKSPACE)) && !a->mesh.busy ? k : ~0U;
-            next=ll_get_time_ms()+260;
+            next=flint::pal::os::ticks_ms()+260;
         }
         if (result>=0) break;
         if (held!=~0U) {
-            uint32_t now=ll_get_time_ms();
-            if (!ll_vm_is_key_down(held)) held=~0U;
+            uint32_t now=flint::pal::os::ticks_ms();
+            if (!flint::pal::input::is_key_down(held)) held=~0U;
             else if (int32_t(now-next)>=0) {
                 SystemNotifyUserActivity();
                 a->key(held);
@@ -704,12 +729,13 @@ int RunSurfaceApp(UI_Display *display) {
         }
         if (a->mesh.busy) a->advance();
         if (a->redraw || a->traceOnly || a->progressOnly || a->cameraOnly || a->traceSwitch) a->draw(display);
-        uint32_t current=ll_rtc_get_sec();
+        uint32_t current=flint::pal::power::rtc_get_sec();
         if (current!=sec) {
             sec=current;
             if (SystemCheckAutoPowerOff()) { result=SURFACE_SHUTDOWN; break; }
         }
-        vTaskDelay(a->mesh.busy ? 1 : pdMS_TO_TICKS(10));
+        if (a->mesh.busy) flint::pal::os::yield_tick();
+        else flint::pal::os::sleep_ms(10);
     }
     a->~App();
     free(raw);

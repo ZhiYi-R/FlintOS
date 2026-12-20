@@ -4,12 +4,7 @@
  */
 
 #include "SystemConfig.h"
-#include "SystemFs.h"
-#include "ff.h"
-#include "sys_llapi.h"
-#include "FreeRTOS.h"
-#include "semphr.h"
-#include "task.h"
+#include "pal/pal.hpp"
 
 #include <ctype.h>
 #include <errno.h>
@@ -18,37 +13,36 @@
 #include <stdlib.h>
 #include <string.h>
 
-#ifndef CONFIG_ENABLE_USB_CHARGING
-#define CONFIG_ENABLE_USB_CHARGING 0
-#endif
+namespace pfs = flint::pal::fs;
+namespace pos = flint::pal::os;
 
 static SystemConfig g_config = {};
-static SemaphoreHandle_t g_config_mutex = NULL;
-static StaticSemaphore_t g_config_mutex_buf;
+static pos::BinarySem g_config_lock{};
+static bool g_config_lock_inited = false;
 static bool g_config_needs_sync = false;
 static bool g_config_slot_known = false;
 static uint32_t g_last_generation = 0U;
 static int g_last_slot = -1;
-/* Tiny FIL (~44 B with FF_FS_TINY=1) and compact 384 B JSON buffer */
-static FIL g_config_file;
 static char g_config_io_buf[384];
 
 static void config_lock(void) {
-    if (g_config_mutex == NULL) {
-        taskENTER_CRITICAL();
-        if (g_config_mutex == NULL) {
-            g_config_mutex = xSemaphoreCreateMutexStatic(&g_config_mutex_buf);
+    if (!g_config_lock_inited) {
+        pos::CriticalGuard guard;
+        if (!g_config_lock_inited) {
+            if (pos::sem_init(g_config_lock, pos::SemSlot::SystemConfig)) {
+                pos::sem_give(g_config_lock);
+                g_config_lock_inited = true;
+            }
         }
-        taskEXIT_CRITICAL();
     }
-    if (g_config_mutex != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-        (void)xSemaphoreTake(g_config_mutex, portMAX_DELAY);
+    if (g_config_lock_inited) {
+        (void)pos::sem_take(g_config_lock);
     }
 }
 
 static void config_unlock(void) {
-    if (g_config_mutex != NULL && xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
-        (void)xSemaphoreGive(g_config_mutex);
+    if (g_config_lock_inited) {
+        pos::sem_give(g_config_lock);
     }
 }
 
@@ -115,24 +109,25 @@ static bool valid_display_digits(long n) {
     return n == 0 || n == 6 || n == 9 || n == 12 || n == 13;
 }
 
-static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t *generation) {
-    FRESULT res = f_open(&g_config_file, path, FA_READ);
-    if (res != FR_OK) {
+static pfs::Status read_config_file(const char *path, SystemConfig *config, uint32_t *generation) {
+    pfs::File file{};
+    pfs::Status res = pfs::open(file, path, pfs::OpenMode::Read);
+    if (res != pfs::Status::Ok) {
         return res;
     }
 
-    FSIZE_t size = f_size(&g_config_file);
-    UINT bytes_read = 0;
+    uint32_t size = pfs::size(file);
+    uint32_t bytes_read = 0;
     if (size > 0 && size < sizeof(g_config_io_buf)) {
-        res = f_read(&g_config_file, g_config_io_buf, static_cast<UINT>(size), &bytes_read);
+        res = pfs::read(file, g_config_io_buf, size, &bytes_read);
     }
-    FRESULT close_res = f_close(&g_config_file);
-    if (res != FR_OK || close_res != FR_OK) {
-        return res != FR_OK ? res : close_res;
+    pfs::Status close_res = pfs::close(file);
+    if (res != pfs::Status::Ok || close_res != pfs::Status::Ok) {
+        return res != pfs::Status::Ok ? res : close_res;
     }
     if (bytes_read == 0 || bytes_read != size ||
         memchr(g_config_io_buf, '\0', bytes_read) != NULL) {
-        return FR_INVALID_OBJECT;
+        return pfs::Status::Invalid;
     }
     g_config_io_buf[bytes_read] = '\0';
 
@@ -144,14 +139,14 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
         --bytes_read;
     }
     if (bytes_read < 2 || *json != '{' || g_config_io_buf[bytes_read - 1] != '}') {
-        return FR_INVALID_OBJECT;
+        return pfs::Status::Invalid;
     }
 
     char value[32];
     *generation = 0;
     bool versioned = find_json_value(json, "generation", value, sizeof(value)) == 0;
     if (!versioned && strstr(json, "\"generation\"") != NULL) {
-        return FR_INVALID_OBJECT;
+        return pfs::Status::Invalid;
     }
     if (versioned) {
         char *end = NULL;
@@ -159,7 +154,7 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
         unsigned long number = strtoul(value, &end, 10);
         if (!isdigit(static_cast<unsigned char>(value[0])) || *end != '\0' ||
             errno == ERANGE || number > UINT32_MAX) {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         *generation = static_cast<uint32_t>(number);
     }
@@ -170,7 +165,7 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
         char *end = NULL;
         long lang = strtol(value, &end, 10);
         if (end == value || *end != '\0') {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         config->language = (lang == LANG_CHINESE) ? LANG_CHINESE : LANG_ENGLISH;
         ++fields;
@@ -178,7 +173,7 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
     }
     if (find_json_value(json, "power_save", value, sizeof(value)) == 0) {
         if (value[0] == '\0' || value[1] != '\0') {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         char mode = value[0];
         config->power_save = (mode == ' ' || mode == 'S' || mode == 'L') ? mode : DEFAULT_POWER_SAVE;
@@ -187,15 +182,19 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
     }
     if (find_json_value(json, "enable_charge", value, sizeof(value)) == 0) {
         if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
-        config->enable_charge = CONFIG_ENABLE_USB_CHARGING && strcmp(value, "true") == 0;
+        if constexpr (flint::pal::caps().has_usb_charge) {
+            config->enable_charge = (strcmp(value, "true") == 0);
+        } else {
+            config->enable_charge = false;
+        }
         ++fields;
         ++core_fields;
     }
     if (find_json_value(json, "enable_mem_swap", value, sizeof(value)) == 0) {
         if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         config->enable_mem_swap = strcmp(value, "true") == 0;
         ++fields;
@@ -203,23 +202,23 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
     }
     if (find_json_value(json, "auto_khicas", value, sizeof(value)) == 0) {
         if (strcmp(value, "true") != 0 && strcmp(value, "false") != 0) {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         config->auto_start = (strcmp(value, "true") == 0) ? AUTO_START_CALC : AUTO_START_OFF;
         ++fields;
     } else if (strstr(json, "\"auto_khicas\"") != NULL) {
-        return FR_INVALID_OBJECT;
+        return pfs::Status::Invalid;
     }
     if (find_json_value(json, "auto_start", value, sizeof(value)) == 0) {
         char *end = NULL;
         long mode = strtol(value, &end, 10);
         if (end == value || *end != '\0' || mode < 0 || mode > 2) {
-            return FR_INVALID_OBJECT;
+            return pfs::Status::Invalid;
         }
         config->auto_start = (mode == AUTO_START_OFF) ? AUTO_START_OFF : AUTO_START_CALC;
         ++fields;
     } else if (strstr(json, "\"auto_start\"") != NULL) {
-        return FR_INVALID_OBJECT;
+        return pfs::Status::Invalid;
     }
     if (find_json_value(json, "contrast", value, sizeof(value)) == 0) {
         char *end = NULL;
@@ -258,21 +257,21 @@ static FRESULT read_config_file(const char *path, SystemConfig *config, uint32_t
         config->calc_scientific = strcmp(value, "true") == 0;
     }
 
-    return fields != 0 && (!versioned || (core_fields == 4 && fields >= 4)) ? FR_OK : FR_INVALID_OBJECT;
+    return fields != 0 && (!versioned || (core_fields == 4 && fields >= 4)) ? pfs::Status::Ok : pfs::Status::Invalid;
 }
 
 static const char *const config_slots[] = {CONFIG_FILE_PATH, CONFIG_BACKUP_FILE_PATH};
 
-static FRESULT read_config_slots(SystemConfig *config, uint32_t *generation, int *latest_slot) {
+static pfs::Status read_config_slots(SystemConfig *config, uint32_t *generation, int *latest_slot) {
     int slot = -1;
     uint32_t latest = 0;
-    FRESULT error = FR_OK;
+    pfs::Status error = pfs::Status::Ok;
 
     for (int i = 0; i < 2; ++i) {
         SystemConfig candidate = g_config;
         uint32_t number = 0;
-        FRESULT res = read_config_file(config_slots[i], &candidate, &number);
-        if (res == FR_OK) {
+        pfs::Status res = read_config_file(config_slots[i], &candidate, &number);
+        if (res == pfs::Status::Ok) {
             uint32_t distance = number - latest;
             if (slot < 0 || (distance != 0 && distance < UINT32_C(0x80000000))) {
                 latest = number;
@@ -281,7 +280,7 @@ static FRESULT read_config_slots(SystemConfig *config, uint32_t *generation, int
                     *config = candidate;
                 }
             }
-        } else if (res != FR_NO_FILE && res != FR_INVALID_OBJECT) {
+        } else if (res != pfs::Status::NoFile && res != pfs::Status::Invalid) {
             error = res;
         }
     }
@@ -319,7 +318,7 @@ void config_init(void) {
 }
 
 void config_load(void) {
-    if (!SystemFSIsMounted()) {
+    if (!pfs::is_mounted()) {
         return;
     }
 
@@ -327,19 +326,19 @@ void config_load(void) {
     SystemConfig config = g_config;
     uint32_t generation = 0;
     int slot = -1;
-    FRESULT res = read_config_slots(&config, &generation, &slot);
+    pfs::Status res = read_config_slots(&config, &generation, &slot);
     /* Recover a file staged by firmware that used the old rename protocol. */
-    if (slot >= 0 || (res == FR_OK && read_config_file(CONFIG_TMP_FILE_PATH, &config, &generation) == FR_OK)) {
+    if (slot >= 0 || (res == pfs::Status::Ok && read_config_file(CONFIG_TMP_FILE_PATH, &config, &generation) == pfs::Status::Ok)) {
         config.dirty = false;
         g_config = config;
         g_last_generation = generation;
         g_last_slot = slot;
         g_config_slot_known = true;
-    } else if (res == FR_OK) {
+    } else if (res == pfs::Status::Ok) {
         /* Migrate legacy ExistOS config if no FlintOS config exists yet. */
         uint32_t legacy_gen = 0;
-        if (read_config_file(LEGACY_CONFIG_FILE_PATH, &config, &legacy_gen) == FR_OK ||
-            read_config_file(LEGACY_CONFIG_BACKUP_FILE_PATH, &config, &legacy_gen) == FR_OK) {
+        if (read_config_file(LEGACY_CONFIG_FILE_PATH, &config, &legacy_gen) == pfs::Status::Ok ||
+            read_config_file(LEGACY_CONFIG_BACKUP_FILE_PATH, &config, &legacy_gen) == pfs::Status::Ok) {
             config.dirty = true;
             g_config = config;
             g_last_generation = 0;
@@ -351,7 +350,7 @@ void config_load(void) {
 }
 
 void config_save(void) {
-    if (!SystemFSIsMounted()) {
+    if (!pfs::is_mounted()) {
         return;
     }
 
@@ -361,14 +360,14 @@ void config_save(void) {
         return;
     }
 
-    if (g_config_needs_sync && ll_flash_sync() != 0) {
+    if (g_config_needs_sync && pfs::sync_storage() != pfs::Status::Ok) {
         config_unlock();
         return;
     }
     uint32_t generation = g_last_generation;
     int slot = g_last_slot;
     if (!g_config_slot_known) {
-        if (read_config_slots(NULL, &generation, &slot) != FR_OK) {
+        if (read_config_slots(NULL, &generation, &slot) != pfs::Status::Ok) {
             config_unlock();
             return;
         }
@@ -378,9 +377,9 @@ void config_save(void) {
     }
 
     bool persist_charge = false;
-#if CONFIG_ENABLE_USB_CHARGING
-    persist_charge = g_config.enable_charge;
-#endif
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        persist_charge = g_config.enable_charge;
+    }
 
     int json_len = snprintf(
         g_config_io_buf,
@@ -425,20 +424,21 @@ void config_save(void) {
     int next_slot = (slot == 0) ? 1 : 0;
     const char *path = config_slots[next_slot];
     g_config_needs_sync = true;
-    FRESULT res = f_open(&g_config_file, path, FA_CREATE_ALWAYS | FA_WRITE);
-    if (res != FR_OK) {
+    pfs::File file{};
+    pfs::Status res = pfs::open(file, path, pfs::OpenMode::WriteCreate);
+    if (res != pfs::Status::Ok) {
         config_unlock();
         return;
     }
 
-    UINT bytes_written = 0;
-    res = f_write(&g_config_file, g_config_io_buf, static_cast<UINT>(json_len), &bytes_written);
-    if (res == FR_OK && bytes_written == static_cast<UINT>(json_len)) {
-        res = f_sync(&g_config_file);
+    uint32_t bytes_written = 0;
+    res = pfs::write(file, g_config_io_buf, static_cast<uint32_t>(json_len), &bytes_written);
+    if (res == pfs::Status::Ok && bytes_written == static_cast<uint32_t>(json_len)) {
+        res = pfs::sync(file);
     }
-    FRESULT close_res = f_close(&g_config_file);
+    pfs::Status close_res = pfs::close(file);
 
-    if (res == FR_OK && close_res == FR_OK && bytes_written == static_cast<UINT>(json_len)) {
+    if (res == pfs::Status::Ok && close_res == pfs::Status::Ok && bytes_written == static_cast<uint32_t>(json_len)) {
         g_config_needs_sync = false;
         g_config.dirty = false;
         g_last_generation = generation + 1U;
@@ -492,53 +492,51 @@ void config_set_power_save(char mode) {
 }
 
 bool config_get_enable_charge(void) {
-#if CONFIG_ENABLE_USB_CHARGING
-    config_lock();
-    bool v = g_config.enable_charge;
-    config_unlock();
-    return v;
-#else
-    return false;
-#endif
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        config_lock();
+        bool v = g_config.enable_charge;
+        config_unlock();
+        return v;
+    } else {
+        return false;
+    }
 }
 
 void config_set_enable_charge(bool enable) {
-#if CONFIG_ENABLE_USB_CHARGING
-    config_lock();
-    if (g_config.enable_charge != enable) {
-        g_config.enable_charge = enable;
-        g_config.dirty = true;
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        config_lock();
+        if (g_config.enable_charge != enable) {
+            g_config.enable_charge = enable;
+            g_config.dirty = true;
+        }
+        config_unlock();
+    } else {
+        config_lock();
+        g_config.enable_charge = false;
+        g_config.charging = false;
+        config_unlock();
+        flint::pal::power::set_usb_charge(false);
     }
-    config_unlock();
-#else
-    (void)enable;
-    config_lock();
-    g_config.enable_charge = false;
-    g_config.charging = false;
-    config_unlock();
-    (void)ll_charge_enable(false);
-#endif
 }
 
 bool config_get_charging(void) {
-#if CONFIG_ENABLE_USB_CHARGING
-    config_lock();
-    bool v = g_config.charging;
-    config_unlock();
-    return v;
-#else
-    return false;
-#endif
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        config_lock();
+        bool v = g_config.charging;
+        config_unlock();
+        return v;
+    } else {
+        return false;
+    }
 }
 
 void config_set_charging(bool charging) {
     config_lock();
-#if CONFIG_ENABLE_USB_CHARGING
-    g_config.charging = charging;
-#else
-    (void)charging;
-    g_config.charging = false;
-#endif
+    if constexpr (flint::pal::caps().has_usb_charge) {
+        g_config.charging = charging;
+    } else {
+        g_config.charging = false;
+    }
     config_unlock();
 }
 

@@ -15,11 +15,8 @@
 #include <new>
 #include <string>
 
-#include "FreeRTOS.h"
-#include "task.h"
-#include "semphr.h"
-#include "sys_llapi.h"
-#include "SystemFs.h"
+#include "pal/fs.hpp"
+#include "pal/os.hpp"
 #include "CalcStorage.h"
 #include "CalcPlotRpn.h"
 #include "CalcPlotInverse.h"
@@ -45,8 +42,6 @@ static_assert(sizeof(mpz_t) == sizeof(mp_int), "HP39 Giac integer ABI");
 extern giac::context *contextptr;
 
 extern "C" {
-bool SystemAcquireCasStack(StackType_t **out_stack, uint32_t *out_words, StaticTask_t **out_tcb);
-void SystemReleaseCasStack(void);
 void giac_ensure_slab_init(void);
 }
 
@@ -57,8 +52,6 @@ void giac_ensure_slab_init(void);
 #define M_E  2.71828182845904523536
 #endif
 
-static StaticSemaphore_t g_calc_req_sem_buf;
-static StaticSemaphore_t g_calc_done_sem_buf;
 static const CalcStoragePaths CALC_VARS_FILES = {
     "/calc_vars.txt", "/calc_vars.bak", "/calc_vars.tmp"
 };
@@ -332,19 +325,16 @@ bool CalcEngine::start() {
         return m_running;
     }
 
-    StackType_t *stack = NULL;
-    uint32_t words = 0U;
-    StaticTask_t *tcb = NULL;
-    if (!SystemAcquireCasStack(&stack, &words, &tcb)) {
+    flint::pal::os::BinarySem req_sem{};
+    flint::pal::os::BinarySem done_sem{};
+    if (!flint::pal::os::sem_init(req_sem, flint::pal::os::SemSlot::CalcReq) ||
+        !flint::pal::os::sem_init(done_sem, flint::pal::os::SemSlot::CalcDone)) {
+        flint::pal::os::sem_destroy(req_sem);
+        flint::pal::os::sem_destroy(done_sem);
         return false;
     }
-
-    m_req_sem = (void *)xSemaphoreCreateBinaryStatic(&g_calc_req_sem_buf);
-    m_done_sem = (void *)xSemaphoreCreateBinaryStatic(&g_calc_done_sem_buf);
-    if (m_req_sem == NULL || m_done_sem == NULL) {
-        SystemReleaseCasStack();
-        return false;
-    }
+    m_req_sem = req_sem.handle;
+    m_done_sem = done_sem.handle;
 
     m_stop_requested = false;
     m_running = true;
@@ -367,18 +357,15 @@ bool CalcEngine::start() {
         m_rpn_len[s] = 0;
     }
 
-    /* Non-blocking async startup: return immediately so Calc UI paints in <30 ms
-     * while workerLoop initializes giac::context and restores /calc_vars.txt. */
-    TaskHandle_t h = xTaskCreateStatic(workerEntry, "CalcEval", words, this,
-                                       configMAX_PRIORITIES - 3, stack, tcb);
-    if (h == NULL) {
+    if (!flint::pal::os::start_cas_worker(workerEntry, this)) {
         m_running = false;
+        flint::pal::os::sem_destroy(req_sem);
+        flint::pal::os::sem_destroy(done_sem);
         m_req_sem = NULL;
         m_done_sem = NULL;
-        SystemReleaseCasStack();
         return false;
     }
-    m_task_handle = (void *)h;
+    m_task_handle = reinterpret_cast<void *>(1);
     return true;
 }
 
@@ -391,12 +378,14 @@ void CalcEngine::stop() {
         abortCurrent();
     }
     m_stop_requested = true;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    flint::pal::os::BinarySem req_sem{m_req_sem};
+    flint::pal::os::BinarySem done_sem{m_done_sem};
+    flint::pal::os::sem_give(req_sem);
 
-    /* The worker signals after releasing all resources. Only the caller
-     * deletes the task, so FreeRTOS can retire its static TCB synchronously. */
-    while (xSemaphoreTake((SemaphoreHandle_t)m_done_sem, portMAX_DELAY) != pdTRUE) {}
-    vTaskDelete((TaskHandle_t)m_task_handle);
+    while (!flint::pal::os::sem_take(done_sem)) {}
+    flint::pal::os::join_cas_worker();
+    flint::pal::os::sem_destroy(req_sem);
+    flint::pal::os::sem_destroy(done_sem);
 
     m_running = false;
     m_ready = false;
@@ -411,7 +400,6 @@ void CalcEngine::stop() {
         m_rpn_valid[s] = false;
         m_rpn_len[s] = 0;
     }
-    SystemReleaseCasStack();
 }
 
 void CalcEngine::abortCurrent() {
@@ -445,7 +433,7 @@ bool CalcEngine::beginEval(const char *expr, bool approx_mode, bool deg_mode) {
     giac::interrupted = false;
     giac::kbd_interrupted = false;
 
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -498,7 +486,7 @@ bool CalcEngine::beginPlotCompile(const char *expr, bool deg_mode,
     giac::interrupted = false;
     giac::kbd_interrupted = false;
 
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -552,7 +540,7 @@ bool CalcEngine::startPlotAction(CalcPlotAction action, int slot1, int slot2, bo
     giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
     m_busy = true;
     m_cmd = CMD_PLOT_ROOT;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -575,7 +563,7 @@ bool CalcEngine::beginGrid(const CalcGrid &grid, bool deg_mode) {
     m_aborted = false;
     m_busy = true;
     m_cmd = CMD_GRID;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -603,7 +591,7 @@ bool CalcEngine::beginListVars() {
     m_aborted = false;
     m_busy = true;
     m_cmd = CMD_LIST_VARS;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -627,7 +615,7 @@ bool CalcEngine::beginPurgeVar(const char *name) {
     m_aborted = false;
     m_busy = true;
     m_cmd = CMD_PURGE_VAR;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -647,7 +635,7 @@ bool CalcEngine::beginReset() {
     m_aborted = false;
     m_busy = true;
     m_cmd = CMD_RESET;
-    (void)xSemaphoreGive((SemaphoreHandle_t)m_req_sem);
+    { flint::pal::os::BinarySem s{m_req_sem}; flint::pal::os::sem_give(s); }
     return true;
 }
 
@@ -687,10 +675,8 @@ void CalcEngine::workerEntry(void *arg) {
     self->m_busy = false;
     self->m_ready = false;
     self->m_running = false;
-    (void)xSemaphoreGive((SemaphoreHandle_t)self->m_done_sem);
-    for (;;) {
-        vTaskSuspend(NULL);
-    }
+    { flint::pal::os::BinarySem d{self->m_done_sem}; flint::pal::os::sem_give(d); }
+    flint::pal::os::cas_worker_finish();
 }
 
 void CalcEngine::workerLoop() {
@@ -713,7 +699,8 @@ void CalcEngine::workerLoop() {
     giac::gen plot_expressions[CALC_PLOT_SLOTS];
     for (int s = 0; s < CALC_PLOT_SLOTS; s++) plot_expressions[s] = giac::undef;
     while (!m_stop_requested) {
-        if (xSemaphoreTake((SemaphoreHandle_t)m_req_sem, portMAX_DELAY) != pdTRUE) {
+        flint::pal::os::BinarySem req_sem{m_req_sem};
+        if (!flint::pal::os::sem_take(req_sem)) {
             continue;
         }
         if (m_stop_requested) {
@@ -791,7 +778,7 @@ void CalcEngine::workerLoop() {
 
         // Publish only after all job-local Giac objects have been destroyed.
         // The UI must never see an idle worker with a result still unpublished.
-        taskENTER_CRITICAL();
+        flint::pal::os::enter_critical();
         switch (cmd) {
         case CMD_EVAL: m_eval_ready = true; break;
         case CMD_PLOT:
@@ -804,7 +791,7 @@ void CalcEngine::workerLoop() {
         default: break;
         }
         m_busy = false;
-        taskEXIT_CRITICAL();
+        flint::pal::os::exit_critical();
     }
 
     giac::ctrl_c = false;
@@ -940,7 +927,7 @@ static bool gridInt(const giac::gen &cell) {
 
 // ARM926 has no integer divider. ARM -O2 turns division by constant
 // ten into a multiply-high and shift; Thumb -Os called two helpers/digit.
-static char * __attribute__((target("arm"), optimize("O2")))
+static char * CALC_PLOT_OPT_O2
 writeGridInt(char *dst, int n) {
     if (n < 0) { *dst++ = '-'; n = -n; }
     unsigned value = (unsigned)n;
@@ -1342,12 +1329,11 @@ static bool restoreVariables(giac::context *ctx, char *buf, size_t bytes,
 void CalcEngine::loadVarsFromDisk() {
     auto *ctx = static_cast<giac::context *>(m_ctx);
     m_vars_read_failed = true;
-    if (!ctx || !ctx->tabptr || !SystemFSIsMounted()) return;
+    if (!ctx || !ctx->tabptr || !flint::pal::fs::is_mounted()) return;
 
-    FIL file{};
     char *buf = nullptr;
     size_t bytes = 0;
-    const auto status = calcStorageLoad(&file, CALC_VARS_FILES, buf, CALC_VARS_FILE_MAX, bytes);
+    const auto status = calcStorageLoad(CALC_VARS_FILES, buf, CALC_VARS_FILE_MAX, bytes);
     m_vars_read_failed = status == CalcLoadStatus::Failed ||
         (status == CalcLoadStatus::Loaded && !restoreVariables(ctx, buf, bytes, m_stop_requested));
     if (m_vars_read_failed) ctx->tabptr->clear();
@@ -1361,7 +1347,7 @@ static bool writableName(const char *name) {
 CalcGridError CalcEngine::saveVarsToDisk(bool grid_commit) {
     auto *ctx = static_cast<giac::context *>(m_ctx);
     if (m_vars_read_failed) return GRID_RESTORE_FAILED;
-    if (!ctx || !ctx->tabptr || !SystemFSIsMounted()) return GRID_IO;
+    if (!ctx || !ctx->tabptr || !flint::pal::fs::is_mounted()) return GRID_IO;
 
     // Ordinary bindings keep their original 4 KiB budget. Reserve up to
     // 436 B per present slot, not 4 KiB when there are no ordinary names.
@@ -1424,8 +1410,7 @@ CalcGridError CalcEngine::saveVarsToDisk(bool grid_commit) {
         if (grid_commit && (m_aborted || m_stop_requested || giac::ctrl_c || giac::interrupted))
             error = GRID_CANCELLED;
         else {
-            FIL file{};
-            if (calcStorageSave(&file, CALC_VARS_FILES, buf, pos, CALC_VARS_FILE_MAX))
+            if (calcStorageSave(CALC_VARS_FILES, buf, pos, CALC_VARS_FILE_MAX))
                 m_vars_dirty = false;
             else error = GRID_IO;
         }
@@ -1771,7 +1756,7 @@ void CalcEngine::runEvalJob() {
     giac::approx_mode(m_req_approx, ctx);
     giac::first_error_line(0, ctx);
 
-    uint32_t t0 = ll_get_time_ms();
+    uint32_t t0 = flint::pal::os::ticks_ms();
 
     giac::gen g(expandBareAns(m_req_expr), ctx);
     bool syntax_err = giac::first_error_line(ctx) != 0;
@@ -1942,7 +1927,7 @@ void CalcEngine::runEvalJob() {
     if (m_eval_res.matrix!=MatrixPreview::Ready &&
         (m_eval_res.matrix!=MatrixPreview::None || m_eval_res.status!=CALC_OK))
         m_eval_res.alternate[0]=0;
-    m_eval_res.elapsed_ms = (uint32_t)(ll_get_time_ms() - t0);
+    m_eval_res.elapsed_ms = (uint32_t)(flint::pal::os::ticks_ms() - t0);
     giac::ctrl_c = false;
     giac::interrupted = false;
     giac::kbd_interrupted = false;
@@ -1983,7 +1968,7 @@ bool CalcEngine::compileRpn(int slot, const char *expr, bool allow_y) {
     return true;
 }
 
-bool __attribute__((target("arm"), optimize("O2")))
+bool CALC_PLOT_OPT_O2
 CalcEngine::evalRpnAt(int slot, double x, bool deg_mode, double *y_out) const {
     if (slot < 0 || slot >= CALC_PLOT_SLOTS ||
         !m_rpn_valid[slot] || m_rpn_is_implicit[slot] ||
@@ -1995,12 +1980,12 @@ CalcEngine::evalRpnAt(int slot, double x, bool deg_mode, double *y_out) const {
                           x, 0.0, deg_mode, y_out);
 }
 
-bool __attribute__((target("arm"), optimize("O2")))
+bool CALC_PLOT_OPT_O2
 CalcEngine::evalPlotPointFast(double x, bool deg_mode, double *y_out, int slot) const {
     return evalRpnAt(slot, x, deg_mode, y_out);
 }
 
-bool __attribute__((target("arm"), optimize("O2")))
+bool CALC_PLOT_OPT_O2
 CalcEngine::evalImplicitPointFast(double x, double y, bool deg_mode,
                                   double *f_out, int slot) const {
     if (slot < 0 || slot >= CALC_PLOT_SLOTS ||
@@ -2013,7 +1998,7 @@ CalcEngine::evalImplicitPointFast(double x, double y, bool deg_mode,
                           x, y, deg_mode, f_out);
 }
 
-bool __attribute__((target("arm"), optimize("O2")))
+bool CALC_PLOT_OPT_O2
 CalcEngine::evalImplicitPlotFast(double x_min, double x_max, double y_min, double y_max,
                                  bool deg_mode, CalcPlotData *out, int slot) const {
     if (out != NULL) {
@@ -2037,7 +2022,7 @@ CalcEngine::evalImplicitPlotFast(double x_min, double x_max, double y_min, doubl
     return rasterizeRpnField(evalFn, cancelled, x_min, x_max, y_min, y_max, out);
 }
 
-bool __attribute__((target("arm"), optimize("O2")))
+bool CALC_PLOT_OPT_O2
 CalcEngine::evalPlotFast(double x_min, double x_max, int samples, bool deg_mode,
                          CalcPlotData *out, int slot, float *sort_scratch) const {
     if (slot < 0 || slot >= CALC_PLOT_SLOTS || !m_rpn_valid[slot] ||
