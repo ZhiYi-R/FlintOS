@@ -96,6 +96,16 @@ test_sys_plot = build_host_test(
     ],
 )
 
+test_turbo_governor = build_host_test(
+    "test_turbo_governor",
+    [
+        "Tests/host/test_turbo_governor.cpp",
+    ],
+    [
+        Dir("#/Ports/hp39gii/bootloader/drivers"),
+    ],
+)
+
 all_test_bins = [
     test_flash_range,
     test_systemfs,
@@ -104,6 +114,7 @@ all_test_bins = [
     test_natural_edit,
     test_calc_ee,
     test_sys_plot,
+    test_turbo_governor,
 ]
 
 

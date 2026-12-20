@@ -128,14 +128,8 @@ uint8_t Clk::min_cpu_frac_sd = CPU_DIVIDE_IDLE_INITIAL;
 
 static void clkctrl_reapply_div_locked(uint8_t min_frac_sd) {
     uint32_t want = g_target_cpu_div;
-    if (g_slowdown_enable != 0) {
-        if (g_slowdown_depth > 0u) {
-            want = min_frac_sd;
-        } else if (g_slowdown_enable == 2) {
-            want = CPU_DIVIDE_PWRSAVE;
-        } else {
-            want = CPU_DIVIDE_NORMAL;
-        }
+    if ((g_slowdown_enable != 0) && (g_slowdown_depth > 0u)) {
+        want = min_frac_sd;
     }
     setCPUDivider_locked(want);
 }
@@ -223,10 +217,19 @@ void Clk::exitSlow() {
     }
 
     if (g_slowdown_depth == 0u) {
-        if (g_slowdown_enable == 2) {
-            setCPUDivider_locked(CPU_DIVIDE_PWRSAVE);
-        } else {
-            setCPUDivider_locked(CPU_DIVIDE_NORMAL);
+        setCPUDivider_locked(g_target_cpu_div);
+    }
+    clkctrl_irq_restore(irq_state);
+}
+
+void Clk::exitSlowFromIsr() {
+    uint32_t irq_state = clkctrl_irq_save();
+    if (g_slowdown_depth != 0u) {
+        g_slowdown_depth = 0u;
+        uint32_t floor = clkctrl_min_div_locked();
+        uint32_t want = (g_target_cpu_div < floor) ? floor : g_target_cpu_div;
+        if (reg::CLKCTRL_CPU::B().DIV_CPU != want) {
+            setCPUDivider_hw(want, kClkIsrBusyTimeoutIters, true);
         }
     }
     clkctrl_irq_restore(irq_state);
@@ -237,15 +240,9 @@ void Clk::slowEnable(int mode) {
     g_slowdown_enable = mode;
     if (g_slowdown_enable == 0) {
         g_slowdown_depth = 0u;
-        setCPUDivider_locked(CPU_DIVIDE_NORMAL);
-    } else if (g_slowdown_enable == 2) {
-        if (g_slowdown_depth == 0u) {
-            setCPUDivider_locked(CPU_DIVIDE_PWRSAVE);
-        }
-    } else {
-        if (g_slowdown_depth == 0u) {
-            setCPUDivider_locked(CPU_DIVIDE_NORMAL);
-        }
+    }
+    if (g_slowdown_depth == 0u) {
+        setCPUDivider_locked(g_target_cpu_div);
     }
     clkctrl_irq_restore(irq_state);
 }
@@ -384,11 +381,10 @@ inline void Clk::enableUSBClock(bool enable) {
 }
 
 void Clk::init() {
-    PowerPerfLevel_t prof = Power::getProfile();
-    uint32_t target_frac = (prof == PWR_PERF_HIGH) ? 20u : 30u;
-
+    // Boot strictly inside STMP3770 datasheet specs: CPUFRAC=33 (261.82 MHz ref),
+    // HBUS_DIV=2, DIV_CPU floor=2 -> 131 MHz / 65 MHz HCLK at boot until Power::completeBoot().
     g_boot_div_floor = 2u;
-    g_power_div_floor = (prof == PWR_PERF_LOW) ? 2u : 1u;
+    g_power_div_floor = 2u;
     g_brownout_div_floor = 1u;
     g_target_cpu_div = CPU_DIVIDE_NORMAL;
 
@@ -401,9 +397,9 @@ void Clk::init() {
     setCPU_HFreqDomain(true);
 
     setHCLKDivider(2u);
-    setCPUFracDivider(target_frac); // HIGH: 432 MHz base, MID/LOW: 288 MHz base
+    setCPUFracDivider(33u);
 
-    // Keep DIV_CPU >= 2 during boot (216 MHz on HIGH, 144 MHz on MID/LOW) until
+    // Keep DIV_CPU >= 2 during boot (131 MHz) until
     // LCD charge pump + FTL + System init complete and Power::completeBoot() runs.
     setCPUDivider(CPU_DIVIDE_NORMAL);
 

@@ -73,6 +73,10 @@ uint32_t rtc_get_sec() { return 0U; }
 void rtc_set_sec(uint32_t) {}
 void set_power_save(char) {}
 void set_usb_charge(bool) {}
+void perf_hint_acquire(PerfHint) {}
+void perf_hint_release(PerfHint) {}
+void perf_pulse_interactive() {}
+PerfStatus perf_status() { return {}; }
 void reboot() {}
 void power_off() {}
 bool should_quit() { return true; }

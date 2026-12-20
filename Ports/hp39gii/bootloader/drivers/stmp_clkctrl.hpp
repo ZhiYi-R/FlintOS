@@ -17,6 +17,7 @@ public:
     static bool isSlowdownEnabled();
     static void enterSlow();
     static void exitSlow();
+    static void exitSlowFromIsr();
     static void slowEnable(int mode);
 
     static void setBootFloor(uint32_t min_div);

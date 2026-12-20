@@ -17,6 +17,7 @@
 
 #include "pal/fs.hpp"
 #include "pal/os.hpp"
+#include "pal/power.hpp"
 #include "CalcStorage.h"
 #include "CalcPlotRpn.h"
 #include "CalcPlotInverse.h"
@@ -714,6 +715,7 @@ void CalcEngine::workerLoop() {
         giac::kbd_interrupted = false;
 
         if (cmd == CMD_EVAL) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
             giac::context *c = static_cast<giac::context *>(m_ctx);
             size_t prev_vars = (c != NULL && c->tabptr != NULL) ? c->tabptr->size() : 0U;
             runEvalJob();
@@ -726,13 +728,17 @@ void CalcEngine::workerLoop() {
                 m_vars_dirty = true;
             }
         } else if (cmd == CMD_PLOT) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
             runPlotJob(plot_expressions[m_req_slot]);
         } else if (cmd == CMD_RESAMPLE_IMPLICIT) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
             evalImplicitPlotFast(m_req_xmin, m_req_xmax, m_req_ymin, m_req_ymax,
                                  m_req_deg, &m_plot_res, m_req_slot);
         } else if (cmd == CMD_PLOT_ROOT) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
             runPlotRootJob(plot_expressions);
         } else if (cmd == CMD_GRID) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
             runGridJob();
             giac::ctrl_c = giac::interrupted = giac::kbd_interrupted = false;
         } else if (cmd == CMD_LIST_VARS) {

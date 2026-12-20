@@ -102,6 +102,7 @@ struct Caps {
     bool has_swap = false;
     bool has_contrast = false;
     bool has_power_save = false;
+    bool has_dvfs = false;
     bool has_battery = false;
     bool has_usb_charge = false;
     bool has_temp_sensor = false;

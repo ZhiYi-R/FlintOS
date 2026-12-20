@@ -86,6 +86,9 @@ static int term_hist_pos = -1;
 
 void SystemNotifyUserActivity(void) {
     g_last_activity_ms = flint::pal::os::ticks_ms();
+    if constexpr (flint::pal::caps().has_dvfs) {
+        flint::pal::power::perf_pulse_interactive();
+    }
 }
 
 bool SystemCheckAutoPowerOff(void) {
@@ -1379,29 +1382,50 @@ static void termExecCommand(SimpShell *sh, const char *cmdline) {
         const char *ps_str = "N/A";
         if constexpr (flint::pal::caps().has_power_save) {
             char ps = config_get_power_save();
-            ps_str = (ps == 'S') ? "Save" : ((ps == 'L') ? "Low" : "Off");
+            ps_str = (ps == 'S') ? "Auto" : ((ps == 'L') ? "Eco" : "Max");
         }
         char hms[12];
         getTimeStrHMS(hms, sizeof(hms));
-        if constexpr (flint::pal::caps().has_temp_sensor) {
+        if constexpr (flint::pal::caps().has_dvfs) {
             uint32_t mhz = flint::pal::power::cpu_freq_mhz();
-            sh->printf("CPU: %lu MHz  Temp: %ld C\n",
+            auto st = flint::pal::power::perf_status();
+            sh->printf("CPU: %lu MHz (P%u/%u %umV %u%%)\n",
                        static_cast<unsigned long>(mhz),
-                       static_cast<long>(flint::pal::power::core_temp_c()));
-        } else {
-            sh->printf("CPU: %s  Temp: N/A\n", flint::pal::caps().platform_name);
-        }
-        if constexpr (!flint::pal::caps().has_battery) {
-            sh->printf("Batt: N/A  Pwr: %s\n", ps_str);
-        } else {
+                       static_cast<unsigned>(st.tier),
+                       static_cast<unsigned>(st.max_tier),
+                       static_cast<unsigned>(st.vddd_mv),
+                       static_cast<unsigned>(st.busy_pct));
+            sh->printf("Temp: %ld C  BO: %u  Pwr: %s\n",
+                       static_cast<long>(flint::pal::power::core_temp_c()),
+                       static_cast<unsigned>(st.bo_count),
+                       ps_str);
             uint32_t mv = flint::pal::power::battery_mv();
             if (mv < 400U) {
-                sh->printf("Batt: USB  Pwr: %s\n", ps_str);
+                sh->printf("Batt: USB  Time: %s\n", hms);
             } else {
-                sh->printf("Batt: %lu mV  Pwr: %s\n", static_cast<unsigned long>(mv), ps_str);
+                sh->printf("Batt: %lu mV  Time: %s\n", static_cast<unsigned long>(mv), hms);
             }
+        } else {
+            if constexpr (flint::pal::caps().has_temp_sensor) {
+                uint32_t mhz = flint::pal::power::cpu_freq_mhz();
+                sh->printf("CPU: %lu MHz  Temp: %ld C\n",
+                           static_cast<unsigned long>(mhz),
+                           static_cast<long>(flint::pal::power::core_temp_c()));
+            } else {
+                sh->printf("CPU: %s  Temp: N/A\n", flint::pal::caps().platform_name);
+            }
+            if constexpr (!flint::pal::caps().has_battery) {
+                sh->printf("Batt: N/A  Pwr: %s\n", ps_str);
+            } else {
+                uint32_t mv = flint::pal::power::battery_mv();
+                if (mv < 400U) {
+                    sh->printf("Batt: USB  Pwr: %s\n", ps_str);
+                } else {
+                    sh->printf("Batt: %lu mV  Pwr: %s\n", static_cast<unsigned long>(mv), ps_str);
+                }
+            }
+            sh->printf("Time: %s\n", hms);
         }
-        sh->printf("Time: %s\n", hms);
     } else if (strcmp(cmd, "df") == 0) {
         if (!flint::pal::fs::is_mounted()) {
             sh->puts("FS not mounted\n");
@@ -1620,7 +1644,17 @@ static void drawPageSys(void) {
     char cpu_str[24];
     uint32_t mhz = flint::pal::power::cpu_freq_mhz();
     if (mhz > 0U) {
-        snprintf(cpu_str, sizeof(cpu_str), "%lu MHz", static_cast<unsigned long>(mhz));
+        if constexpr (flint::pal::caps().has_dvfs) {
+            auto st = flint::pal::power::perf_status();
+            if (st.tier > 0U) {
+                snprintf(cpu_str, sizeof(cpu_str), "%luM P%u",
+                         static_cast<unsigned long>(mhz), static_cast<unsigned>(st.tier));
+            } else {
+                snprintf(cpu_str, sizeof(cpu_str), "%lu MHz", static_cast<unsigned long>(mhz));
+            }
+        } else {
+            snprintf(cpu_str, sizeof(cpu_str), "%lu MHz", static_cast<unsigned long>(mhz));
+        }
     } else {
         snprintf(cpu_str, sizeof(cpu_str), "%s", flint::pal::caps().platform_name);
     }
@@ -1729,7 +1763,7 @@ static void drawPageSet(void) {
             if constexpr (flint::pal::caps().has_power_save) {
                 char ps = config_get_power_save();
                 ps_val = (ps == 'S') ? UI_SET_PWR_SAVE :
-                         ((ps == 'L') ? UI_SET_PWR_LOW : UI_SET_PWR_OFF);
+                         ((ps == 'L') ? UI_SET_PWR_LOW : UI_SET_PWR_MAX);
                 col = fg;
             }
             int vw = uidisp->measure_text_px(ps_val, 12);

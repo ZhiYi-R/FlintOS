@@ -28,6 +28,7 @@ inline constexpr Caps kPlatformCaps{
     .has_swap           = true,
     .has_contrast       = true,
     .has_power_save     = true,
+    .has_dvfs           = true,
     .has_battery        = true,
     .has_usb_charge     = kUsbChargingEnabled,
     .has_temp_sensor    = true,

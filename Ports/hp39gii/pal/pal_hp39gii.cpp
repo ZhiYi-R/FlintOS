@@ -536,6 +536,35 @@ void set_usb_charge(bool enable) {
     }
 }
 
+void perf_hint_acquire(PerfHint hint) {
+    if (hint == PerfHint::Compute) {
+        (void)ll_perf_hint(1u);
+    } else if (hint == PerfHint::Interactive) {
+        (void)ll_perf_hint(2u);
+    }
+}
+
+void perf_hint_release(PerfHint hint) {
+    if (hint == PerfHint::Compute) {
+        (void)ll_perf_hint(0u);
+    }
+}
+
+void perf_pulse_interactive() {
+    (void)ll_perf_hint(2u);
+}
+
+PerfStatus perf_status() {
+    uint32_t raw = ll_perf_status();
+    PerfStatus st{};
+    st.tier = static_cast<uint8_t>(raw & 0xFu);
+    st.max_tier = static_cast<uint8_t>((raw >> 4) & 0xFu);
+    st.busy_pct = static_cast<uint8_t>((raw >> 8) & 0xFFu);
+    st.vddd_mv = static_cast<uint16_t>((raw >> 16) & 0xFFFu);
+    st.bo_count = static_cast<uint8_t>((raw >> 28) & 0xFu);
+    return st;
+}
+
 void reboot() {
     ll_power_reset();
 }

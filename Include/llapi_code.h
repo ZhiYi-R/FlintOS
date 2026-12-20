@@ -83,6 +83,8 @@
 #define LL_SWI_CHARGE_ENABLE              (LL_SWI_BASE + 83)
 #define LL_SWI_SLOW_DOWN_ENABLE              (LL_SWI_BASE + 84)
 #define LL_SWI_SLOW_DOWN_MINFRAC              (LL_SWI_BASE + 85)
+#define LL_FAST_SWI_PERF_HINT                 (LL_FAST_SWI_BASE + 86)
+#define LL_FAST_SWI_PERF_STATUS               (LL_FAST_SWI_BASE + 87)
 
 
 

@@ -255,6 +255,7 @@ void __attribute__((target("arm"))) System(void *par) {
     getKey(&k, &kp);
     if ((k == KEY_F2) && kp) {
         Clk::slowEnable(false);
+        Power::setMode(0);
         tud_disconnect();
 
         Display::fillBox(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, 255);
@@ -293,6 +294,7 @@ void __attribute__((target("arm"))) System(void *par) {
 
     if (((*bootAddr != 0xEF5AE0EF) || (*(bootAddr + 1) != 0xFECDAFDE)) || (isInterrupted = Keyboard::isKeyDown(KEY_F3))) {
         Clk::slowEnable(false);
+        Power::setMode(0);
         // Display::clean();
         // Display::putStr(0, 16 * 0, "========[Exist OS Loader]======", 0, 255, 16);
         // Display::putStr(0, 16 * 1, "Could not find the System!", 0, 255, 16);
@@ -483,6 +485,7 @@ extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages);
 void parseCDCCommand(char *cmd) {
     if (strcmp(cmd, "PING") == 0) {
         Clk::slowEnable(false);
+        Power::setMode(0);
 
         if (pMainThread) vTaskSuspend(pMainThread);
         if (pUSBLOGTask) vTaskSuspend(pUSBLOGTask);
@@ -904,12 +907,52 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
     update_cpu_freq();
 
     uint32_t tick100 = 0u;
+    uint32_t next_tick100_ms = (xTaskGetTickCount() * portTICK_PERIOD_MS) + 100u;
+    extern volatile uint32_t g_idle_accum_us;
+    uint32_t last_window_us = reg::DIGCTL_MICROSECONDS::rd();
+    uint32_t last_idle_us = g_idle_accum_us;
 
     for (;;) {
-        vTaskDelay(pdMS_TO_TICKS(100));
+        uint32_t now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        int32_t rem_ms = static_cast<int32_t>(next_tick100_ms - now_ms);
+        if (rem_ms > 0) {
+            uint32_t notified = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(static_cast<uint32_t>(rem_ms)));
+            if (notified != 0u) {
+                if (Power::serviceBoostNow()) {
+                    update_cpu_freq();
+                }
+                continue;
+            }
+        }
+
+        now_ms = xTaskGetTickCount() * portTICK_PERIOD_MS;
+        if (static_cast<int32_t>(now_ms - next_tick100_ms) < 0) {
+            continue;
+        }
+        if (static_cast<int32_t>(now_ms - next_tick100_ms) > 500) {
+            next_tick100_ms = now_ms + 100u;
+        } else {
+            next_tick100_ms += 100u;
+        }
+
+        uint32_t now_us = reg::DIGCTL_MICROSECONDS::rd();
+        uint32_t cur_idle_us = g_idle_accum_us;
+        uint32_t dt_us = static_cast<uint32_t>(now_us - last_window_us);
+        uint32_t di_us = static_cast<uint32_t>(cur_idle_us - last_idle_us);
+        last_window_us = now_us;
+        last_idle_us = cur_idle_us;
+
+        uint32_t busy_pct = 0u;
+        if (dt_us > 0u && di_us < dt_us) {
+            uint32_t idle_pct = (dt_us > 40000000u)
+                                    ? (((di_us / 1000u) * 100u) / (dt_us / 1000u))
+                                    : ((di_us * 100u) / dt_us);
+            busy_pct = (idle_pct >= 100u) ? 0u : (100u - idle_pct);
+        }
+
         tick100++;
 
-        if (Power::service100ms()) {
+        if (Power::service100ms(busy_pct, g_core_temp)) {
             update_cpu_freq();
         }
 
@@ -1144,32 +1187,62 @@ void get_cpu_info() {
 */
 
 extern int g_slowdown_enable;
+volatile uint32_t g_idle_accum_us = 0u;
+static volatile uint32_t g_idle_wfi_start_us = 0u;
+static volatile uint8_t g_idle_wfi_active = 0u;
+
+extern "C" void __attribute__((target("arm"), noinline)) idle_wfi_on_irq_entry(void) {
+    uint32_t cpsr;
+    uint32_t tmp;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "orr %1, %0, #0x80\n\t"
+        "msr cpsr_c, %1\n\t"
+        : "=&r"(cpsr), "=&r"(tmp)
+        :
+        : "memory"
+    );
+
+    if (g_idle_wfi_active != 0u) {
+        g_idle_wfi_active = 0u;
+        uint32_t now_us = reg::DIGCTL_MICROSECONDS::rd();
+        g_idle_accum_us = g_idle_accum_us + static_cast<uint32_t>(now_us - g_idle_wfi_start_us);
+        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 0;
+    }
+    Clk::exitSlowFromIsr();
+
+    uint32_t cur;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "bic %0, %0, #0x80\n\t"
+        "and %1, %1, #0x80\n\t"
+        "orr %0, %0, %1\n\t"
+        "msr cpsr_c, %0\n\t"
+        : "=&r"(cur), "+r"(cpsr)
+        :
+        : "memory"
+    );
+}
+
 void __attribute__((target("arm"), noinline)) waitIRQ(int r) {
     (void)r;
 
-    if (Mtd::isBusy()) {
-        // Keep HCLK at full speed while GPMI DMA/ECC8 is in flight; gate only the CPU core.
-        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
-        asm volatile("mov r0, #0\n\t"
-                     "mcr p15, 0, r0, c7, c0, 4\n\t"
-                     "nop"
-                     ::: "r0", "memory");
-        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 0;
-        return;
+    const bool can_slow = (!Mtd::isBusy()) && (g_slowdown_enable != 0);
+    if (can_slow) {
+        Clk::enterSlow();
     }
 
-    Clk::enterSlow();
-    if (g_slowdown_enable) {
-        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
-
-        asm volatile("mov r0, #0\n\t"
-                     "mcr p15, 0, r0, c7, c0, 4\n\t"
-                     "nop"
-                     ::: "r0", "memory");
-        reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 0;
-    }
-
-    Clk::exitSlow();
+    // Keep CPSR.I=0 across WFI so both STMP3770 silicon and EmuGII wake cleanly;
+    // up_isr() calls idle_wfi_on_irq_entry() immediately before any preemption.
+    g_idle_wfi_start_us = reg::DIGCTL_MICROSECONDS::rd();
+    __asm volatile("" ::: "memory");
+    g_idle_wfi_active = 1u;
+    reg::CLKCTRL_CPU::B().INTERRUPT_WAIT = 1;
+    asm volatile("mov r0, #0\n\t"
+                 "mcr p15, 0, r0, c7, c0, 4\n\t"
+                 "nop"
+                 ::: "r0", "memory");
+    idle_wfi_on_irq_entry();
 }
 
 void vApplicationIdleHook(void) {

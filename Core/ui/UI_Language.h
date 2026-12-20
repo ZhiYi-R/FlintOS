@@ -72,6 +72,7 @@ static inline const char *ui_tr(const char *en, const char *zh) {
 #define UI_LANG_NAME          ui_tr(UI_LANG_NAME_EN, UI_LANG_NAME_CN)
 #define UI_SET_PWR            ui_tr(UI_SET_PWR_EN, UI_SET_PWR_CN)
 #define UI_SET_PWR_OFF        ui_tr(UI_SET_PWR_OFF_EN, UI_SET_PWR_OFF_CN)
+#define UI_SET_PWR_MAX        ui_tr(UI_SET_PWR_MAX_EN, UI_SET_PWR_MAX_CN)
 #define UI_SET_PWR_SAVE       ui_tr(UI_SET_PWR_SAVE_EN, UI_SET_PWR_SAVE_CN)
 #define UI_SET_PWR_LOW        ui_tr(UI_SET_PWR_LOW_EN, UI_SET_PWR_LOW_CN)
 #define UI_SET_CONTRAST       ui_tr(UI_SET_CONTRAST_EN, UI_SET_CONTRAST_CN)

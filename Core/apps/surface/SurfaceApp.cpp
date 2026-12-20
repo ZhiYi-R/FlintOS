@@ -587,6 +587,7 @@ struct App {
         if (!full) {
             if (mesh.busy) d->draw_progress_bar(34,53,188,9,100*mesh.row/Side);
             else if (camera) {
+                flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
                 d->draw_rect(0,GraphTop,LCD_PIX_W,UI_SOFTKEY_Y-GraphTop,-1,UI_COL_WHITE);
                 renderMesh(d,mesh,view,wire);
                 drawInfo(d);
@@ -727,7 +728,10 @@ int RunSurfaceApp(UI_Display *display) {
                 next=now+75;
             }
         }
-        if (a->mesh.busy) a->advance();
+        if (a->mesh.busy) {
+            flint::pal::power::ScopedPerfBoost boost(flint::pal::power::PerfHint::Compute);
+            a->advance();
+        }
         if (a->redraw || a->traceOnly || a->progressOnly || a->cameraOnly || a->traceSwitch) a->draw(display);
         uint32_t current=flint::pal::power::rtc_get_sec();
         if (current!=sec) {

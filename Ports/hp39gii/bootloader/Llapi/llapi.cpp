@@ -28,6 +28,7 @@
 #include "FTL_up.hpp"
 #include "mmu.h"
 #include "vmMgr.h"
+extern TaskHandle_t pMainThread;
 
 #include "tusb.h"
 
@@ -704,10 +705,16 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
                 break;
             }
 
-            case LL_SWI_SLOW_DOWN_ENABLE:
-                Clk::slowEnable(static_cast<int>(currentCall.para0));
+            case LL_SWI_SLOW_DOWN_ENABLE: {
+                int mode = static_cast<int>(currentCall.para0);
+                Clk::slowEnable(mode);
+                Power::setMode(mode);
+                if (pMainThread != nullptr) {
+                    xTaskNotifyGive(pMainThread);
+                }
                 *currentCall.pRet = 0u;
                 break;
+            }
 
             case LL_SWI_PWR_SPEED:
                 *currentCall.pRet = Board::getPWRSpeed();

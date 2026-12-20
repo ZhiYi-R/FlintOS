@@ -19,6 +19,7 @@
 #include "vmMgr.h"
 
 #include "stmp_board.hpp"
+#include "stmp_power.hpp"
 #include "keyboard_up.h"
 #include "llapi.h"
 #include "llapi_code.h"
@@ -35,6 +36,7 @@ extern volatile int32_t g_core_temp;
 extern volatile uint32_t g_batt_volt, g_core_cur_freq_mhz;
 extern bool g_chargeEnable;
 extern uint32_t mem_cr_bits;
+extern TaskHandle_t pMainThread;
 #if SEPARATE_VMM_CACHE
 extern bool mem_swap_enable;
 #endif
@@ -146,6 +148,22 @@ void arm_do_swi(uint32_t *pRegFrame) {
 
         case LL_FAST_SWI_CORE_CUR_FREQ:
             pRegFrame[0 + 2] = g_core_cur_freq_mhz;
+            break;
+
+        case LL_FAST_SWI_PERF_HINT: {
+            bool wake = Power::onPerfHintIsr(pRegFrame[0 + 2]);
+            pRegFrame[0 + 2] = 0U;
+            if (wake && (pMainThread != nullptr)) {
+                BaseType_t woken = pdFALSE;
+                vTaskNotifyGiveFromISR(pMainThread, &woken);
+                if (woken != pdFALSE) {
+                    vTaskSwitchContext();
+                }
+            }
+            break;
+        }
+        case LL_FAST_SWI_PERF_STATUS:
+            pRegFrame[0 + 2] = Power::getPackedPerfStatus();
             break;
 
         case LL_FAST_SWI_GET_CHARGE_STATUS:

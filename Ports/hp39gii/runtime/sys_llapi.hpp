@@ -72,6 +72,8 @@ LL_FWD void set_svc_vector(std::uint32_t addr) { ll_set_svc_vector(addr); }
 LL_FWD void set_svc_stack(std::uint32_t addr) { ll_set_svc_stack(addr); }
 
 LL_FWD std::uint32_t cpu_slowdown_enable(int mode) { return ll_cpu_slowdown_enable(mode); }
+LL_FWD std::uint32_t perf_hint(std::uint32_t op) { return ll_perf_hint(op); }
+LL_FWD std::uint32_t perf_status() { return ll_perf_status(); }
 LL_FWD std::uint32_t cur_freq() { return ll_get_cur_freq(); }
 
 LL_FWD PhysMemInfo mem_phy_info() {

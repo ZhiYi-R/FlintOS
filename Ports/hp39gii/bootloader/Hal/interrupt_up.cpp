@@ -38,9 +38,11 @@ void portDISP_ISR();
 void port_LRADC_IRQ(uint32_t ch);
 void portPowerIRQ(uint32_t nirq);
 void portDAC_IRQ(uint32_t IRQn);
+void idle_wfi_on_irq_entry(void);
 }
 
 void up_isr(void) {
+    idle_wfi_on_irq_entry();
     CurrentIRQNumber = reg::ICOLL_VECTOR::B().IRQVECTOR  ;
     switch (CurrentIRQNumber)
     {
