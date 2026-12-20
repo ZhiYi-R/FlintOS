@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validate the FlintOS.sys ELF memory layout.
 
-This is a host-side regression check for the fixed KhiCAS/Giac slab at
-0x02000000..0x02007FFF. It intentionally uses only binutils and Python's
+This is a host-side regression check for the fixed Giac slab at
+0x02000000..0x02006FFF. It intentionally uses only binutils and Python's
 standard library so it can run in CI without the firmware booting.
 """
 

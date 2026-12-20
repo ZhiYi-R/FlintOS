@@ -53,11 +53,11 @@ lib_tommath = tommath_env.StaticLibrary(
 )[0]
 
 # ---------------------------------------------------------------------------
-# Pruned 40-file Giac CAS core (Thumb -Os C++11 from External/KhiCAS)
+# Pruned 40-file Giac CAS core (Thumb -Os C++11 from External/giac)
 # ---------------------------------------------------------------------------
 GIAC_ISYSTEM = [
     "-isystem", Dir("#/External/LibTomMath").abspath,
-    "-isystem", Dir("#/External/KhiCAS").abspath,
+    "-isystem", Dir("#/External/giac").abspath,
 ]
 GIAC_CCFLAGS = ARM_CPU_FLAGS + [
     "-Os",

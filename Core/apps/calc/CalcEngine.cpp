@@ -25,7 +25,7 @@
 
 // Must precede giac.h -> first.h, just as in Giac's giacPCH.h.
 // Otherwise mpz_t is declared as GNU GMP here but LibTomMath in the CAS.
-#include "External/KhiCAS/config.h"
+#include "External/giac/config.h"
 #include "giac.h"
 static_assert(sizeof(mpz_t) == sizeof(mp_int), "HP39 Giac integer ABI");
 #include "gen.h"

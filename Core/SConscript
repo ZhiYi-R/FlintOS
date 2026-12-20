@@ -160,7 +160,7 @@ GIAC_CAS_FILES = [
     "sparse.cc", "csturm.cc", "ifactor.cc", "alg_ext.cc", "gauss.cc",
     "plot.cc", "rpn.cc", "prog.cc", "usual.cc", "first.cc",
 ]
-GIAC_CAS_SRCS = [f"External/KhiCAS/{name}" for name in GIAC_CAS_FILES]
+GIAC_CAS_SRCS = [f"External/giac/{name}" for name in GIAC_CAS_FILES]
 
 core_info = {
     "cpppath": CORE_CPPPATH,

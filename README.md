@@ -279,11 +279,11 @@ scons -j$(nproc) usb_charging=1 build_dir=build-charging
   - `Core/`：100% 硬件无关层（零 FreeRTOS / FatFs / LLAPI / 固定物理地址依赖），包含 `Core/pal/*.hpp`（7 个静态链接期多态、零虚表 PAL 头文件）、`Core/ui/`（4bpp 双缓冲桌面 UI 与双语资源）、`Core/services/`（双槽配置持久化）以及 `Core/apps/`（原生 Calc 与 3D 曲面绘图）；
   - `Ports/hp39gii/`：HP 39GII 平台适配层，包含 `bootloader/`（OSLoader）、`ld/`（链接脚本与 `.bd`）、`runtime/`（FreeRTOS、FatFs、CrashLog、VROM 与 LLAPI 运行时）和 `pal/`（`pal_hp39gii.cpp` 与隔离硬件键码枚举的 `pal_hp39gii_keys.cpp`）；
   - `Ports/host/`：供 `Tests/host/`（`test_uicore`、`test_natural_edit`）链接的最小主机 PAL 实现；
-  - `Ports/sdl2/`：可选原生桌面 SDL2 适配层（`scons sdl2`），通过 `giac_global_x86_64_shim.h` 兼容上游 `External/KhiCAS` 在 x86_64 下的 `-DKHICAS` 符号表布局，不改动任何 submodule。
+  - `Ports/sdl2/`：可选原生桌面 SDL2 适配层（`scons sdl2`），直接编译 `External/giac`（无头 Giac CAS 内核），在 x86_64 下无需额外垫片头文件。
 - **移植新硬件（如魔改 HP 39gs：2 MB Flash + SD NAND）**：只需新增 `Ports/<board>/pal/`，在 `pal_config.hpp` 中用 `constexpr struct Caps` 与 `DisplaySpec` 声明板级能力、像素格式（`Mono1bpp` / `Gray4bpp`）、布局、色板与刷屏对齐约束（通过 `consteval caps()` 与 `if constexpr` 在编译期裁剪），在 `pal_keymap.hpp` 中声明编译期按键丝印与语义映射（`alpha_char`、`term_text`、`CalcAction`、`shortcut_hints`），将语义化 `IndicatorState` 映射到硬件段码，并实现 `Core/pal/pal.hpp` 聚合的 8 个头文件（`caps`、`display`、`input`、`keymap`、`os`、`fs`、`power`、`sysinfo`）及对应 `SConscript`；UI 与服务层会自动特化光栅后端并屏蔽或标注不支持的硬件能力（如 `has_zram=false`、`has_swap=false`、`has_usb_charge=false`），无需修改 `Core/` 源码。
 - 固定内存布局属于 HP 39GII System 与 Giac CAS 的 ABI 约定：`0x02000000..0x02006FFF`（28 KB）保留给 giac `tab16`/`tab24`/`tab32` 固定 slab 池，System `.data`/`.bss` 从 `0x02007000` 开始；修改该区域需同步更新 `Ports/hp39gii/ld/sys_ld.script`、`Ports/hp39gii/pal/pal_hp39gii.cpp`（`get_cas_slab()`）与 `Scripts/check_memory_layout.py`。
 - `Scripts/check_memory_layout.py` 用于在构建主机上回归检查上述 ELF 内存布局。
-- 所有第三方依赖均通过 Git Submodule 托管在 `External/` 与 `tools/` 下：定制 fork 使用 `flint-*` 命名（`flint-khicas`、`flint-libtommath`、`flint-freertos`、`flint-fatfs`、`flint-edb`、`flint-sbtools`），其余直连上游仓库（`dlbeer/dhara`、`hathach/tinyusb`、`mattconte/tlsf`、`RT-Thread-packages/miniLZO`），由 SCons 直接从源码构建。
+- 所有第三方依赖均通过 Git Submodule 托管在 `External/` 与 `tools/` 下：定制 fork 使用 `flint-*` 命名（`flint-giac`、`flint-libtommath`、`flint-freertos`、`flint-fatfs`、`flint-edb`、`flint-sbtools`），其余直连上游仓库（`dlbeer/dhara`、`hathach/tinyusb`、`mattconte/tlsf`、`RT-Thread-packages/miniLZO`），由 SCons 直接从源码构建。
 - `Tests/host/SConscript` 定义全部主机回归测试，可直接通过 `scons host-tests` 或 `scons check` 执行。
 - 仓库提供 `default.nix` 和 `shell.nix` 以声明当前构建依赖。
 

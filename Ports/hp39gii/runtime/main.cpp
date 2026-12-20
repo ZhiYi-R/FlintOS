@@ -140,7 +140,7 @@ static uint8_t g_ui_framebuffer[flint::pal::display::kFramebufferBytes] __attrib
 
 /* Static CAS eval worker stack + TCB (28 KB, after removing legacy KhiCAS UI). */
 static StaticTask_t g_cas_tcb;
-static StackType_t g_cas_stack[KhiCAS_STACK_SIZE] __attribute__((aligned(8)));
+static StackType_t g_cas_stack[CAS_STACK_SIZE] __attribute__((aligned(8)));
 
 uint8_t *SystemGetSharedUiBuffer(void) {
     return g_ui_framebuffer;
@@ -156,7 +156,7 @@ bool SystemAcquireCasStack(StackType_t **out_stack, uint32_t *out_words, StaticT
     taskEXIT_CRITICAL();
 
     if (out_stack != NULL) *out_stack = g_cas_stack;
-    if (out_words != NULL) *out_words = KhiCAS_STACK_SIZE;
+    if (out_words != NULL) *out_words = CAS_STACK_SIZE;
     if (out_tcb != NULL) *out_tcb = &g_cas_tcb;
     return true;
 }

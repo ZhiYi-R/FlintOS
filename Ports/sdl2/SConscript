@@ -60,7 +60,7 @@ if sdl2_requested:
     # Giac CAS core (native -O2 C++11, matching exact HP39/KHICAS defines)
     GIAC_ISYSTEM = [
         "-isystem", Dir("#/External/LibTomMath").abspath,
-        "-isystem", Dir("#/External/KhiCAS").abspath,
+        "-isystem", Dir("#/External/giac").abspath,
     ]
     GIAC_DEFINES = ["HP39", "KHICAS", "HAVE_CONFIG_H"]
     GIAC_CXXFLAGS = [
@@ -76,15 +76,7 @@ if sdl2_requested:
         CCFLAGS=["-O2", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections", "-w"] + GIAC_ISYSTEM,
         CXXFLAGS=GIAC_CXXFLAGS,
     )
-    giac_shim = File("#/Ports/sdl2/giac_global_x86_64_shim.h")
-    giac_global_env = giac_env.Clone()
-    giac_global_env.Append(CCFLAGS=["-include", giac_shim.abspath])
-
-    giac_other_srcs = [s for s in core_info["giac_cas_srcs"] if s != "External/KhiCAS/global.cc"]
-    giac_objs = compile_objs(giac_env, giac_other_srcs, f"{SDL2_OBJ}/giac_cas")
-    giac_global_objs = compile_objs(giac_global_env, ["External/KhiCAS/global.cc"], f"{SDL2_OBJ}/giac_cas")
-    giac_global_env.Depends(giac_global_objs, giac_shim)
-    giac_objs.extend(giac_global_objs)
+    giac_objs = compile_objs(giac_env, core_info["giac_cas_srcs"], f"{SDL2_OBJ}/giac_cas")
     lib_giac = giac_env.StaticLibrary(target=f"#/{SDL2_OUT}/libgiac_host.a", source=giac_objs)[0]
 
     SDL2_CPPPATH = (

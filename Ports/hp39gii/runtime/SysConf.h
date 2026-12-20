@@ -32,7 +32,7 @@ malloc() priority:
 |    Extern HEAP     | 
 |      ~240KB        | (Enable memory compression and assuming the compression ratio of 0.3 ~ 0.4)
 |                    |  
-|   Basic HEAP       | (KhiCAS and other app stack default allocated from here)
+|   Basic HEAP       | (CAS and other app stacks default allocated from here)
 |    (~160 K)        | 
 |--------------------|
 |  .sys_stack        |
@@ -44,7 +44,7 @@ malloc() priority:
 
 /* 7168 words = 28 KB static CAS worker stack (reclaimed +12 KB after removing
  * legacy KhiCAS deep UI frames; giac_yyparse uses ~2.4 KB with YYINITDEPTH=200). */
-#define KhiCAS_STACK_SIZE   (7 * 1024)
+#define CAS_STACK_SIZE      (7 * 1024)
 
 
 #endif

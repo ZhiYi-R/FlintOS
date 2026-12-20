@@ -6,9 +6,9 @@
 	path = External/LibTomMath
 	url = https://github.com/ZhiYi-R/flint-libtommath.git
 	branch = hp39gii-0.39
-[submodule "External/KhiCAS"]
-	path = External/KhiCAS
-	url = https://github.com/ZhiYi-R/flint-khicas.git
+[submodule "External/giac"]
+	path = External/giac
+	url = https://github.com/ZhiYi-R/flint-giac.git
 	branch = main
 [submodule "External/Dhara"]
 	path = External/Dhara
