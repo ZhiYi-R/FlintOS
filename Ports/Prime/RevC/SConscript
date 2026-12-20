@@ -229,8 +229,8 @@ AlwaysBuild(check_prime_image)
 
 # ---------------------------------------------------------------------------
 # Stage-2 Loader (linked at 0x31C00000, padded to exact 1 MiB PRIME_OS.ROM).
-# Always compiled with FLINT_PRIME_NAND_RO=1 regardless of prime_nand_ro.
-# Ports/Prime/RevC/bootloader MUST precede runtime so ffconf.h is bare-metal RO.
+# Follows prime_nand_ro (RW by default so FLINTOS.ROM can be flashed to FAT16).
+# Ports/Prime/RevC/bootloader MUST precede runtime so ffconf.h is bare-metal.
 # ---------------------------------------------------------------------------
 LOADER_OBJ = f"{PRIME_OUT}/obj_loader"
 LOADER_CPPPATH = [
@@ -244,7 +244,9 @@ LOADER_CPPPATH = [
     Dir("#/External/FatFs/source"),
 ]
 
-loader_defines = ["FLINT_PRIME_REVC=1", "FLINT_PRIME_NAND_RO=1"]
+loader_defines = ["FLINT_PRIME_REVC=1"]
+if PRIME_NAND_RO:
+    loader_defines.append("FLINT_PRIME_NAND_RO=1")
 if PRIME_BL_GPIO:
     loader_defines.append("FLINT_PRIME_BL_GPIO_ONLY=1")
 

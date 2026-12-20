@@ -9,16 +9,30 @@
     .extern __bss_start
     .extern __bss_end
     .extern __libc_init_array
+    .extern g_prime_boot_nfconf
+    .extern g_prime_boot_nfcont
 
 _start:
-    /* 1. Immediately protect BXCBOOT0 (first 128 NAND sectors = 256 KiB) read-only. */
+    /* 1. Capture boot-time NAND regs and enable SoftLock for BXCBOOT0 (blocks 0..1);
+     *    NFEBLK = 0x00FFFFE0 is the max 24-bit end block address (low 5 bits zero). */
     ldr r1, =0x4E000000
+    ldr r2, [r1, #0x00]
+    ldr r3, =g_prime_boot_nfconf
+    str r2, [r3]
+    ldr r2, [r1, #0x04]
+    ldr r3, =g_prime_boot_nfcont
+    str r2, [r3]
     ldr r2, [r1, #0x20]
     cmp r2, #0x80
     movlo r2, #0x80
     str r2, [r1, #0x20]
+    ldr r2, [r1, #0x24]
+    ldr r3, =0x00FFFFE0
+    cmp r2, r3
+    movlo r2, r3
+    str r2, [r1, #0x24]
     ldr r2, [r1, #0x04]
-    orr r2, r2, #0x20000
+    orr r2, r2, #0x10000
     str r2, [r1, #0x04]
 
     /* 2. Disable IRQ/FIQ and watchdog timer. */

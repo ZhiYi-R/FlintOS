@@ -39,10 +39,14 @@ constexpr uint32_t kCmdInfo         = 0x02U;
 constexpr uint32_t kCmdRamLoad      = 0x10U;
 constexpr uint32_t kCmdBoot         = 0x11U;
 constexpr uint32_t kCmdNandReadVirt = 0x20U;
+constexpr uint32_t kCmdFlashOs      = 0x21U;
+constexpr uint32_t kCmdFormatFat    = 0x22U;
+constexpr uint32_t kCmdNandSelfTest = 0x23U;
 constexpr uint32_t kCmdReboot       = 0x30U;
 constexpr uint32_t kCmdPowerOff         = 0x31U;
 constexpr uint32_t kCmdRebootBootloader = 0x32U;
 constexpr uint32_t kStayInBlMagic       = 0x464C424CUL;  // "FLBL"
+constexpr uint32_t kFormatFatMagic      = 0x464D5431UL;  // "FMT1"
 
 constexpr uint32_t kStatusOk       = 0U;
 constexpr uint32_t kStatusBadCmd   = 1U;
@@ -56,6 +60,7 @@ constexpr uint32_t kFlagUsbHs      = 1UL << 1;
 constexpr uint32_t kFlagFatOk      = 1UL << 2;
 constexpr uint32_t kFlagHasFlintos = 1UL << 3;
 constexpr uint32_t kFlagHasStock   = 1UL << 4;
+constexpr uint32_t kFlagNandRw     = 1UL << 5;
 
 constexpr uint32_t kNandChunkMax   = 131072U;  // 128 KiB
 
@@ -246,12 +251,15 @@ void render_ui(bool with_progress, uint32_t done = 0U, uint32_t total = 0U) {
     snprintf(line, sizeof(line), "USB  : %s", usb_state);
     fb_draw_text(18, 67, line, false, kColInk, kColPanel);
 
-    snprintf(line, sizeof(line), "NAND : %s (%lu MiB virt, RO)",
+    const char *rw_label = nand::is_writable() ? "RW" : "RO";
+    snprintf(line, sizeof(line), "NAND : %s (%lu MiB virt, %s)",
              s_nand_ok ? "BFX OK" : "ERR",
-             static_cast<unsigned long>(nand::virtual_size_bytes() / (1024U * 1024U)));
+             static_cast<unsigned long>(nand::virtual_size_bytes() / (1024U * 1024U)),
+             rw_label);
     fb_draw_text(18, 81, line, false, kColInk, kColPanel);
 
-    snprintf(line, sizeof(line), "FAT16: %s", s_fat_ok ? "Mounted (RO)" : "N/A");
+    snprintf(line, sizeof(line), "FAT16: %s",
+             s_fat_ok ? (nand::is_writable() ? "Mounted (RW)" : "Mounted (RO)") : "N/A");
     fb_draw_text(18, 94, line, false, kColInk, kColPanel);
 
     // Boot image inventory
@@ -282,7 +290,11 @@ void render_ui(bool with_progress, uint32_t done = 0U, uint32_t total = 0U) {
     // Bottom soft-key bar
     fb_fill(0, 214, 319, 214, kColInk);
     fb_fill(0, 215, 319, 239, kColPanel);
-    fb_draw_text(10, 221, "[Enter] FlintOS  [Esc] Stock  [Bksp] Off", false, kColInk, kColPanel);
+    fb_draw_text(10, 221,
+                 (s_stock_size > 0U)
+                     ? "[Enter] FlintOS  [Esc] Stock  [Bksp] Off"
+                     : "[Enter] FlintOS  [Bksp] Off",
+                 false, kColInk, kColPanel);
 
     lcd::flush_rect(0, 0, 319, 239);
 }
@@ -316,6 +328,7 @@ uint32_t collect_flags() {
     if (s_fat_ok) flags |= kFlagFatOk;
     if (s_flintos_size > 0U) flags |= kFlagHasFlintos;
     if (s_stock_size > 0U) flags |= kFlagHasStock;
+    if (nand::is_writable()) flags |= kFlagNandRw;
     return flags;
 }
 
@@ -504,6 +517,161 @@ void handle_fls2_command(const Fls2Req &req) {
         send_resp(kStatusOk, crc, len);
         (void)usb::write_bulk_exact(s_nand_xfer_buf, len);
         return;
+    }
+
+    case kCmdNandSelfTest: {
+        nand::NandDiag diag{};
+        const bool ok = nand::self_test_tail_block(diag);
+        send_resp(ok ? kStatusOk : kStatusIo, sizeof(diag), diag.step);
+        (void)usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&diag), sizeof(diag));
+        return;
+    }
+
+    case kCmdFormatFat: {
+#ifdef FLINT_PRIME_NAND_RO
+        send_resp(kStatusIo, 0U, 0U);
+        return;
+#else
+        if (req.arg0 != kFormatFatMagic) {
+            send_resp(kStatusBadCmd, req.arg0, 0U);
+            return;
+        }
+        if (!s_nand_ok || !nand::is_writable()) {
+            send_resp(kStatusIo, 0U, 0U);
+            return;
+        }
+        set_status("Formatting FAT16...");
+        render_ui(false);
+
+        (void)f_mount(nullptr, "0:", 0);
+        const MKFS_PARM opt{FM_FAT | FM_SFD, 2U, 0U, 512U, 8192U};
+        const FRESULT fr = f_mkfs("0:", &opt, s_nand_xfer_buf, 4096U);
+        const bool sync_ok = nand::sync() && nand::invalidate_cache();
+        s_fat_ok = (fr == FR_OK) && sync_ok && (f_mount(&s_fatfs, "0:", 1) == FR_OK);
+        s_flintos_size = s_fat_ok ? probe_rom_size("0:/FLINTOS.ROM") : 0U;
+        s_stock_size = s_fat_ok ? probe_rom_size("0:/STOCK_OS.ROM") : 0U;
+        set_status(s_fat_ok ? "FAT16 formatted" : "FAT16 format failed");
+        render_ui(false);
+        send_resp(s_fat_ok ? kStatusOk : kStatusIo, static_cast<uint32_t>(fr), nand::sector_count());
+        return;
+#endif
+    }
+
+    case kCmdFlashOs: {
+#ifdef FLINT_PRIME_NAND_RO
+        send_resp(kStatusIo, 0U, 0U);
+        return;
+#else
+        const uint32_t img_size = req.arg0;
+        const uint32_t expected_crc = req.arg1;
+        if (!s_fat_ok || !nand::is_writable()) {
+            send_resp(kStatusIo, 0U, 0U);
+            return;
+        }
+        if (img_size < 32U || s_last_load_addr != kDramBase || s_last_load_size != img_size) {
+            send_resp(kStatusRange, s_last_load_addr, s_last_load_size);
+            return;
+        }
+        if (expected_crc != s_last_load_crc32) {
+            send_resp(kStatusCrc, s_last_load_crc32, expected_crc);
+            return;
+        }
+
+        PrimePreamble pre{};
+        memcpy(&pre, reinterpret_cast<const void *>(kDramBase), sizeof(pre));
+        uint32_t valid_entry = 0U;
+        if (!validate_preamble(pre, img_size, valid_entry)) {
+            send_resp(kStatusPreamble, pre.load_addr, pre.entrypoint);
+            return;
+        }
+
+        FIL fil;
+        if (f_open(&fil, "0:/FLINTOS.ROM", FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
+            set_status("Flash open failed");
+            render_ui(false);
+            send_resp(kStatusIo, 1U, 0U);
+            return;
+        }
+
+        set_status("Flashing FLINTOS.ROM...");
+        render_ui(true, 0U, img_size);
+        const auto *src = reinterpret_cast<const uint8_t *>(kDramBase);
+        uint32_t done = 0U;
+        while (done < img_size) {
+            uint32_t chunk = img_size - done;
+            if (chunk > 65536U) chunk = 65536U;
+            UINT bw = 0U;
+            const FRESULT fr = f_write(&fil, src + done, chunk, &bw);
+            if (fr != FR_OK || bw != chunk) {
+                f_close(&fil);
+                set_status("Flash write failed");
+                render_ui(false);
+                send_resp(kStatusIo, static_cast<uint32_t>(fr), done);
+                return;
+            }
+            done += bw;
+            draw_progress(done, img_size, "Flashing FLINTOS.ROM...");
+        }
+
+        const FRESULT fr_sync = f_sync(&fil);
+        const FRESULT fr_close = f_close(&fil);
+        if (fr_sync != FR_OK || fr_close != FR_OK || !nand::sync() || !nand::invalidate_cache()) {
+            set_status("Flash sync failed");
+            render_ui(false);
+            send_resp(kStatusIo, 2U, static_cast<uint32_t>(fr_sync));
+            return;
+        }
+
+        if (f_open(&fil, "0:/FLINTOS.ROM", FA_READ) != FR_OK) {
+            set_status("Verify open failed");
+            render_ui(false);
+            send_resp(kStatusIo, 3U, 0U);
+            return;
+        }
+        if (static_cast<uint32_t>(f_size(&fil)) != img_size) {
+            const uint32_t actual_sz = static_cast<uint32_t>(f_size(&fil));
+            f_close(&fil);
+            set_status("Verify size mismatch");
+            render_ui(false);
+            send_resp(kStatusIo, 4U, actual_sz);
+            return;
+        }
+
+        set_status("Verifying FLINTOS.ROM...");
+        render_ui(true, 0U, img_size);
+        uint32_t rb_crc = 0U;
+        done = 0U;
+        while (done < img_size) {
+            uint32_t chunk = img_size - done;
+            if (chunk > 65536U) chunk = 65536U;
+            UINT br = 0U;
+            const FRESULT fr = f_read(&fil, s_nand_xfer_buf, chunk, &br);
+            if (fr != FR_OK || br != chunk) {
+                f_close(&fil);
+                set_status("Verify read failed");
+                render_ui(false);
+                send_resp(kStatusIo, 5U, done);
+                return;
+            }
+            rb_crc = crc32_update(rb_crc, s_nand_xfer_buf, br);
+            done += br;
+            draw_progress(done, img_size, "Verifying FLINTOS.ROM...");
+        }
+        f_close(&fil);
+
+        if (rb_crc != expected_crc) {
+            set_status("Verify CRC mismatch");
+            render_ui(false);
+            send_resp(kStatusCrc, rb_crc, expected_crc);
+            return;
+        }
+
+        s_flintos_size = img_size;
+        set_status("FLINTOS.ROM flashed & verified");
+        render_ui(true, img_size, img_size);
+        send_resp(kStatusOk, rb_crc, img_size);
+        return;
+#endif
     }
 
     case kCmdReboot:

@@ -119,10 +119,15 @@ FLS2_CMD_INFO = 0x02
 FLS2_CMD_RAM_LOAD = 0x10
 FLS2_CMD_BOOT = 0x11
 FLS2_CMD_NAND_READ_VIRT = 0x20
+FLS2_CMD_FLASH_OS = 0x21
+FLS2_CMD_FORMAT_FAT = 0x22
+FLS2_CMD_NAND_SELFTEST = 0x23
 FLS2_CMD_REBOOT = 0x30
 FLS2_CMD_POWEROFF = 0x31
 FLS2_CMD_REBOOT_BL = 0x32
+FLS2_FLAG_NAND_RW = 1 << 5
 FLS2_FLAG_OS_MODE = 1 << 8
+FLS2_FORMAT_MAGIC = 0x464D5431  # "FMT1"
 FLS2_NAND_CHUNK_MAX = 131072
 
 
@@ -632,9 +637,9 @@ class Fls2Client:
 def try_open_usb(vid: int, pid: int, if_tuple: tuple[int, int, int]) -> UsbDevFs | None:
     try:
         dev_path, ifno, _ = find_usb_device(vid, pid, want_if_tuple=if_tuple)
-    except RuntimeError:
+        return UsbDevFs(dev_path, ifno=ifno, detach_kernel=False)
+    except (RuntimeError, PermissionError, FileNotFoundError):
         return None
-    return UsbDevFs(dev_path, ifno=ifno, detach_kernel=False)
 
 
 def open_stage2() -> UsbDevFs:
@@ -754,8 +759,9 @@ def cmd_info(_: argparse.Namespace) -> int:
         print(f"Clocks   : ARM={arm_hz // 1000000} MHz HCLK={hclk_hz // 1000000} MHz PCLK={pclk_hz // 1000000} MHz")
         print(f"RAM map  : OS 0x{dram_base:08X}..0x{dram_limit - 1:08X}, Stage-2 @ 0x{loader_base:08X}")
         print(f"Battery  : {batt_mv} mV")
-        print(f"NAND BFX : {'OK' if (i_flags & 1) else 'ERR'} ({nand_bytes // (1024 * 1024)} MiB virtual, RO)")
-        print(f"FAT16    : {'Mounted (RO)' if (i_flags & 4) else 'Not mounted'} ({fat_sec} sectors)")
+        nand_mode = "RW" if (i_flags & FLS2_FLAG_NAND_RW) else "RO"
+        print(f"NAND BFX : {'OK' if (i_flags & 1) else 'ERR'} ({nand_bytes // (1024 * 1024)} MiB virtual, {nand_mode})")
+        print(f"FAT16    : {f'Mounted ({nand_mode})' if (i_flags & 4) else 'Not mounted'} ({fat_sec} sectors)")
         print(f"Files    : FLINTOS.ROM={flintos_sz} B  STOCK_OS.ROM={stock_sz} B")
         if last_sz:
             print(f"Last RAM : addr=0x{last_addr:08X} size={last_sz} B crc32=0x{last_crc:08X}")
@@ -846,6 +852,97 @@ def cmd_dump_nand(args: argparse.Namespace) -> int:
             print(f"\rDumping : {done:>8d}/{total} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
         print()
     print(f"Saved   : {out_path} ({total} bytes)")
+    return 0
+
+
+def cmd_nand_test(_: argparse.Namespace) -> int:
+    with ensure_stage2() as usb:
+        cli = Fls2Client(usb)
+        st, dlen, step = cli.req(FLS2_CMD_NAND_SELFTEST, timeout_ms=15000)
+        if dlen != 48:
+            raise RuntimeError(f"Unexpected NAND self-test diag len={dlen} (status={st})")
+        raw = usb.bulk_read_exact(STAGE2_EP_IN, 48, timeout_ms=5000)
+        (
+            d_step, lock_mode, nfstat, nfsblk, nfeblk, nfcont,
+            gpldat, nand_st, ecc_err0, nfconf, boot_nfcont, boot_nfconf,
+        ) = struct.unpack("<12I", raw)
+        print(
+            f"Status     : {'PASS' if (st == 0 and d_step == 0) else 'FAIL'} "
+            f"(st={st}, step=0x{d_step:X}, resp_step=0x{step:X}, LockMode={lock_mode})"
+        )
+        print(f"NFSTAT     : 0x{nfstat:08X}  NAND_ST=0x{nand_st:02X}  ECCERR0=0x{ecc_err0:08X}")
+        print(f"Lock       : NFSBLK=0x{nfsblk:08X}  NFEBLK=0x{nfeblk:08X}  NFCONT=0x{nfcont:08X}  GPLDAT=0x{gpldat:08X}")
+        print(f"Config     : NFCONF=0x{nfconf:08X}  BootNFCONT=0x{boot_nfcont:08X}  BootNFCONF=0x{boot_nfconf:08X}")
+        if st != 0 or d_step != 0:
+            raise RuntimeError(f"NAND tail-block self-test failed at step 0x{d_step:X}")
+    return 0
+
+
+def cmd_format_fat(args: argparse.Namespace) -> int:
+    if not args.yes:
+        raise RuntimeError("format-fat destroys existing FAT16 contents; pass --yes to confirm.")
+    with ensure_stage2() as usb:
+        cli = Fls2Client(usb)
+        st, fresult, sectors = cli.req(FLS2_CMD_FORMAT_FAT, FLS2_FORMAT_MAGIC, timeout_ms=60000)
+        if st != 0:
+            raise RuntimeError(f"CMD_FORMAT_FAT failed: status={st} fresult={fresult} sectors={sectors}")
+        print(f"FAT16 formatted OK: {sectors} sectors ({(sectors * 512) / (1024 * 1024):.1f} MiB)")
+    return 0
+
+
+def cmd_flash_os(args: argparse.Namespace) -> int:
+    rom_path = Path(args.rom).expanduser()
+    data = rom_path.read_bytes()
+    pre = parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
+    host_crc = zlib.crc32(data) & 0xFFFFFFFF
+
+    print(f"OS ROM  : {rom_path} ({len(data)} bytes, crc32=0x{host_crc:08X})")
+    print(f"Preamble: entry=0x{pre['entry']:08X} load=0x{pre['load_addr']:08X}")
+
+    with ensure_stage2() as usb:
+        cli = Fls2Client(usb)
+        st, _, _ = cli.req(FLS2_CMD_RAM_LOAD, pre["load_addr"], len(data))
+        if st != 0:
+            raise RuntimeError(f"CMD_RAM_LOAD rejected: status={st}")
+
+        t0 = time.monotonic()
+        sent = 0
+        view = memoryview(data)
+        while sent < len(data):
+            chunk = view[sent : sent + MAX_BULK_IOCTL]
+            n = usb.bulk_write(STAGE2_EP_OUT, chunk, timeout_ms=10000)
+            if n != len(chunk):
+                raise RuntimeError(f"Short bulk write during RAM load: {n}/{len(chunk)}")
+            sent += n
+            elapsed = max(1e-6, time.monotonic() - t0)
+            rate = (sent / 1024.0) / elapsed
+            pct = (sent * 100) // len(data)
+            print(f"\rLoading : {sent:>7d}/{len(data)} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
+        print()
+
+        st, dev_crc, dev_sz = cli.recv_resp(timeout_ms=30000)
+        if st != 0 or dev_sz != len(data) or dev_crc != host_crc:
+            raise RuntimeError(
+                f"RAM load verify failed: status={st} device size={dev_sz} crc=0x{dev_crc:08X} "
+                f"host size={len(data)} crc=0x{host_crc:08X}"
+            )
+        print(f"RAM OK  : CRC32 0x{dev_crc:08X} verified")
+
+        print("Flashing: writing 0:/FLINTOS.ROM and reading back from NAND...")
+        st, rb_crc, rb_sz = cli.req(FLS2_CMD_FLASH_OS, len(data), host_crc, timeout_ms=120000)
+        if st != 0:
+            raise RuntimeError(f"CMD_FLASH_OS failed: status={st} val0=0x{rb_crc:08X} val1=0x{rb_sz:08X}")
+        if rb_sz != len(data) or rb_crc != host_crc:
+            raise RuntimeError(
+                f"NAND readback mismatch: size={rb_sz}/{len(data)} crc=0x{rb_crc:08X}/0x{host_crc:08X}"
+            )
+        print(f"Flash OK: 0:/FLINTOS.ROM verified by readback CRC32 0x{rb_crc:08X}")
+
+        if not args.no_boot:
+            st, boot_entry, _ = cli.req(FLS2_CMD_BOOT, pre["entry"], host_crc)
+            if st != 0:
+                raise RuntimeError(f"CMD_BOOT rejected: status={st}")
+            print(f"Booting : jumping to 0x{boot_entry:08X}")
     return 0
 
 
@@ -1218,6 +1315,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--offset", type=parse_int_auto, required=True, help="Virtual byte offset (e.g. 0x0)")
     sp.add_argument("--size", type=parse_int_auto, required=True, help="Byte length to read (e.g. 0x100000)")
     sp.set_defaults(func=cmd_dump_nand)
+
+    sp = sub.add_parser("nand-test", help="Run non-destructive RW/ECC self-test on last virtual NAND block")
+    sp.set_defaults(func=cmd_nand_test)
+
+    sp = sub.add_parser("format-fat", help="Format HP Prime FAT16 volume (0x00502000+) via Stage-2 Loader")
+    sp.add_argument("--yes", action="store_true", help="Confirm formatting FAT16 volume")
+    sp.set_defaults(func=cmd_format_fat)
+
+    sp = sub.add_parser("flash-os", help="Load FLINTOS.ROM, write 0:/FLINTOS.ROM, verify CRC32, and boot")
+    sp.add_argument("rom", help="Path to Stage-3 FLINTOS.ROM")
+    sp.add_argument("--no-boot", action="store_true", help="Do not boot after flashing and verification")
+    sp.set_defaults(func=cmd_flash_os)
 
     sp = sub.add_parser("reboot", help="Reboot Stage-2 Loader")
     sp.set_defaults(func=cmd_reboot)

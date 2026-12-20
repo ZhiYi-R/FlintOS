@@ -57,15 +57,29 @@ DRESULT disk_read(BYTE pdrv, BYTE *buff, LBA_t sector, UINT count) {
                : RES_ERROR;
 }
 
-DRESULT disk_write(BYTE, const BYTE *, LBA_t, UINT) {
+DRESULT disk_write(BYTE pdrv, const BYTE *buff, LBA_t sector, UINT count) {
+    (void)pdrv;
+#ifdef FLINT_PRIME_NAND_RO
+    (void)buff;
+    (void)sector;
+    (void)count;
     return RES_WRPRT;
+#else
+    if (!buff || count == 0U) return RES_PARERR;
+    return flint::prime_revc::nand::write_sectors(
+               static_cast<uint32_t>(sector),
+               static_cast<uint32_t>(count),
+               buff)
+               ? RES_OK
+               : RES_ERROR;
+#endif
 }
 
 DRESULT disk_ioctl(BYTE pdrv, BYTE cmd, void *buff) {
     (void)pdrv;
     switch (cmd) {
     case CTRL_SYNC:
-        return RES_OK;
+        return flint::prime_revc::nand::sync() ? RES_OK : RES_ERROR;
     case GET_BLOCK_SIZE:
         if (!buff) return RES_PARERR;
         *static_cast<DWORD *>(buff) = 256U;

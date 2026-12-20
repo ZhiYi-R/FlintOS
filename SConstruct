@@ -47,7 +47,7 @@ vars.AddVariables(
     BoolVariable(
         "prime_nand_ro",
         "Lock HP Prime Rev.C NAND read-only (hardware nWP low + write rejected)",
-        True,
+        False,
     ),
     BoolVariable(
         "prime_bl_gpio",

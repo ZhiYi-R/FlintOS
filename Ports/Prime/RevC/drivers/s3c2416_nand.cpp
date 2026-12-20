@@ -9,6 +9,11 @@
 #include <stddef.h>
 #include <string.h>
 
+extern "C" {
+uint32_t g_prime_boot_nfconf = 0xFFFFFFFFUL;
+uint32_t g_prime_boot_nfcont = 0xFFFFFFFFUL;
+}
+
 namespace flint::prime_revc::nand {
 
 namespace {
@@ -18,7 +23,10 @@ constexpr uint32_t kNumBlocks     = kNandSize / kBlockSize;  // 2048
 constexpr uint32_t kPagesPerBlock = kBlockSize / kPageSize;  // 64
 constexpr uint32_t kPacketSize    = 512U;
 constexpr uint32_t kPacketsPerPage = kPageSize / kPacketSize;  // 4
-constexpr uint32_t kMinBootLockSectors = 0x80UL;  // 256 KiB (first 2 blocks)
+constexpr uint32_t kMinBootLockSectors   = 0x80UL;  // 256 KiB (first 2 blocks)
+constexpr uint32_t kMaxBootUnlockSectors = 0x00FFFFE0UL;  // Max 24-bit NFEBLK (low 5 bits zero)
+constexpr uint32_t kMinWritableVBlock    = kFatVirtualBase / kBlockSize; // 40 (0x00500000)
+constexpr uint32_t kReservedTailBlocks   = 1U;  // Preserve factory "BESTA TAD BLOCK" at last virtual block
 
 constexpr uint32_t kNfConfMsgLen512 = 0x02000000UL;
 constexpr uint32_t kNfConfEccMask   = 0x01800000UL;
@@ -28,12 +36,14 @@ constexpr uint32_t kNfContCe0        = 0x00000002UL;
 constexpr uint32_t kNfContInitSecc   = 0x00000010UL;
 constexpr uint32_t kNfContInitMecc   = 0x00000020UL;
 constexpr uint32_t kNfContMainEccLck = 0x00000080UL;
+constexpr uint32_t kNfContSoftLock   = 0x00010000UL;
 constexpr uint32_t kNfContLockTight  = 0x00020000UL;
 constexpr uint32_t kNfContEccDirEnc  = 0x00040000UL;
 
 constexpr uint32_t kNfStatRnbTrans   = 0x00000010UL;
 constexpr uint32_t kNfStatIllegal    = 0x00000020UL;
 constexpr uint32_t kNfStatEccDecDone = 0x00000040UL;
+constexpr uint32_t kNfStatEccEncDone = 0x00000080UL;
 constexpr uint32_t kNfEccErr0Ready   = 0x40000000UL;
 
 constexpr uint8_t kCmdRead1   = 0x00U;
@@ -86,14 +96,31 @@ static uint8_t s_cache_buf[kBlockSize];
 static bool s_cache_valid = false;
 static bool s_cache_dirty = false;
 static uint32_t s_cache_vblock = 0U;
+static uint8_t s_last_nand_status = 0U;
+static uint32_t s_active_lock_mode = 1U;
 
 inline void cs_enable() noexcept { regs::NFCONT &= ~kNfContCe0; }
 inline void cs_disable() noexcept { regs::NFCONT |= kNfContCe0; }
 inline void clear_rnb() noexcept { regs::NFSTAT |= kNfStatRnbTrans; }
 inline void clear_dec_done() noexcept { regs::NFSTAT |= kNfStatEccDecDone; }
 
+void fill_diag(NandDiag &out, uint32_t step) noexcept {
+    out.step = step;
+    out.lock_mode = s_active_lock_mode;
+    out.nfstat = regs::NFSTAT;
+    out.nfsblk = regs::NFSBLK;
+    out.nfeblk = regs::NFEBLK;
+    out.nfcont = regs::NFCONT;
+    out.gpldat = regs::GPLDAT;
+    out.nand_status = s_last_nand_status;
+    out.ecc_err0 = regs::NFECCERR0;
+    out.nfconf = regs::NFCONF;
+    out.boot_nfcont = g_prime_boot_nfcont;
+    out.boot_nfconf = g_prime_boot_nfconf;
+}
+
 bool wait_ready() noexcept {
-    uint32_t guard = 200000U;
+    uint32_t guard = 2000000U;
     while ((regs::NFSTAT & kNfStatRnbTrans) == 0U && --guard > 0U) {}
     return guard > 0U;
 }
@@ -145,12 +172,20 @@ bool ecc4_correct(uint8_t *pkt) noexcept {
 }
 
 #ifndef FLINT_PRIME_NAND_RO
+bool wait_ecc_enc() noexcept {
+    uint32_t g = 200000U;
+    while ((regs::NFSTAT & kNfStatEccEncDone) == 0U && --g > 0U) {}
+    regs::NFSTAT = kNfStatEccEncDone;
+    return g > 0U;
+}
+
 bool check_write_status() noexcept {
     if ((regs::NFSTAT & kNfStatIllegal) != 0U) return false;
     regs::NFCMMD = kCmdStatus;
     board::delay_us(2);
     for (uint32_t i = 0; i < 4096U; ++i) {
         const uint8_t st = regs::NFDATA8;
+        s_last_nand_status = st;
         if ((st & 0x40U) == 0U) continue;      // busy
         if ((st & 0x80U) == 0U) return false;  // write protected
         return (st & 0x01U) == 0U;             // pass/fail
@@ -160,8 +195,10 @@ bool check_write_status() noexcept {
 #endif
 
 void enforce_boot_lock() noexcept {
-    if (regs::NFSBLK < kMinBootLockSectors) regs::NFSBLK = kMinBootLockSectors;
-    regs::NFCONT |= kNfContLockTight;
+    regs::NFCONT &= ~kNfContSoftLock;
+    regs::NFSBLK = kMinBootLockSectors;
+    regs::NFEBLK = kMaxBootUnlockSectors;
+    regs::NFCONT |= kNfContSoftLock;
 }
 
 #ifndef FLINT_PRIME_NAND_RO
@@ -209,6 +246,7 @@ bool erase_phys_block(uint32_t pblock) noexcept {
 
     const uint32_t page_row = (pblock * kBlockSize) >> 11;
     cs_enable();
+    regs::NFSTAT = kNfStatIllegal | kNfStatRnbTrans;
     regs::NFCMMD = kCmdErase1;
     send_row(page_row);
     clear_rnb();
@@ -227,26 +265,32 @@ bool write_page_raw(uint32_t pblock, uint32_t page_in_block, const uint8_t *src)
     const uint32_t phys_addr = pblock * kBlockSize + page_in_block * kPageSize;
 
     cs_enable();
+    regs::NFSTAT = kNfStatIllegal | kNfStatRnbTrans | kNfStatEccEncDone;
     regs::NFCMMD = kCmdProg1;
     send_col_row(phys_addr >> 11, 0U);
     regs::NFCONT |= kNfContEccDirEnc;
     for (uint32_t p = 0; p < kPacketsPerPage; ++p) {
+        regs::NFSTAT = kNfStatEccEncDone;
         config_ecc4();
-        board::delay_us(5);
         regs::NFCONT &= ~kNfContMainEccLck;
         const uint8_t *pkt = src + p * kPacketSize;
         for (uint32_t i = 0; i < kPacketSize; ++i) {
             regs::NFDATA8 = pkt[i];
         }
-        board::delay_us(1);
+        regs::NFCONT |= kNfContMainEccLck;
+        if (!wait_ecc_enc()) {
+            s_last_nand_status = 0xEEU;
+            cs_disable();
+            return false;
+        }
         spare.packets[p].bad = 0xFFU;
         spare.packets[p].other = 0xFEU;
         spare.packets[p].parity_low = regs::NFMECC0;
-        spare.packets[p].parity_high = regs::NFMECC1;
+        spare.packets[p].parity_high = 0xFF000000UL | (regs::NFMECC1 & 0x00FFFFFFUL);
     }
     const auto *sp = reinterpret_cast<const uint8_t *>(&spare);
     for (size_t i = 0; i < sizeof(SparePage); ++i) regs::NFDATA8 = sp[i];
-    clear_rnb();
+    regs::NFSTAT = kNfStatIllegal | kNfStatRnbTrans;
     regs::NFCMMD = kCmdProg2;
     const bool ok = wait_ready() && check_write_status();
     cs_disable();
@@ -287,7 +331,7 @@ bool load_bfx() noexcept {
         }
     }
     s_good_blocks = n;
-    return n > (kFatVirtualBase / kBlockSize) + 1U;
+    return n > kMinWritableVBlock + kReservedTailBlocks + 1U;
 }
 
 bool flush_cache() noexcept {
@@ -295,9 +339,10 @@ bool flush_cache() noexcept {
 #ifdef FLINT_PRIME_NAND_RO
     return false;
 #else
-    const uint32_t vaddr = s_cache_vblock * kBlockSize;
-    // Hard safety guard: never write below the stock FAT virtual base.
-    if (vaddr < kFatVirtualBase || s_cache_vblock >= s_good_blocks) return false;
+    // Hard safety guard: never write below virtual block 40 or into reserved tail blocks.
+    const uint32_t max_writable_vblock =
+        (s_good_blocks > kReservedTailBlocks) ? (s_good_blocks - kReservedTailBlocks) : 0U;
+    if (s_cache_vblock < kMinWritableVBlock || s_cache_vblock >= max_writable_vblock) return false;
     const uint32_t pblock = s_v2p[s_cache_vblock];
     if (!phys_block_writable(pblock)) return false;
     if (!erase_phys_block(pblock)) return false;
@@ -333,8 +378,8 @@ bool init() {
     s_cache_valid = false;
     s_cache_dirty = false;
 
-    regs::NFCONF = 0x01007770UL;
-    regs::NFCONT = 0x000000F7UL;
+    regs::NFCONF = (regs::NFCONF & 0x0000000FUL) | 0x01007770UL;
+    regs::NFCONT = (regs::NFCONT & (kNfContLockTight | kNfContSoftLock)) | 0x000000F7UL;
     enforce_boot_lock();
 
     // GPM1 = FRnB, GPL13 = NAND nWP (active high = writable beyond NFSBLK).
@@ -346,7 +391,7 @@ bool init() {
 #else
     regs::GPLDAT |= (1UL << 13);
 #endif
-    regs::NFSTAT = 0x70UL;
+    regs::NFSTAT = 0xF0UL;
 
     if (!reset_chip() || !load_bfx()) {
         return false;
@@ -357,6 +402,14 @@ bool init() {
 
 bool is_ready() { return s_ready; }
 
+bool is_writable() {
+#ifdef FLINT_PRIME_NAND_RO
+    return false;
+#else
+    return s_ready;
+#endif
+}
+
 uint32_t virtual_size_bytes() {
     if (!s_ready) return 0U;
     return s_good_blocks * kBlockSize;
@@ -364,7 +417,9 @@ uint32_t virtual_size_bytes() {
 
 uint32_t sector_count() {
     if (!s_ready) return 0U;
-    const uint32_t total_virtual_bytes = s_good_blocks * kBlockSize;
+    const uint32_t usable_blocks =
+        (s_good_blocks > kReservedTailBlocks) ? (s_good_blocks - kReservedTailBlocks) : 0U;
+    const uint32_t total_virtual_bytes = usable_blocks * kBlockSize;
     if (total_virtual_bytes <= kFatVirtualBase) return 0U;
     return (total_virtual_bytes - kFatVirtualBase) / kSectorSize;
 }
@@ -443,6 +498,75 @@ bool write_sectors(uint32_t lba, uint32_t count, const uint8_t *src) {
 bool sync() {
     if (!s_ready) return true;
     return flush_cache();
+}
+
+bool invalidate_cache() {
+    if (!flush_cache()) return false;
+    s_cache_valid = false;
+    return true;
+}
+
+bool self_test_tail_block(NandDiag &out) {
+    fill_diag(out, 0U);
+#ifdef FLINT_PRIME_NAND_RO
+    fill_diag(out, 0xFFU);
+    return false;
+#else
+    if (!s_ready || s_good_blocks <= kMinWritableVBlock + 2U) {
+        fill_diag(out, 0xFEU);
+        return false;
+    }
+    if (!invalidate_cache()) {
+        fill_diag(out, 0xFDU);
+        return false;
+    }
+
+    static uint8_t wr_page[kPageSize];
+    static uint8_t rd_page[kPageSize];
+    const uint32_t vblock = s_good_blocks - kReservedTailBlocks - 1U;
+    const uint32_t pblock = s_v2p[vblock];
+    if (vblock < kMinWritableVBlock || pblock < 40U || pblock >= kNumBlocks) {
+        fill_diag(out, 0xFCU);
+        return false;
+    }
+
+    if (!erase_phys_block(pblock)) {
+        fill_diag(out, 1U);
+        return false;
+    }
+
+    for (uint32_t page = 0U; page < kPagesPerBlock; ++page) {
+        for (uint32_t i = 0U; i < kPageSize; ++i) {
+            wr_page[i] = static_cast<uint8_t>((page * 37U + i * 13U + 0x5AU) ^ (i >> 8));
+        }
+        if (!write_page_raw(pblock, page, wr_page)) {
+            fill_diag(out, 2U | (page << 8));
+            return false;
+        }
+    }
+
+    for (uint32_t page = 0U; page < kPagesPerBlock; ++page) {
+        for (uint32_t i = 0U; i < kPageSize; ++i) {
+            wr_page[i] = static_cast<uint8_t>((page * 37U + i * 13U + 0x5AU) ^ (i >> 8));
+        }
+        if (!read_page_raw(pblock * kBlockSize + page * kPageSize, rd_page)) {
+            fill_diag(out, 3U | (page << 8));
+            return false;
+        }
+        if (memcmp(wr_page, rd_page, kPageSize) != 0) {
+            fill_diag(out, 4U | (page << 8));
+            return false;
+        }
+    }
+
+    if (!erase_phys_block(pblock)) {
+        fill_diag(out, 5U);
+        return false;
+    }
+
+    fill_diag(out, 0U);
+    return true;
+#endif
 }
 
 }  // namespace flint::prime_revc::nand

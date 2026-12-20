@@ -553,6 +553,8 @@ Status get_space(SpaceInfo &out) {
     return Status::Ok;
 }
 
+bool fat_is_mounted() { return s_fat_mounted; }
+
 }  // namespace fs
 
 namespace power {
@@ -636,8 +638,14 @@ size_t format_perf_detail(char *buf, size_t buf_size) {
     return (n > 0) ? static_cast<size_t>(n) : 0U;
 }
 
-void reboot() { prime_revc::board::reboot(); }
-void power_off() { prime_revc::board::power_off(); }
+void reboot() {
+    (void)prime_revc::nand::sync();
+    prime_revc::board::reboot();
+}
+void power_off() {
+    (void)prime_revc::nand::sync();
+    prime_revc::board::power_off();
+}
 
 bool standby() {
     prime_revc::lcd::set_backlight(false);
@@ -683,3 +691,7 @@ void poll_events() {}
 }  // namespace sysinfo
 
 }  // namespace flint::pal
+
+extern "C" int prime_revc_fat_is_mounted(void) {
+    return flint::pal::fs::fat_is_mounted() ? 1 : 0;
+}

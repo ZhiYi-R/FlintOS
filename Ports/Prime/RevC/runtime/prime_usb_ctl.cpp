@@ -15,6 +15,8 @@
 #include <stdint.h>
 #include <string.h>
 
+extern "C" int prime_revc_fat_is_mounted(void);
+
 namespace flint::prime_revc::usb_ctl {
 
 namespace {
@@ -38,6 +40,8 @@ constexpr uint32_t kStatusBadCmd = 1U;
 
 constexpr uint32_t kFlagNandOk = 1UL << 0;
 constexpr uint32_t kFlagUsbHs  = 1UL << 1;
+constexpr uint32_t kFlagFatOk  = 1UL << 2;
+constexpr uint32_t kFlagNandRw = 1UL << 5;
 constexpr uint32_t kFlagOsMode = 1UL << 8;
 
 struct Fls2Req {
@@ -84,6 +88,8 @@ uint32_t collect_flags() {
     uint32_t flags = kFlagOsMode;
     if (nand::virtual_size_bytes() > 0U) flags |= kFlagNandOk;
     if (usb::is_high_speed()) flags |= kFlagUsbHs;
+    if (prime_revc_fat_is_mounted() != 0) flags |= kFlagFatOk;
+    if (nand::is_writable()) flags |= kFlagNandRw;
     return flags;
 }
 
@@ -122,6 +128,12 @@ void handle_command(const Fls2Req &req) {
     }
 
     case kCmdReboot:
+        send_resp(kStatusOk, 0U, 0U);
+        usb::flush_tx(100U);
+        usb::shutdown();
+        regs::INFORM3 = 0U;
+        board::reboot();
+
     case kCmdRebootBootloader:
         send_resp(kStatusOk, 0U, 0U);
         usb::flush_tx(100U);
