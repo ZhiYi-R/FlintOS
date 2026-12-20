@@ -1,8 +1,8 @@
-"""Generate bitmap glyphs for math symbols used in KhiCAS.
+"""Generate bitmap glyphs for math symbols.
 
 Renders 14 math symbols from ``fonts/Assets/unifont-17.0.04.otf`` at 16 px,
 crops to the target cell height from the bottom edge, thresholds to 1-bit
-arrays for ``System/Apps/user/khicas/kcasporing_gl.cpp``, and writes preview PNGs
+C/C++ arrays and writes preview PNGs
 to ``Scripts/glyphs3/``.
 
 Run with uv from the repository root::

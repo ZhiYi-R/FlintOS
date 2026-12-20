@@ -1,9 +1,7 @@
 /**
- * @file System/UI/Lang/UI_Chinese.h
+ * @file Core/ui/UI_Chinese.h
  * @brief Simplified Chinese UI strings (UTF-8)
  */
-
-// Coding: UTF-8
 
 #pragma once
 
@@ -70,7 +68,7 @@
 #define UI_SET_PWR_CN               "省电模式"
 #define UI_SET_PWR_OFF_CN           "关"
 #define UI_SET_PWR_MAX_CN           "性能"
-#define UI_SET_PWR_SAVE_CN          "自动睿频 (S)"
+#define UI_SET_PWR_SAVE_CN          "自动调频 (S)"
 #define UI_SET_PWR_LOW_CN           "低功耗 (L)"
 #define UI_SET_CONTRAST_CN          "屏幕对比度"
 #define UI_SET_AUTOOFF_CN           "自动关机"

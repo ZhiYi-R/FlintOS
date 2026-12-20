@@ -76,7 +76,7 @@ def make_boot_lib(name, srcs, mode_flag="-mthumb", opt="-Os", extra_cc=None, cxx
     return e.StaticLibrary(target=f"#/{BOOT_OUT}/lib{name}.a", source=objs)[0]
 
 
-# FreeRTOS Bootloader kernel (ARM + LTO matching CMake INTERPROCEDURAL_OPTIMIZATION)
+# FreeRTOS Bootloader kernel (ARM + LTO)
 kernel_srcs = [
     "External/FreeRTOS-Kernel/event_groups.c",
     "External/FreeRTOS-Kernel/list.c",

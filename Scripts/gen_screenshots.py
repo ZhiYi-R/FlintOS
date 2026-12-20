@@ -1,6 +1,6 @@
-"""Capture authentic FlintOS 256x127 4bpp screenshots via EmuGII.Cli.
+"""Capture FlintOS 256x127 4bpp screenshots via EmuGII.Cli.
 
-Formats a temporary clean virtual NAND image once (so FatFs mounts cleanly with
+Formats a temporary clean virtual NAND image once (so FatFs mounts with
 no checkFS prompt or VARS! warning), runs scripted key sequences for 10 curated
 FlintOS screens (using strictly distinct keys per invocation due to EmuGII.Cli
 key-schedule handling), and writes borderless pure-grayscale 2x integer-upscaled
@@ -47,7 +47,7 @@ SHOTS: tuple[ShotSpec, ...] = (
         run_ms=1050,
         keys=(),
         use_nand=False,
-        description="Bootloader Concept B splash + progress bar",
+        description="Bootloader splash + progress bar",
     ),
     ShotSpec(
         filename="screen_desktop_apps.png",
@@ -65,7 +65,7 @@ SHOTS: tuple[ShotSpec, ...] = (
         filename="screen_info.png",
         run_ms=3600,
         keys=((1000, "Home", 1500), (2700, "F6", 180)),
-        description="About & shortcut reference (Info) with Concept B emblem",
+        description="About & shortcut reference (Info) with emblem",
     ),
     ShotSpec(
         filename="screen_calc_cas.png",

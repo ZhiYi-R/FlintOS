@@ -18,7 +18,7 @@ void print_usage(const char *prog) {
             "  --scale <N>                Window scale factor (default: 3)\n"
             "  --data-dir <dir>           Virtual storage directory (default: ./flintos_data)\n"
             "  --headless-ms <ms>         Auto-quit after <ms> milliseconds\n"
-            "  --pgm <path>               Save final 256x127 8-bit PGM framebuffer on exit\n"
+            "  --pgm <path>               Save final 8-bit PGM framebuffer on exit\n"
             "  --key <ms> <name> <dur>    Inject scripted key press/release event\n",
             prog);
 }

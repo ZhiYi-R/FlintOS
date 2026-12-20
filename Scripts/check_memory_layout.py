@@ -82,7 +82,7 @@ def read_load_segments(tool_prefix: str, elf: str) -> list[dict[str, int | str]]
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("elf", help="path to System/sys.elf")
+    parser.add_argument("elf", help="path to System ELF (e.g. build/hp39gii/System/FlintOS-hp39gii-sys.elf)")
     parser.add_argument("--tool-prefix", default="arm-none-eabi-", help="binutils prefix")
     args = parser.parse_args()
 
@@ -137,7 +137,7 @@ def main() -> int:
 
     if data_start < RESERVED_END:
         errors.append(
-            f".data starts at 0x{data_start:08x}, inside/below the KhiCAS reserved end 0x{RESERVED_END:08x}"
+            f".data starts at 0x{data_start:08x}, inside/below the Giac reserved end 0x{RESERVED_END:08x}"
         )
 
     if not data_start <= data_end <= bss_start <= bss_end:
@@ -167,7 +167,7 @@ def main() -> int:
 
         if writable and memsz and vaddr < RESERVED_END and vaddr + memsz > RESERVED_START:
             errors.append(
-                "writable LOAD segment overlaps KhiCAS fixed storage: "
+                "writable LOAD segment overlaps Giac fixed storage: "
                 f"0x{vaddr:08x}..0x{vaddr + memsz:08x} intersects "
                 f"0x{RESERVED_START:08x}..0x{RESERVED_END:08x}"
             )
@@ -192,7 +192,7 @@ def main() -> int:
         "memory layout OK: "
         f"data=0x{data_start:08x}..0x{data_end:08x}, "
         f"bss=0x{bss_start:08x}..0x{bss_end:08x}, "
-        f"heap=0x{heap_start:08x}, reserved KhiCAS slab untouched"
+        f"heap=0x{heap_start:08x}, reserved Giac slab untouched"
     )
     return 0
 

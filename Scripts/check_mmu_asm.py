@@ -84,7 +84,7 @@ def check_c1_read_modify_write(errors: list[str], body: list[str], symbol: str) 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("elf", help="path to Bootloader/rom.elf")
+    parser.add_argument("elf", help="path to Bootloader ELF (e.g. build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf)")
     parser.add_argument("--tool-prefix", default="arm-none-eabi-", help="binutils prefix")
     args = parser.parse_args()
 

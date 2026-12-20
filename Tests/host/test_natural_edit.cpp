@@ -350,7 +350,7 @@ static void test_4bpp_layout_and_render() {
         assert(pixel_nib(x, by + h) == 0x0F);
     }
 
-    // Verify all 12 visual template picker icons & bilingual names render cleanly
+    // Verify all 12 visual template picker icons & bilingual names render
     disp.clear(UI_COL_WHITE);
     for (int i = 0; i < NAT_TMPL_COUNT; ++i) {
         int gx = (i % 4) * 60 + 8;

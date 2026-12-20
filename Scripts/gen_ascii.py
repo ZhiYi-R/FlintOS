@@ -4,7 +4,7 @@ Renders each printable ASCII glyph at Unifont's native 16 px, computes a single
 shared vertical ink band across all printable ASCII to preserve a common
 baseline, and resamples that band into the target cell sizes.
 
-Cell convention (matches draw_char_ascii / System/Apps/user/khicas/kcasporing_gl.cpp):
+Cell convention (matches draw_char_ascii in Core/ui/UICore.h):
 glyph N starts at (ch - ' ') * target_h, one byte per row, MSB = leftmost
 pixel. Ink is left-aligned into the first target_w columns.
 
@@ -55,7 +55,7 @@ _RESAMPLE_BY_NAME = {
 # Doxygen preamble preserved verbatim when rewriting fonts/vgafont.cpp.
 VGAFONT_HEADER = """/**
  * @file fonts/vgafont.cpp
- * @brief vgafont module
+ * @brief Generated ASCII bitmap font tables (5x8, 6x12, 7x14, 8x16).
  */
 
 #include "font_ascii.h"

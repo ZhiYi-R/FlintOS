@@ -31,7 +31,7 @@ vars.AddVariables(
     ("port", "Target embedded board port under Ports/ (e.g. hp39gii)", "hp39gii"),
     BoolVariable(
         "sdl2_compact",
-        "Build SDL2 port in 131x64 1bpp compact mode (HP 39gs preview)",
+        "Build SDL2 port in 131x64 1bpp compact display mode",
         False,
     ),
     BoolVariable(

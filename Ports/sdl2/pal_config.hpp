@@ -33,7 +33,7 @@ inline constexpr Caps kPlatformCaps{
             .step = 2,
         },
     },
-    .platform_name    = "SDL2 39gs-131x64",
+    .platform_name    = "SDL2 Compact 131x64",
     .info_subtitle_en = "SDL2 Compact 131x64 1bpp",
     .info_subtitle_zh = "桌面 131x64 单色模式",
 };
@@ -52,8 +52,8 @@ inline constexpr Caps kPlatformCaps{
         },
     },
     .platform_name    = "Desktop SDL2",
-    .info_subtitle_en = "Desktop SDL2 (Core PAL)",
-    .info_subtitle_zh = "桌面端 SDL2 (硬件无关层)",
+    .info_subtitle_en = "Desktop SDL2",
+    .info_subtitle_zh = "桌面端 SDL2",
 };
 #endif
 

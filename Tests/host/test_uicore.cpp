@@ -163,8 +163,8 @@ static void test_modal_card_and_shell() {
     shell.refresh();
 }
 
-static void test_mono1bpp_131x64_hp39gs() {
-    static constexpr flint::pal::DisplaySpec kHp39gsSpec{
+static void test_mono1bpp_131x64_compact() {
+    static constexpr flint::pal::DisplaySpec kCompactMonoSpec{
         .width         = 131,
         .height        = 64,
         .format        = flint::pal::PixelFormat::Mono1bpp,
@@ -181,15 +181,15 @@ static void test_mono1bpp_131x64_hp39gs() {
             .softkey_count = 6,
         },
     };
-    static_assert(kHp39gsSpec.valid());
-    static_assert(kHp39gsSpec.stride_bytes() == 17U);
-    static_assert(kHp39gsSpec.framebuffer_bytes() == 1088U);
+    static_assert(kCompactMonoSpec.valid());
+    static_assert(kCompactMonoSpec.stride_bytes() == 17U);
+    static_assert(kCompactMonoSpec.framebuffer_bytes() == 1088U);
 
-    std::array<uint8_t, kHp39gsSpec.framebuffer_bytes()> mono_fb{};
+    std::array<uint8_t, kCompactMonoSpec.framebuffer_bytes()> mono_fb{};
     g_alt_expected_buf = mono_fb.data();
     g_alt_draw_calls = 0;
 
-    UI_DisplayBase<kHp39gsSpec> d(131, 64, alt_stub_draw, mono_fb.data());
+    UI_DisplayBase<kCompactMonoSpec> d(131, 64, alt_stub_draw, mono_fb.data());
     assert(d.hasBuffer());
     assert(d.pixelAt(0, 0) == 255U);
     assert(d.pixelAt(130, 63) == 255U);
@@ -219,7 +219,7 @@ static void test_mono1bpp_131x64_hp39gs() {
 
     // RasterBatch span & edge
     {
-        UI_DisplayBase<kHp39gsSpec>::RasterBatch batch(d);
+        UI_DisplayBase<kCompactMonoSpec>::RasterBatch batch(d);
         batch.span(30, 50, 22, 0);
         batch.edge(30, 22, 40, 32, 0);
     }
@@ -227,7 +227,7 @@ static void test_mono1bpp_131x64_hp39gs() {
 
     // ASCII + 12x12 CJK + 16x16 CJK text
     d.clear(255);
-    d.draw_text_raw(2, 2, 8, 0, -1, "39gs");
+    d.draw_text_raw(2, 2, 8, 0, -1, "1bpp");
     d.draw_text_raw(2, 12, 12, 0, -1, UI_TAB_APPS_CN);
     d.draw_text_raw(2, 28, 16, 0, -1, UI_TAB_INFO_CN);
     int dark = 0;
@@ -244,7 +244,7 @@ static void test_mono1bpp_131x64_hp39gs() {
         assert(d.pixelAt(x, 18) == d.pixelAt(x, 2));
     }
 
-    // Fast-path 4bpp routines cleanly decline on Mono1bpp
+    // Fast-path 4bpp routines decline on Mono1bpp
     assert(!d.updateLabel8(0, 0, "a", "b"));
     assert(!d.drawEditorCell(0, 0, 'x', false));
 
@@ -288,7 +288,7 @@ static void test_mono1bpp_131x64_hp39gs() {
     assert(sb_black > 0 && sb_white > 0);
 }
 
-static void test_custom_keymap_hp39gs() {
+static void test_custom_keymap_constexpr() {
     using flint::pal::Key;
     using flint::pal::display::AlphaState;
     using flint::pal::display::ShiftState;
@@ -305,8 +305,8 @@ static void test_custom_keymap_hp39gs() {
     assert(term != nullptr && std::strcmp(term, "=") == 0 && consume);
     assert(flint::pal::keymap::shortcut_hint_count() >= 1U);
 
-    // Verify an alternate HP 39gs-style keymap compiles and evaluates purely at compile time
-    static constexpr Keymap kHp39gsKeymap = []() consteval {
+    // Verify an alternate compact keymap compiles and evaluates at compile time
+    static constexpr Keymap kAltKeymap = []() consteval {
         Keymap km{};
         km.set_alpha(Key::Sin, 'a');
         km.set_term(Key::Dot, ".", "pi", "A", "a");
@@ -315,17 +315,17 @@ static void test_custom_keymap_hp39gs() {
         km.set_hint(0, {"APLET", "Apps", "应用", "HOME", "Home", "主屏"});
         return km;
     }();
-    static_assert(kHp39gsKeymap.valid());
-    static_assert(kHp39gsKeymap.alpha_char(Key::Sin, false) == 'a');
-    static_assert(kHp39gsKeymap.alpha_char(Key::Sin, true) == 'A');
-    static_assert(kHp39gsKeymap.calc_action(Key::X2, true) == CalcAction::Sqrt);
-    static_assert(kHp39gsKeymap.calc_action(Key::Dot, true) == CalcAction::ConstPi);
-    static_assert(kHp39gsKeymap.shortcut_hint_count == 1U);
+    static_assert(kAltKeymap.valid());
+    static_assert(kAltKeymap.alpha_char(Key::Sin, false) == 'a');
+    static_assert(kAltKeymap.alpha_char(Key::Sin, true) == 'A');
+    static_assert(kAltKeymap.calc_action(Key::X2, true) == CalcAction::Sqrt);
+    static_assert(kAltKeymap.calc_action(Key::Dot, true) == CalcAction::ConstPi);
+    static_assert(kAltKeymap.shortcut_hint_count == 1U);
 
     bool gs_consume = false;
-    const char *gs_term = kHp39gsKeymap.term_text(Key::Dot, ShiftState::Primary, AlphaState::None, &gs_consume);
+    const char *gs_term = kAltKeymap.term_text(Key::Dot, ShiftState::Primary, AlphaState::None, &gs_consume);
     assert(gs_term != nullptr && std::strcmp(gs_term, "pi") == 0 && gs_consume);
-    assert(std::strcmp(kHp39gsKeymap.shortcut_hints[0].k1, "APLET") == 0);
+    assert(std::strcmp(kAltKeymap.shortcut_hints[0].k1, "APLET") == 0);
 
     // Verify board-configurable UI labels, reboot hint, and runtime calc_help()
     const auto &lbl = flint::pal::keymap::labels();
@@ -343,6 +343,6 @@ int main() {
     test_bilingual_measure_and_clip();
     test_cjk_12x12_aa_and_16x16_rendering();
     test_modal_card_and_shell();
-    test_mono1bpp_131x64_hp39gs();
-    test_custom_keymap_hp39gs();
+    test_mono1bpp_131x64_compact();
+    test_custom_keymap_constexpr();
 }

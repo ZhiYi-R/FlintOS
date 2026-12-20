@@ -1,6 +1,6 @@
 /**
  * @file Tests/memtest.cpp
- * @brief memtest module
+ * @brief Simple heap block write/verify memory test.
  */
 
 #include <stdint.h>
