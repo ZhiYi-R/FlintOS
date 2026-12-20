@@ -4,9 +4,18 @@
 import shutil
 import subprocess
 
-Import("host_env", "BUILD_DIR", "SDL2_COMPACT", "core_info", "classic_frontend", "compile_objs")
+Import("host_env", "BUILD_DIR", "SDL2_COMPACT", "SDL2_PRIME", "core_info", "classic_frontend", "prime_frontend", "compile_objs")
 
-SDL2_OUT = f"{BUILD_DIR}/sdl2-compact" if SDL2_COMPACT else f"{BUILD_DIR}/sdl2"
+if SDL2_COMPACT and SDL2_PRIME:
+    print("error: sdl2_compact=1 and sdl2_prime=1 are mutually exclusive.", flush=True)
+    Exit(1)
+
+active_frontend = prime_frontend if SDL2_PRIME else classic_frontend
+SDL2_OUT = (
+    f"{BUILD_DIR}/sdl2-prime"
+    if SDL2_PRIME
+    else (f"{BUILD_DIR}/sdl2-compact" if SDL2_COMPACT else f"{BUILD_DIR}/sdl2")
+)
 SDL2_OBJ = f"{SDL2_OUT}/obj"
 SDL2_GEN_DIR = f"{SDL2_OUT}/gen"
 
@@ -39,7 +48,7 @@ if sdl2_requested:
     sdl2_cjk_h = core_info["make_cjk_header"](
         host_env,
         f"#/{SDL2_GEN_DIR}/cjk_font_data.h",
-        extra_sources=list(classic_frontend["cjk_sources"])
+        extra_sources=list(active_frontend["cjk_sources"])
         + [
             File("#/Ports/sdl2/pal_config.hpp"),
             File("#/Ports/sdl2/pal_keymap.hpp"),
@@ -83,14 +92,20 @@ if sdl2_requested:
     SDL2_CPPPATH = (
         [Dir("#"), Dir("#/Ports/sdl2")]
         + core_info["cpppath"]
-        + classic_frontend["cpppath"]
+        + active_frontend["cpppath"]
         + [Dir(f"#/{SDL2_GEN_DIR}"), Dir(f"#/{core_info['gen_dir']}")]
+    )
+
+    prime_plot_defs = (
+        ["CALC_PLOT_MAX_SAMPLES=320", "CALC_PLOT_IMPL_W=320", "CALC_PLOT_IMPL_H=198"]
+        if SDL2_PRIME
+        else []
     )
 
     calc_env = host_env.Clone()
     calc_env.Replace(CPPPATH=SDL2_CPPPATH)
     calc_env.Append(
-        CPPDEFINES=GIAC_DEFINES,
+        CPPDEFINES=GIAC_DEFINES + prime_plot_defs,
         CCFLAGS=["-O2", "-fno-strict-aliasing", "-ffunction-sections", "-fdata-sections"] + GIAC_ISYSTEM,
         CXXFLAGS=GIAC_CXXFLAGS,
     )
@@ -100,7 +115,10 @@ if sdl2_requested:
     app_env = host_env.Clone()
     app_env.Replace(CPPPATH=SDL2_CPPPATH)
     app_env.Append(
-        CPPDEFINES=["HP39"] + (["FLINT_SDL2_COMPACT=1"] if SDL2_COMPACT else []),
+        CPPDEFINES=["HP39"]
+        + (["FLINT_SDL2_COMPACT=1"] if SDL2_COMPACT else [])
+        + (["FLINT_SDL2_PRIME=1"] if SDL2_PRIME else [])
+        + prime_plot_defs,
         CCFLAGS=["-O2", "-ffunction-sections", "-fdata-sections", "-Wno-deprecated-declarations"],
         CXXFLAGS=[
             "-std=gnu++20",
@@ -117,7 +135,7 @@ if sdl2_requested:
         core_info["core_system_srcs"]
         + core_info["core_service_srcs"]
         + core_info["core_app_srcs"]
-        + classic_frontend["srcs"]
+        + active_frontend["srcs"]
         + ["Ports/sdl2/pal_sdl2.cpp", "Ports/sdl2/main_sdl2.cpp"]
     )
     app_objs = compile_objs(app_env, app_srcs, f"{SDL2_OBJ}/app")

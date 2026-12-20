@@ -37,6 +37,37 @@ inline constexpr Caps kPlatformCaps{
     .info_subtitle_en = "SDL2 Compact 131x64 1bpp",
     .info_subtitle_zh = "桌面 131x64 单色模式",
 };
+#elif defined(FLINT_SDL2_PRIME) && FLINT_SDL2_PRIME
+inline constexpr Caps kPlatformCaps{
+    .display = {
+        .width         = 320,
+        .height        = 240,
+        .format        = PixelFormat::Rgb565,
+        .flush_x_align = 1,
+        .compact       = false,
+        .palette       = kDefaultGray4Palette,
+        .layout        = {
+            .topbar_y      = 0,
+            .topbar_h      = 20,
+            .content_y     = 20,
+            .content_h     = 198,
+            .softkey_y     = 218,
+            .softkey_h     = 22,
+            .softkey_count = 6,
+        },
+        .contrast      = {
+            .min  = 0,
+            .max  = 100,
+            .def  = 75,
+            .step = 5,
+        },
+    },
+    .has_contrast     = true,
+    .has_touch        = true,
+    .platform_name    = "HP Prime (SDL2)",
+    .info_subtitle_en = "HP Prime 320x240 RGB565 SDL2",
+    .info_subtitle_zh = "HP Prime 320x240 彩屏模拟",
+};
 #else
 inline constexpr Caps kPlatformCaps{
     .display = {

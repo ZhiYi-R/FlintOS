@@ -35,8 +35,23 @@ vars.AddVariables(
         False,
     ),
     BoolVariable(
+        "sdl2_prime",
+        "Build SDL2 port in 320x240 RGB565 HP Prime touch mode",
+        False,
+    ),
+    BoolVariable(
         "usb_charging",
         "Enable experimental USB NiMH battery charging on HP 39GII (NEVER enable with alkaline cells)",
+        False,
+    ),
+    BoolVariable(
+        "prime_nand_ro",
+        "Lock HP Prime Rev.C NAND read-only (hardware nWP low + write rejected)",
+        True,
+    ),
+    BoolVariable(
+        "prime_bl_gpio",
+        "Drive HP Prime Rev.C backlight (GPB1) as plain GPIO instead of Timer 1 PWM",
         False,
     ),
     ("build_stamp", "Build stamp shown in the system UI", "Development build"),
@@ -74,7 +89,10 @@ Targets / Aliases:
 BUILD_DIR = str(seed["build_dir"]).rstrip("/\\") or "build"
 TARGET_PORT = str(seed["port"]).strip() or "hp39gii"
 SDL2_COMPACT = bool(seed["sdl2_compact"])
+SDL2_PRIME = bool(seed["sdl2_prime"])
 USB_CHARGING = bool(seed["usb_charging"])
+PRIME_NAND_RO = bool(seed["prime_nand_ro"])
+PRIME_BL_GPIO = bool(seed["prime_bl_gpio"])
 BUILD_STAMP = str(seed["build_stamp"])
 VERBOSE = bool(seed["V"])
 ARM_PREFIX = str(seed["arm_prefix"])
@@ -189,7 +207,10 @@ Export(
     "BUILD_STAMP",
     "TARGET_PORT",
     "SDL2_COMPACT",
+    "SDL2_PRIME",
     "USB_CHARGING",
+    "PRIME_NAND_RO",
+    "PRIME_BL_GPIO",
     "IS_WINDOWS",
     "VERBOSE",
     "PYTHON3",
@@ -208,7 +229,8 @@ Export("host_tools")
 
 core_info = SConscript("Core/SConscript")
 classic_frontend = SConscript("Frontends/classic/SConscript")
-Export("core_info", "classic_frontend")
+prime_frontend = SConscript("Frontends/prime/SConscript")
+Export("core_info", "classic_frontend", "prime_frontend")
 
 port_sconscript = f"Ports/{TARGET_PORT}/SConscript"
 if not os.path.isfile(os.path.join(ROOT_DIR, port_sconscript)):
@@ -223,7 +245,7 @@ test_out = SConscript("Tests/host/SConscript")
 # ---------------------------------------------------------------------------
 default_targets = [
     port_out[k]
-    for k in ("osloader_sb", "rom_elf", "flintos_sys", "sys_elf")
+    for k in ("osloader_sb", "rom_elf", "flintos_sys", "sys_elf", "flintos_rom", "loader_elf", "prime_os_rom")
     if k in port_out
 ]
 if not IS_WINDOWS:
@@ -238,7 +260,7 @@ Default(default_targets)
 
 check_targets = [
     port_out[k]
-    for k in ("reg_verify", "check_mmu_asm", "check_memory_layout")
+    for k in ("reg_verify", "check_mmu_asm", "check_memory_layout", "check_prime_image", "check_prime_loader")
     if k in port_out
 ] + [test_out["host_tests"]]
 if not IS_WINDOWS:

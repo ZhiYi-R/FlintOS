@@ -111,7 +111,7 @@ consteval Keymap make_sdl2_keymap() {
     // Info page shortcut card (desktop PC keyboard bindings)
     km.set_hint(0, {"Home",   "Menu",      "主页",     "Tab",   "Calc",      "计算器"});
     km.set_hint(1, {"PgUp",   "Back/Last", "返回/切换", "F1-F6", "Tabs",      "标签页"});
-    km.set_hint(2, {"Shift",  "2nd Key",   "第二功能", "a",     "Alpha",     "字母模式"});
+    km.set_hint(2, {"Shift",  "2nd Key",   "第二功能", "A",     "Alpha",     "字母模式"});
     km.set_hint(3, {"Enter",  "Execute",   "确认执行", "Esc",   "Back/On",   "返回/取消"});
     km.set_hint(4, {"Arrows", "Navigate",  "方向导航", "x/s/c", "Math Keys", "数学快捷键"});
 

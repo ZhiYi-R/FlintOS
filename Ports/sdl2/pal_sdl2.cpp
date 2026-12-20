@@ -3,6 +3,7 @@
  * @brief Native desktop SDL2 Platform Abstraction Layer for FlintOS.
  */
 #include "pal/pal.hpp"
+#include "pal/touch.hpp"
 #include "sdl2_runner.hpp"
 
 #include <SDL.h>
@@ -31,7 +32,8 @@
 
 namespace {
 
-static_assert(flint::pal::kKeyCount == 51U,
+static_assert(flint::pal::to_index(flint::pal::Key::On) == 50U &&
+                  flint::pal::kKeyCount >= 51U,
               "Keep Core/pal/input.hpp aligned with pal_sdl2.cpp");
 
 inline constexpr uint32_t kFbStride = flint::pal::display::kStride;
@@ -80,6 +82,19 @@ struct ScriptKey {
     bool released_sent;
 };
 std::vector<ScriptKey> s_script_keys;
+struct ScriptTouch {
+    uint32_t down_ms;
+    uint32_t up_ms;
+    int16_t x;
+    int16_t y;
+    bool down_sent;
+    bool up_sent;
+};
+std::vector<ScriptTouch> s_script_touches;
+std::mutex s_touch_mutex;
+std::deque<flint::pal::TouchEvent> s_touch_fifo;
+bool s_mouse_down = false;
+int s_win_scale = 3;
 uint32_t s_headless_ms = 0U;
 
 std::string s_data_dir = "./flintos_data";
@@ -103,9 +118,27 @@ void push_key_event(flint::pal::Key key, bool pressed) {
     s_key_fifo.push_back({key, pressed});
 }
 
+void push_touch_event(flint::pal::TouchKind kind, int x, int y, uint8_t id = 0U) {
+    if (x < 0) x = 0;
+    if (x >= LCD_PIX_W) x = LCD_PIX_W - 1;
+    if (y < 0) y = 0;
+    if (y >= LCD_PIX_H) y = LCD_PIX_H - 1;
+    std::lock_guard<std::mutex> lock(s_touch_mutex);
+    s_touch_fifo.push_back({kind, static_cast<int16_t>(x), static_cast<int16_t>(y), id});
+}
+
 void update_argb_from_fb() {
     std::lock_guard<std::mutex> lock(s_fb_mutex);
-    if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
+    if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+        const auto *src = reinterpret_cast<const uint16_t *>(s_fb.data());
+        for (uint32_t i = 0; i < static_cast<uint32_t>(LCD_PIX_W) * LCD_PIX_H; ++i) {
+            const uint16_t px = src[i];
+            const uint32_t r = ((px >> 11) & 0x1FU) * 255U / 31U;
+            const uint32_t g = ((px >> 5) & 0x3FU) * 255U / 63U;
+            const uint32_t b = (px & 0x1FU) * 255U / 31U;
+            s_argb[i] = 0xFF000000U | (r << 16) | (g << 8) | b;
+        }
+    } else if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
         for (uint32_t y = 0; y < LCD_PIX_H; ++y) {
             const uint8_t *src = &s_fb[y * kFbStride];
             uint32_t *dst = &s_argb[y * LCD_PIX_W];
@@ -875,6 +908,17 @@ void poll_events() {
         }
     }
 
+    for (auto &st : s_script_touches) {
+        if (!st.down_sent && t >= st.down_ms) {
+            st.down_sent = true;
+            push_touch_event(flint::pal::TouchKind::Down, st.x, st.y);
+        }
+        if (!st.up_sent && t >= st.up_ms) {
+            st.up_sent = true;
+            push_touch_event(flint::pal::TouchKind::Up, st.x, st.y);
+        }
+    }
+
     if (s_sdl_video_ok) {
         SDL_Event ev;
         while (SDL_PollEvent(&ev)) {
@@ -890,6 +934,17 @@ void poll_events() {
                 if (k != flint::pal::Key::None) {
                     push_key_event(k, false);
                 }
+            } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+                s_mouse_down = true;
+                push_touch_event(flint::pal::TouchKind::Down,
+                                 ev.button.x / s_win_scale, ev.button.y / s_win_scale);
+            } else if (ev.type == SDL_MOUSEMOTION && s_mouse_down) {
+                push_touch_event(flint::pal::TouchKind::Move,
+                                 ev.motion.x / s_win_scale, ev.motion.y / s_win_scale);
+            } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+                s_mouse_down = false;
+                push_touch_event(flint::pal::TouchKind::Up,
+                                 ev.button.x / s_win_scale, ev.button.y / s_win_scale);
             }
         }
         present_if_dirty();
@@ -901,6 +956,23 @@ void poll_events() {
 }
 
 }  // namespace sysinfo
+
+namespace touch {
+
+bool pop_event(TouchEvent &out) {
+    std::lock_guard<std::mutex> lock(s_touch_mutex);
+    if (s_touch_fifo.empty()) return false;
+    out = s_touch_fifo.front();
+    s_touch_fifo.pop_front();
+    return true;
+}
+
+void drain() {
+    std::lock_guard<std::mutex> lock(s_touch_mutex);
+    s_touch_fifo.clear();
+}
+
+}  // namespace touch
 
 }  // namespace flint::pal
 
@@ -916,6 +988,17 @@ bool add_script_key(uint32_t at_ms, std::string_view key_name, uint32_t dur_ms) 
         return false;
     }
     s_script_keys.push_back({at_ms, at_ms + dur_ms, k, false, false});
+    return true;
+}
+
+bool add_script_touch(uint32_t at_ms, int x, int y, uint32_t dur_ms) {
+    if (x < 0 || x >= LCD_PIX_W || y < 0 || y >= LCD_PIX_H) {
+        fprintf(stderr, "flintos-sdl2: touch (%d,%d) out of bounds %dx%d\n",
+                x, y, LCD_PIX_W, LCD_PIX_H);
+        return false;
+    }
+    s_script_touches.push_back({at_ms, at_ms + dur_ms,
+                                static_cast<int16_t>(x), static_cast<int16_t>(y), false, false});
     return true;
 }
 
@@ -935,6 +1018,7 @@ bool init(int scale, std::string_view data_dir, uint32_t headless_ms) {
     }
 
     if (scale < 1) scale = 1;
+    s_win_scale = scale;
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         if (headless_ms > 0U) {
@@ -1023,7 +1107,16 @@ bool save_pgm(std::string_view path) {
     std::lock_guard<std::mutex> lock(s_fb_mutex);
     for (uint32_t y = 0; y < LCD_PIX_H; ++y) {
         const uint8_t *src = &s_fb[y * kFbStride];
-        if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
+        if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+            const auto *s16 = reinterpret_cast<const uint16_t *>(src);
+            for (uint32_t x = 0; x < LCD_PIX_W; ++x) {
+                const uint16_t px = s16[x];
+                const uint32_t r = ((px >> 11) & 0x1FU) * 255U / 31U;
+                const uint32_t g = ((px >> 5) & 0x3FU) * 255U / 63U;
+                const uint32_t b = (px & 0x1FU) * 255U / 31U;
+                row[x] = static_cast<uint8_t>((r * 77U + g * 150U + b * 29U) >> 8);
+            }
+        } else if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
             for (uint32_t x = 0; x < LCD_PIX_W; ++x) {
                 row[x] = (src[x >> 3] & (0x80U >> (x & 7U))) ? 255U : 0U;
             }
@@ -1033,6 +1126,44 @@ bool save_pgm(std::string_view path) {
                 row[x]      = static_cast<uint8_t>((byte >> 4) * 17U);
                 row[x + 1U] = static_cast<uint8_t>((byte & 0x0FU) * 17U);
             }
+        }
+        ::fwrite(row.data(), 1, row.size(), fp);
+    }
+    ::fclose(fp);
+    return true;
+}
+
+bool save_ppm(std::string_view path) {
+    if (path.empty()) return false;
+    const std::string path_str(path);
+    FILE *fp = ::fopen(path_str.c_str(), "wb");
+    if (!fp) {
+        fprintf(stderr, "flintos-sdl2: failed to open '%s' for PPM output\n", path_str.c_str());
+        return false;
+    }
+    fprintf(fp, "P6\n%u %u\n255\n", static_cast<unsigned>(LCD_PIX_W), static_cast<unsigned>(LCD_PIX_H));
+    std::array<uint8_t, static_cast<size_t>(LCD_PIX_W) * 3U> row{};
+    std::lock_guard<std::mutex> lock(s_fb_mutex);
+    for (uint32_t y = 0; y < LCD_PIX_H; ++y) {
+        const uint8_t *src = &s_fb[y * kFbStride];
+        for (uint32_t x = 0; x < LCD_PIX_W; ++x) {
+            uint8_t r = 0, g = 0, b = 0;
+            if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Rgb565) {
+                const uint16_t px = reinterpret_cast<const uint16_t *>(src)[x];
+                r = static_cast<uint8_t>(((px >> 11) & 0x1FU) * 255U / 31U);
+                g = static_cast<uint8_t>(((px >> 5) & 0x3FU) * 255U / 63U);
+                b = static_cast<uint8_t>((px & 0x1FU) * 255U / 31U);
+            } else if constexpr (flint::pal::display::kFormat == flint::pal::PixelFormat::Mono1bpp) {
+                const uint8_t v = (src[x >> 3] & (0x80U >> (x & 7U))) ? 255U : 0U;
+                r = g = b = v;
+            } else {
+                const uint8_t byte = src[x >> 1];
+                const uint8_t v = static_cast<uint8_t>(((x & 1U) ? (byte & 0x0FU) : (byte >> 4)) * 17U);
+                r = g = b = v;
+            }
+            row[x * 3U + 0U] = r;
+            row[x * 3U + 1U] = g;
+            row[x * 3U + 2U] = b;
         }
         ::fwrite(row.data(), 1, row.size(), fp);
     }

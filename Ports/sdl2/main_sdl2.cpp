@@ -7,8 +7,9 @@
 #include <stdio.h>
 #include <string_view>
 
-#include "SystemUI.h"
 #include "sdl2_runner.hpp"
+
+extern "C" void UI_Task(void *pvParameters);
 
 namespace {
 
@@ -19,7 +20,9 @@ void print_usage(const char *prog) {
             "  --data-dir <dir>           Virtual storage directory (default: ./flintos_data)\n"
             "  --headless-ms <ms>         Auto-quit after <ms> milliseconds\n"
             "  --pgm <path>               Save final 8-bit PGM framebuffer on exit\n"
-            "  --key <ms> <name> <dur>    Inject scripted key press/release event\n",
+            "  --ppm <path>               Save final 24-bit PPM framebuffer on exit\n"
+            "  --key <ms> <name> <dur>    Inject scripted key press/release event\n"
+            "  --touch <ms> <x> <y> <dur> Inject scripted touch down/up event\n",
             prog);
 }
 
@@ -38,6 +41,7 @@ int main(int argc, char **argv) {
     std::string_view data_dir = "./flintos_data";
     uint32_t headless_ms = 0U;
     std::string_view pgm_path{};
+    std::string_view ppm_path{};
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -57,6 +61,19 @@ int main(int argc, char **argv) {
             }
         } else if (arg == "--pgm" && i + 1 < argc) {
             pgm_path = argv[++i];
+        } else if (arg == "--ppm" && i + 1 < argc) {
+            ppm_path = argv[++i];
+        } else if (arg == "--touch" && i + 4 < argc) {
+            uint32_t at_ms = 0U, tx = 0U, ty = 0U, dur_ms = 0U;
+            if (!parse_u32(argv[++i], at_ms) || !parse_u32(argv[++i], tx) ||
+                !parse_u32(argv[++i], ty) || !parse_u32(argv[++i], dur_ms)) {
+                fprintf(stderr, "Invalid --touch arguments\n");
+                return 1;
+            }
+            if (!flint::sdl2::add_script_touch(at_ms, static_cast<int>(tx),
+                                               static_cast<int>(ty), dur_ms)) {
+                return 1;
+            }
         } else if (arg == "--key" && i + 3 < argc) {
             uint32_t at_ms = 0U;
             uint32_t dur_ms = 0U;
@@ -90,6 +107,10 @@ int main(int argc, char **argv) {
     UI_Task(nullptr);
 
     if (!pgm_path.empty() && !flint::sdl2::save_pgm(pgm_path)) {
+        flint::sdl2::shutdown();
+        return 1;
+    }
+    if (!ppm_path.empty() && !flint::sdl2::save_ppm(ppm_path)) {
         flint::sdl2::shutdown();
         return 1;
     }
