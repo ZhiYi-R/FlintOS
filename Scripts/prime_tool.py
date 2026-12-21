@@ -12,15 +12,20 @@ Supports:
        - Never writes beyond 1 MiB (0x100000) so PRIME_MASTER.DAT / PRIME_APP.DAT stay intact.
        - Explicitly forbids BXCBOOT0 bootloader update opcodes.
 
-  2. FlintOS Stage-2 Loader (cafe:4003, vendor interface FF/F1/01, FLS2 protocol):
+  2. FlintOS HID (FHID v1 over Linux hidraw: cafe:4004 OS, cafe:4005 Loader, cafe:4007 HP 39GII):
        info                              Query clocks, memory limits, NAND BFX, FAT16, battery
+       calc <expr>                       Evaluate expression on foreground CalcApp over HID
+       bootloader (bl)                   Reboot running FlintOS into Stage-2 HID Loader
        boot <FLINTOS.ROM>                Stream full OS image to DDR RAM with CRC32 and boot
-       dump-nand <out> --offset X --size Y  Read virtual NAND via BFX (strictly read-only)
-       reboot                            Reboot calculator
-       poweroff                          Power off calculator
+       ota (flash-os) <FLINTOS.ROM>      OTA flash FLINTOS.ROM over HID (auto-enters Stage-2)
+       dump-nand <out> --offset X --size Y  Read virtual NAND via Stage-2 BFX (read-only)
+       nand-test                         Run non-destructive RW/ECC self-test on last virtual NAND block
+       format-fat                        Format HP Prime FAT16 volume (0x00502000+) via Stage-2 Loader
+       reboot                            Reboot Stage-2 Loader
+       poweroff                          Power off Stage-2 Loader
   3. Stock-compatible firmware bundler:
        bundle --stock <zip_or_dir>       Build unpacked stock-format dir (+ optional zip)
-                                         with Stage-2 PRIME_OS.ROM and FAT16 FLINTOS.ROM/STOCK_OS.ROM
+                                         with Stage-2 FlintOS-prime-revc-bootloader.rom and FAT16 FLINTOS.ROM/STOCK_OS.ROM
 """
 
 from __future__ import annotations

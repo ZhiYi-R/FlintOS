@@ -26,7 +26,7 @@
     键盘 & 50 键（10$\times$5 矩阵）加独立 \key{ON/C} 键，共 51 键；100\,Hz 扫描、防鬼影预充与 32 项按键环形队列。 \\
     实时时钟（RTC） & 电池维持掉电走时，存在外部 32.768\,kHz 晶振时自动切换；关机前同步寄存器。 \\
     \rowcolor{exRowAlt}
-    USB 接口 & TinyUSB 复合设备（CDC-ACM 虚拟串口 + MSC 大容量存储），\code{VID:PID = CAFE:4003}；片内 ROM 恢复模式为 HID \code{066F:3770}。 \\
+    USB 接口 & TinyUSB 复合设备（CDC-ACM 虚拟串口 + MSC 大容量存储 + FHID v1 HID），\code{VID:PID = CAFE:4007}；片内 ROM 恢复模式为 HID \code{066F:3770}。 \\
     内核与 CAS & Bootloader 与 System FreeRTOS（节拍分别为 1000\,Hz 与 100\,Hz）；裁剪版 Giac 1.4.9 与 LibTomMath。 \\
     \bottomrule
   \end{tabularx}

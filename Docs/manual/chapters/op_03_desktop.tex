@@ -199,7 +199,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 
 \subsection{USB CDC-ACM 虚拟串口通道}
 
-连接 USB 后除 MSC 磁盘外，主机会识别到一个 CDC-ACM 虚拟串口（\code{VID:PID = CAFE:4003}），Bootloader 按打开串口时的波特率路由至三个通道：
+连接 USB 后除 MSC 磁盘与 FHID v1 HID 接口外，主机会识别到一个 CDC-ACM 虚拟串口（\code{VID:PID = CAFE:4007}），Bootloader 按打开串口时的波特率路由至三个通道：
 \begin{itemize}
   \item \textbf{9600 bps}：System 标准输出与错误输出通道，可接收终端 \cmd{ps} 打印的 FreeRTOS 任务统计；
   \item \textbf{14400 bps}：OSLoader 系统日志通道（周期输出电池、温度与内存信息），并接受主机发送的文本命令 \cmd{getstatus}、\cmd{poweroff} 与 \cmd{clearall}；

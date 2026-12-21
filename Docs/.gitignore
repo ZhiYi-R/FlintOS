@@ -4,6 +4,8 @@
 !manual/**
 !Images/
 !Images/**
+!Installation/
+!Installation/**
 manual/*.aux
 manual/*.bbl
 manual/*.bcf
