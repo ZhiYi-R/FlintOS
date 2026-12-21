@@ -16,6 +16,7 @@
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
 #include "pal/touch.hpp"
+#include "services/RemoteCalc.hpp"
 
 #include <math.h>
 #include <new>
@@ -520,6 +521,7 @@ int RunPrimeSurface(flint::prime::PrimeDisplay *disp) {
         flint::pal::sysinfo::poll_events();
         if (flint::pal::power::should_quit()) { exit_state = SurfaceExit::Shutdown; break; }
         flint::pal::os::check_ui_suspend_point();
+        if (flint::services::remote_calc::has_pending()) { exit_state = SurfaceExit::Calc; break; }
 
         flint::pal::KeyEvent kev{};
         while (exit_state == SurfaceExit::Running && flint::pal::input::pop_event(kev)) {

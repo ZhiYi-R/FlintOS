@@ -15,6 +15,7 @@
 
 #include "input/InputHelpers.hpp"
 #include "system/SystemState.hpp"
+#include "services/RemoteCalc.hpp"
 #include "UICore.h"
 #include "UI_Config.h"
 #include "UI_Language.h"
@@ -1921,6 +1922,13 @@ static void UI_keyScanner(void *arg) {
             break;
         }
         flint::pal::os::check_ui_suspend_point();
+
+        if (flint::services::remote_calc::has_pending()) {
+            launchCalc();
+            if (flint::pal::power::should_quit()) return;
+            renderFullUI();
+            continue;
+        }
 
         if (UIForceRefresh) {
             UIForceRefresh = false;

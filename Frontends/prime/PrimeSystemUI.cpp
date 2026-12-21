@@ -22,6 +22,7 @@
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
 #include "pal/touch.hpp"
+#include "services/RemoteCalc.hpp"
 #include "system/SystemState.hpp"
 #include "timestamp.h"
 
@@ -1707,6 +1708,11 @@ void UI_Task(void *) {
     while (!flint::pal::power::should_quit()) {
         flint::pal::sysinfo::poll_events();
         flint::pal::os::check_ui_suspend_point();
+        if (flint::services::remote_calc::has_pending()) {
+            launchApp(SideEffect::LaunchCalc);
+            g_dirty = flint::sys::kDirtyFull;
+            continue;
+        }
         if (UIForceRefresh) {
             UIForceRefresh = false;
             g_dirty |= g_sys.on_force_refresh();

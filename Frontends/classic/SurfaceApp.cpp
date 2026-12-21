@@ -10,6 +10,7 @@
 #include "UI_Language.h"
 #include "input/InputHelpers.hpp"
 #include "pal/pal.hpp"
+#include "services/RemoteCalc.hpp"
 #include <new>
 
 extern "C" void SystemNotifyUserActivity(void);
@@ -762,6 +763,7 @@ int RunSurfaceApp(UI_Display *display) {
         flint::pal::sysinfo::poll_events();
         if (flint::pal::power::should_quit()) { exit_state = flint::surface::SurfaceExit::Shutdown; break; }
         flint::pal::os::check_ui_suspend_point();
+        if (flint::services::remote_calc::has_pending()) { exit_state = flint::surface::SurfaceExit::Calc; break; }
         if (UIForceRefresh) {
             UIForceRefresh = false;
             app->ui_redraw = true;

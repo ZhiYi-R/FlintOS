@@ -20,6 +20,7 @@
 #include "pal/os.hpp"
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
+#include "services/RemoteCalc.hpp"
 
 using K = flint::input::CalcEventKind;
 
@@ -5222,6 +5223,14 @@ static void pollEngineResults(CalcState *st) {
                 clearMainEditor(st);
             }
         }
+        if (st->remote_eval_active) {
+            if (st->remote_has_saved_deg) {
+                st->deg_mode = st->remote_saved_deg;
+                st->remote_has_saved_deg = false;
+            }
+            st->remote_eval_active = false;
+            flint::services::remote_calc::complete(st->tmp_eval);
+        }
         resetCursorBlink(st);
         noteRefreshInd(false);
         st->dirty_mask |= (CALC_DIRTY_TOP | CALC_DIRTY_HIST | CALC_DIRTY_ED);
@@ -5448,6 +5457,9 @@ void CalcState::init(const CalcViewport &viewport) {
 
 bool CalcState::start_engine() {
     if (!engine.start()) return false;
+    remote_eval_active = false;
+    remote_has_saved_deg = false;
+    flint::services::remote_calc::set_calc_active(true);
     calcLoadHistory(this);
     last_sec = flint::pal::power::rtc_get_sec();
     last_hm = (last_sec / 60U) % 1440U;
@@ -5463,6 +5475,18 @@ bool CalcState::start_engine() {
 }
 
 void CalcState::stop_engine() {
+    if (remote_eval_active) {
+        if (remote_has_saved_deg) {
+            deg_mode = remote_saved_deg;
+            remote_has_saved_deg = false;
+        }
+        CalcEvalResult aborted{};
+        aborted.status = CALC_ERR_ABORTED;
+        calcCopyStrSafe(aborted.output, sizeof(aborted.output), "Cancelled");
+        remote_eval_active = false;
+        flint::services::remote_calc::complete(aborted);
+    }
+    flint::services::remote_calc::set_calc_active(false);
     engine.stop();
 }
 
@@ -5724,7 +5748,43 @@ uint16_t CalcState::poll_engine() {
     CalcStepResult res{};
     CalcStepResult *prev_res = s_res;
     s_res = &res;
+    if (remote_eval_active && flint::services::remote_calc::consume_abort()) {
+        engine.abortCurrent();
+    }
     pollEngineResults(this);
+    if (!eval_pending && !engine.isBusy() && !home_wait && running) {
+        flint::services::remote_calc::Request rreq{};
+        if (flint::services::remote_calc::take_pending(rreq)) {
+            closePopup(this);
+            plot_editing_fx = false;
+            mode = MODE_CALC;
+            hist_focus = -1;
+            hist_hscroll = 0;
+            if (rreq.has_deg_override) {
+                remote_has_saved_deg = true;
+                remote_saved_deg = deg_mode;
+                deg_mode = rreq.deg_override;
+            } else {
+                remote_has_saved_deg = false;
+            }
+            remote_eval_active = true;
+            eval_from_editor = false;
+            startEval(this, rreq.expr, rreq.approx);
+            if (!eval_pending) {
+                if (remote_has_saved_deg) {
+                    deg_mode = remote_saved_deg;
+                    remote_has_saved_deg = false;
+                }
+                CalcEvalResult err{};
+                err.status = CALC_ERR_EVAL;
+                calcCopyStrSafe(err.output, sizeof(err.output), "Eval start failed");
+                remote_eval_active = false;
+                flint::services::remote_calc::complete(err);
+            }
+            dirty_mask = CALC_DIRTY_FULL;
+            noteRefreshInd(true);
+        }
+    }
     s_res = prev_res;
     return res.effects;
 }
@@ -5774,7 +5834,7 @@ CalcStepResult CalcState::tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_fro
 void CalcState::save_and_cleanup(bool *vars_unsaved_out, bool *vars_read_failed_out,
                                  bool *hist_unsaved_out) {
     if (eval_pending && !engine.isBusy()) poll_engine();
-    engine.stop();
+    stop_engine();
     if (vars_unsaved_out) *vars_unsaved_out = engine.varsUnsavedAfterStop();
     if (vars_read_failed_out) *vars_read_failed_out = engine.varsReadFailed();
     calcSaveHistory(this);

@@ -355,6 +355,9 @@ struct CalcState {
     bool eval_pending;
     bool eval_from_editor = false;
     bool ee_eval_active = false;
+    bool remote_eval_active = false;
+    bool remote_has_saved_deg = false;
+    bool remote_saved_deg = false;
     char pending_expr[CALC_EXPR_MAX];
     union {
         CalcEvalResult tmp_eval;
