@@ -150,6 +150,17 @@ test_calc_state = build_host_test(
         "Core/apps/calc/CalcNaturalEdit.cpp",
         "Core/apps/calc/CalcStorage.cpp",
         "Core/services/SystemConfig.cpp",
+        "Core/services/RemoteCalc.cpp",
+    ],
+    [Dir("#/Tests/host/system_pal")] + list(core_info["cpppath"]),
+)
+
+test_flint_hid = build_host_test(
+    "test_flint_hid",
+    [
+        "Tests/host/test_flint_hid.cpp",
+        "Core/services/RemoteCalc.cpp",
+        "Core/protocol/FlintHidOsService.cpp",
     ],
     [Dir("#/Tests/host/system_pal")] + list(core_info["cpppath"]),
 )
@@ -166,6 +177,7 @@ all_test_bins = [
     test_system_state,
     test_surface_state,
     test_calc_state,
+    test_flint_hid,
 ]
 
 

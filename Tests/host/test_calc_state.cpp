@@ -16,6 +16,7 @@
 #include "pal/os.hpp"
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
+#include "services/RemoteCalc.hpp"
 
 // Lightweight fake PAL & CalcEngine stubs (no Frontends/, no Giac .cc files).
 namespace fake {
@@ -693,12 +694,74 @@ static void test_prime_semantic_keys() {
     }
 }
 
+static void test_remote_calc_foreground() {
+    namespace rc = flint::services::remote_calc;
+    fake::reset();
+    rc::reset();
+    config_init();
+    config_set_language(LANG_ENGLISH);
+    config_set_calc_natural(false);
+
+    CalcState st;
+    CalcViewport vp{};
+    st.init(vp);
+    assert(st.start_engine());
+    assert(rc::is_calc_active());
+
+    // Open a popup and switch away from MODE_CALC; remote calc should bring Calc foreground.
+    st.popup = POPUP_HELP;
+    st.mode = MODE_PLOT;
+    st.deg_mode = false;
+
+    rc::Request req{};
+    std::strcpy(req.expr, "sin(30)");
+    req.approx = true;
+    req.has_deg_override = true;
+    req.deg_override = true;
+    assert(rc::submit(req));
+    assert(rc::has_pending());
+
+    st.poll_engine();
+    assert(!rc::has_pending());
+    assert(st.popup == POPUP_NONE);
+    assert(st.mode == MODE_CALC);
+    assert(st.deg_mode == true);
+    assert(st.remote_eval_active);
+    assert(fake::g_last_eval_expr == "sin(30)");
+    assert(fake::g_last_eval_approx == true);
+
+    fake::g_next_eval = {};
+    fake::g_next_eval.status = CALC_OK;
+    fake::g_next_eval.is_approx = true;
+    fake::g_next_eval.elapsed_ms = 12U;
+    std::strcpy(fake::g_next_eval.output, "0.5");
+    std::strcpy(fake::g_next_eval.alternate, "1/2");
+    fake::g_has_eval_result = true;
+
+    st.poll_engine();
+    assert(!st.remote_eval_active);
+    assert(st.deg_mode == false);  // restored after remote eval override
+    assert(st.hist_count == 1);
+    assert(std::strcmp(st.hist[0].expr, "sin(30)") == 0);
+    assert(std::strcmp(st.hist[0].shown(CalcHistoryText::View::Original), "0.5") == 0);
+
+    rc::Response resp{};
+    assert(rc::take_done(resp));
+    assert(resp.calc_status == CALC_OK && resp.is_approx && resp.elapsed_ms == 12U);
+    assert(std::strcmp(resp.output, "0.5") == 0);
+    assert(std::strcmp(resp.alternate, "1/2") == 0);
+
+    st.stop_engine();
+    assert(!rc::is_calc_active());
+}
+
 int main() {
     test_editor_eval_and_history();
     test_popups_and_modes();
     test_plot_viewports_256_and_320();
     test_headless_canvas_spy();
     test_prime_semantic_keys();
+    test_remote_calc_foreground();
     std::printf("test_calc_state: all assertions passed\n");
     return 0;
 }
