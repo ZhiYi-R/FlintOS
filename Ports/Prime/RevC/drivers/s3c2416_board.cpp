@@ -181,6 +181,7 @@ uint32_t battery_mv() {
 [[noreturn]] void reboot() {
     usb::shutdown();
     (void)nand::sync();
+    set_led_rgb(false, false, false);
     lcd::set_backlight(false);
     regs::SWRST = regs::kSwResetKey;
     for (;;) {}
@@ -196,31 +197,67 @@ uint32_t battery_mv() {
 
     usb::shutdown();
     (void)nand::sync();
+    set_led_rgb(false, false, false);
     lcd::set_backlight(false);
     regs::VIDCON0 &= ~0x03UL;
     regs::TCON = 0U;
 
+    // Power down LCD panel (GPB9=VCC, GPF4=nRESET, GPH4..6=SPI) so SLEEP pad retention holds them LOW.
+    regs::GPHDAT &= ~(0x07UL << 4);
+    regs::GPFDAT &= ~(1UL << 4);
+    regs::GPBDAT &= ~(1UL << 9);
+
+    // Power down touchscreen IC (GPF0=0), release I2C0 lines (GPE14..15), and de-mux all GPF0..7
+    // out of EINT mode (EINT0..3 cannot be masked by EINTMASK during S3C2416 SLEEP).
+    regs::GPECON &= ~0xF0000000UL;
+    regs::GPFDAT &= ~((1UL << 0) | (1UL << 4));
+    regs::GPFCON = (regs::GPFCON & ~0x0000FFFFUL) | 0x00000101UL;  // GPF0,GPF4=out; others=in
+    regs::GPFUDP = (regs::GPFUDP & ~0x00000033UL) | 0x00000010UL;  // GPF0=no pull, GPF2=pull-down
+
+    // Drive all 8 keypad columns GPD0..7 LOW so matrix keys (GPG1..7) cannot raise any row line
+    // during SLEEP; ON (GPG0 / EINT8) is a dedicated active-high line independent of GPD0..7.
+    regs::GPDCON = (regs::GPDCON & ~0x0000FFFFUL) | 0x00005555UL;
+    regs::GPDDAT &= ~0xFFUL;
+    regs::GPDUDP &= ~0x0000FFFFUL;
+
+    // Wait briefly for touch rail / keypad lines to settle and for ON (GPG0) to be released
+    // so Shift+ON release bounce cannot immediately wake the SoC.
+    regs::GPGCON &= ~0x0000FFFFUL;
+    regs::GPGUDP = (regs::GPGUDP & ~0x0000FFFFUL) | 0x00005555UL;
+    delay_us(5000U);
+    uint32_t low_stable = 0U;
+    for (uint32_t wait_ms = 0U; wait_ms < 2000U && low_stable < 20U; ++wait_ms) {
+        if ((regs::GPGDAT & 0x01UL) == 0U) {
+            ++low_stable;
+        } else {
+            low_stable = 0U;
+        }
+        delay_us(1000U);
+    }
+
     regs::INTSUBMSK = 0xFFFFFFFFUL;
     regs::INTMSK1   = 0xFFFFFFFFUL;
     regs::INTMSK2   = 0xFFFFFFFFUL;
-    regs::EINTMASK  = 0xFFF0UL;
+    regs::EINTMASK  = 0x00FFFFF0UL;
     regs::MISCCR   |= 0x1000UL;   // USB suspend
 
-    // Ensure GPG0 is configured as EINT8 for ON-key wakeup and force cold boot on resume.
-    regs::GPGCON = (regs::GPGCON & ~0x03UL) | 0x02UL;
+    // Configure ONLY GPG0 as EINT8 for ON-key wakeup (GPG1..7 stay GPIO inputs) and force cold boot on resume.
+    regs::GPGCON = (regs::GPGCON & ~0x0000FFFFUL) | 0x00000002UL;
     regs::INFORM2 = 0U;
 
-    regs::EXTINT0   = 0x466464E4UL;
+    regs::EXTINT0   = 0x44444444UL;
     regs::EXTINT1   = 0x44444444UL;
+    // Clear pending flags upstream-to-downstream after pin/EXTINT reconfiguration.
+    regs::EINTPEND  = regs::EINTPEND;
+    regs::SUBSRCPND = regs::SUBSRCPND;
     regs::SRCPND1   = regs::SRCPND1;
     regs::SRCPND2   = regs::SRCPND2;
-    regs::SUBSRCPND = regs::SUBSRCPND;
     regs::INTPND1   = regs::INTPND1;
     regs::INTPND2   = regs::INTPND2;
-    regs::EINTPEND  = regs::EINTPEND;
-    regs::EINTMASK &= ~0x100UL;   // wake on ON key (EINT8 / GPG0)
-    regs::INTMSK1  &= ~0x020UL;
-    regs::ADCCON   |= 0x04U;      // ADC standby
+
+    regs::EINTMASK &= ~(1UL << 8);   // wake only on ON key (EINT8 / GPG0)
+    regs::INTMSK1  &= ~(1UL << 5);   // INT_EINT8_23
+    regs::ADCCON   |= 0x04U;         // ADC standby
     regs::RSTCON    = 0x7FE80UL;
     regs::OSCSET    = 0x1000UL;
     regs::PWRCFG    = 0x28088UL;
