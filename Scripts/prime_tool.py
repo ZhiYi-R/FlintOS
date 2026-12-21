@@ -31,6 +31,7 @@ import errno
 import fcntl
 import hashlib
 import os
+import select
 import shutil
 import struct
 import subprocess
@@ -82,14 +83,55 @@ PRIME_REC_PID = 0x0441
 PRIME_HID_PID = 0x1541
 PRIME_G2_PID = 0x2441
 
-STAGE2_VID = 0xCAFE
-STAGE2_PID = 0x4003
-STAGE2_CLASS = 0xFF
-STAGE2_SUBCLASS = 0xF1
-STAGE2_PROTO = 0x01
-OS_CLASS = 0xFF
-OS_SUBCLASS = 0xF1
-OS_PROTO = 0x02
+FHID_VID = 0xCAFE
+FHID_PID_PRIME_OS = 0x4004
+FHID_PID_PRIME_BL = 0x4005
+FHID_PID_39GII = 0x4007
+
+FHID_REPORT_SIZE = 64
+FHID_MAX_PAYLOAD = 56
+FHID_OTA_DATA_MAX = 52
+FHID_OTA_WINDOW_PACKETS = 64
+
+FHID_MAGIC = b"FH"
+FHID_VERSION = 1
+FHID_RESP_BIT = 0x80
+FHID_FLAG_FIRST = 0x01
+FHID_FLAG_LAST = 0x02
+FHID_FLAG_ERROR = 0x04
+
+FHID_CMD_PING = 0x01
+FHID_CMD_GET_INFO = 0x02
+FHID_CMD_CALC_EVAL = 0x10
+FHID_CMD_CALC_STATUS = 0x11
+FHID_CMD_CALC_ABORT = 0x12
+FHID_CMD_OTA_BEGIN = 0x20
+FHID_CMD_OTA_DATA = 0x21
+FHID_CMD_OTA_COMMIT = 0x22
+FHID_CMD_NAND_READ = 0x23
+FHID_CMD_FORMAT_FAT = 0x24
+FHID_CMD_NAND_SELFTEST = 0x25
+FHID_CMD_REBOOT = 0x30
+FHID_CMD_POWEROFF = 0x31
+FHID_CMD_REBOOT_BL = 0x32
+
+FHID_CAP_INFO = 1 << 0
+FHID_CAP_REMOTE_CALC = 1 << 1
+FHID_CAP_OTA_FLASH = 1 << 2
+FHID_CAP_RAM_BOOT = 1 << 3
+FHID_CAP_NAND_RW = 1 << 10
+FHID_CAP_FAT_MOUNTED = 1 << 11
+FHID_CAP_USB_HS = 1 << 14
+
+FHID_FORMAT_MAGIC = 0x464D5431  # "FMT1"
+FHID_NAND_CHUNK_MAX = 4096
+
+FHID_MODELS = {0: "Unknown", 1: "HP 39GII", 2: "HP Prime Rev.C"}
+FHID_STAGES = {1: "Bootloader", 2: "OS"}
+FHID_STATUS_NAMES = {
+    0: "OK", 1: "BAD_CMD", 2: "BAD_ARG", 3: "BUSY",
+    4: "TIMEOUT", 5: "CRC_ERR", 6: "IO_ERR", 7: "UNSUPPORTED", 8: "PREAMBLE_ERR",
+}
 
 BOT_EP_OUT = 0x02
 BOT_EP_IN = 0x81
@@ -113,22 +155,9 @@ CMD_REBOOT_REC = 0x0000BEC1
 # Forbidden BXCBOOT0 write opcodes — blocked unconditionally.
 FORBIDDEN_OPCODES = frozenset((0x0000BEC6, 0x0000BEC7))
 
-FLS2_MAGIC = 0x32534C46  # "FLS2"
-FLS2_CMD_PING = 0x01
-FLS2_CMD_INFO = 0x02
-FLS2_CMD_RAM_LOAD = 0x10
-FLS2_CMD_BOOT = 0x11
-FLS2_CMD_NAND_READ_VIRT = 0x20
-FLS2_CMD_FLASH_OS = 0x21
-FLS2_CMD_FORMAT_FAT = 0x22
-FLS2_CMD_NAND_SELFTEST = 0x23
-FLS2_CMD_REBOOT = 0x30
-FLS2_CMD_POWEROFF = 0x31
-FLS2_CMD_REBOOT_BL = 0x32
-FLS2_FLAG_NAND_RW = 1 << 5
-FLS2_FLAG_OS_MODE = 1 << 8
-FLS2_FORMAT_MAGIC = 0x464D5431  # "FMT1"
-FLS2_NAND_CHUNK_MAX = 131072
+# ---------------------------------------------------------------------------
+# FlintOS Unified HID (FHID v1) client via Linux /dev/hidraw*
+# ---------------------------------------------------------------------------
 
 
 def read_sysfs(path: Path) -> str:
@@ -613,158 +642,322 @@ def cmd_rec_restore(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# Stage-2 Loader FLS2 client
+# FHID v1 Client over Linux /dev/hidraw*
 # ---------------------------------------------------------------------------
-class Fls2Client:
-    def __init__(self, usb: UsbDevFs) -> None:
-        self.usb = usb
+def find_hidraw_devices(target_pids: tuple[int, ...]) -> list[tuple[str, int, int]]:
+    """Return list of (/dev/hidrawN, vid, pid) matching FHID_VID and target_pids."""
+    out: list[tuple[str, int, int]] = []
+    hid_root = Path("/sys/class/hidraw")
+    if not hid_root.is_dir():
+        return out
+    for entry in sorted(hid_root.iterdir()):
+        uevent = entry / "device" / "uevent"
+        if not uevent.is_file():
+            continue
+        text = read_sysfs(uevent)
+        hid_id = ""
+        for line in text.splitlines():
+            if line.startswith("HID_ID="):
+                hid_id = line.split("=", 1)[1].strip()
+                break
+        parts = hid_id.split(":")
+        if len(parts) != 3:
+            continue
+        try:
+            vid = int(parts[1], 16)
+            pid = int(parts[2], 16)
+        except ValueError:
+            continue
+        if vid == FHID_VID and pid in target_pids:
+            dev_path = f"/dev/{entry.name}"
+            if Path(dev_path).exists():
+                out.append((dev_path, vid, pid))
+    return out
 
-    def req(self, cmd: int, arg0: int = 0, arg1: int = 0, timeout_ms: int = 5000) -> tuple[int, int, int]:
-        pkt = struct.pack("<IIII", FLS2_MAGIC, cmd, arg0, arg1)
-        written = self.usb.bulk_write(STAGE2_EP_OUT, pkt, timeout_ms=timeout_ms)
-        if written != 16:
-            raise RuntimeError(f"Short FLS2 req write: {written}/16")
-        return self.recv_resp(timeout_ms=timeout_ms)
 
-    def recv_resp(self, timeout_ms: int = 5000) -> tuple[int, int, int]:
-        raw = self.usb.bulk_read_exact(STAGE2_EP_IN, 16, timeout_ms=timeout_ms)
-        magic, status, val0, val1 = struct.unpack("<IIII", raw)
-        if magic != FLS2_MAGIC:
-            raise RuntimeError(f"Bad FLS2 response magic: 0x{magic:08X}")
-        return status, val0, val1
+class FhidClient:
+    def __init__(self, path: str, vid: int, pid: int) -> None:
+        self.path = path
+        self.vid = vid
+        self.pid = pid
+        self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            os.close(self.fd)
+            self.fd = -1
+
+    def __enter__(self) -> "FhidClient":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def write_packet(self, cmd: int, seq: int = 0, flags: int = FHID_FLAG_FIRST | FHID_FLAG_LAST, payload: bytes = b"") -> None:
+        if len(payload) > FHID_MAX_PAYLOAD:
+            raise ValueError(f"FHID payload too large: {len(payload)}")
+        hdr = struct.pack("<2sBBBBH", FHID_MAGIC, FHID_VERSION, cmd, seq & 0xFF, flags, len(payload))
+        report = (hdr + payload).ljust(FHID_REPORT_SIZE, b"\x00")
+        # Leading 0x00 report ID required by Linux hidraw write().
+        wire = b"\x00" + report
+        n = os.write(self.fd, wire)
+        if n != len(wire):
+            raise RuntimeError(f"Short hidraw write: {n}/{len(wire)}")
+
+    def read_packet(self, timeout_s: float = 5.0) -> tuple[int, int, int, bytes]:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                raise TimeoutError(f"Timed out waiting for FHID response on {self.path}")
+            r, _, _ = select.select([self.fd], [], [], rem)
+            if not r:
+                raise TimeoutError(f"Timed out waiting for FHID response on {self.path}")
+            raw = os.read(self.fd, 65)
+            if len(raw) == 65 and raw[0] == 0:
+                raw = raw[1:]
+            if len(raw) < 8:
+                continue
+            magic, ver, cmd, seq, flags, plen = struct.unpack_from("<2sBBBBH", raw, 0)
+            if magic != FHID_MAGIC or ver != FHID_VERSION or plen > FHID_MAX_PAYLOAD:
+                continue
+            return cmd, seq, flags, raw[8 : 8 + plen]
+
+    def send_message(self, cmd: int, data: bytes = b"") -> None:
+        if not data:
+            self.write_packet(cmd, 0, FHID_FLAG_FIRST | FHID_FLAG_LAST, b"")
+            return
+        off = 0
+        seq = 0
+        while off < len(data):
+            chunk = data[off : off + FHID_MAX_PAYLOAD]
+            flags = 0
+            if off == 0:
+                flags |= FHID_FLAG_FIRST
+            if off + len(chunk) >= len(data):
+                flags |= FHID_FLAG_LAST
+            self.write_packet(cmd, seq, flags, chunk)
+            off += len(chunk)
+            seq = (seq + 1) & 0xFF
+
+    def recv_message(self, expected_cmd: int, timeout_s: float = 5.0) -> tuple[int, bytes]:
+        want = expected_cmd | FHID_RESP_BIT
+        buf = bytearray()
+        started = False
+        while True:
+            cmd, _, flags, payload = self.read_packet(timeout_s=timeout_s)
+            if cmd != want:
+                continue
+            if flags & FHID_FLAG_FIRST:
+                buf.clear()
+                started = True
+            elif not started:
+                continue
+            buf.extend(payload)
+            if flags & FHID_FLAG_LAST:
+                if not buf:
+                    raise RuntimeError(f"Empty FHID response for cmd 0x{expected_cmd:02X}")
+                return buf[0], bytes(buf[1:])
+
+    def req_status(self, cmd: int, payload: bytes = b"", timeout_s: float = 5.0) -> tuple[int, int, int]:
+        self.send_message(cmd, payload)
+        st, body = self.recv_message(cmd, timeout_s=timeout_s)
+        v0, v1 = (struct.unpack_from("<II", body, 0) if len(body) >= 8 else (0, 0))
+        return st, v0, v1
+
+    def ping(self, timeout_s: float = 3.0) -> tuple[int, int, int, int]:
+        self.write_packet(FHID_CMD_PING)
+        cmd, _, _, payload = self.read_packet(timeout_s=timeout_s)
+        if cmd != (FHID_CMD_PING | FHID_RESP_BIT) or len(payload) < 12:
+            raise RuntimeError(f"Invalid PING response: cmd=0x{cmd:02X} len={len(payload)}")
+        st, model, stage, _, proto_ver, _, caps = struct.unpack_from("<BBBBHHI", payload, 0)
+        return st, model, stage, caps
+
+    def get_info(self, timeout_s: float = 5.0) -> dict[str, object]:
+        self.write_packet(FHID_CMD_GET_INFO)
+        st, body = self.recv_message(FHID_CMD_GET_INFO, timeout_s=timeout_s)
+        if st != 0 or len(body) < 128:
+            raise RuntimeError(f"GET_INFO failed: status={FHID_STATUS_NAMES.get(st, st)} len={len(body)}")
+        (
+            proto_ver, model_id, stage, caps,
+            cpu_hz, hclk_hz, pclk_hz, batt_mv,
+            heap_free, heap_total, stg_free_kb, stg_total_kb,
+            nand_virt, flintos_sz, stock_sz, uptime_ms,
+            dram_base, dram_limit, loader_base, _,
+        ) = struct.unpack_from("<HBB17I", body, 0)
+        fw_ver = body[72:104].split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        plat = body[104:128].split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+        return {
+            "proto_ver": proto_ver,
+            "model_id": model_id,
+            "stage": stage,
+            "caps": caps,
+            "cpu_hz": cpu_hz,
+            "hclk_hz": hclk_hz,
+            "pclk_hz": pclk_hz,
+            "batt_mv": batt_mv,
+            "heap_free": heap_free,
+            "heap_total": heap_total,
+            "storage_free_kb": stg_free_kb,
+            "storage_total_kb": stg_total_kb,
+            "nand_virt": nand_virt,
+            "flintos_sz": flintos_sz,
+            "stock_sz": stock_sz,
+            "uptime_ms": uptime_ms,
+            "dram_base": dram_base,
+            "dram_limit": dram_limit,
+            "loader_base": loader_base,
+            "fw_version": fw_ver,
+            "platform_name": plat,
+        }
 
 
-def try_open_usb(vid: int, pid: int, if_tuple: tuple[int, int, int]) -> UsbDevFs | None:
-    try:
-        dev_path, ifno, _ = find_usb_device(vid, pid, want_if_tuple=if_tuple)
-        return UsbDevFs(dev_path, ifno=ifno, detach_kernel=False)
-    except (RuntimeError, PermissionError, FileNotFoundError):
-        return None
+def try_open_fhid(pids: tuple[int, ...]) -> FhidClient | None:
+    for path, vid, pid in find_hidraw_devices(pids):
+        try:
+            return FhidClient(path, vid, pid)
+        except OSError:
+            continue
+    return None
 
 
-def open_stage2() -> UsbDevFs:
-    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
-    if usb is None:
+def open_fhid_any() -> FhidClient:
+    cli = try_open_fhid((FHID_PID_PRIME_BL, FHID_PID_PRIME_OS, FHID_PID_39GII))
+    if cli is None:
         raise RuntimeError(
-            f"USB device {STAGE2_VID:04x}:{STAGE2_PID:04x} "
-            f"interface {STAGE2_CLASS:02x}/{STAGE2_SUBCLASS:02x}/{STAGE2_PROTO:02x} not found."
+            f"No FlintOS HID device ({FHID_VID:04x}:{FHID_PID_PRIME_OS:04x}/"
+            f"{FHID_PID_PRIME_BL:04x}/{FHID_PID_39GII:04x}) found. Check udev rules."
         )
-    return usb
+    return cli
 
 
-def open_fls2_any() -> tuple[UsbDevFs, bool]:
-    """Return (usb, is_stage3_os), preferring Stage-2 Loader over Stage-3 OS."""
-    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
-    if usb is not None:
-        return usb, False
-    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (OS_CLASS, OS_SUBCLASS, OS_PROTO))
-    if usb is not None:
-        return usb, True
-    raise RuntimeError(
-        f"No FlintOS HP Prime Rev.C USB device ({STAGE2_VID:04x}:{STAGE2_PID:04x} "
-        f"FF/F1/01 or FF/F1/02) found."
-    )
-
-
-def request_os_reboot_to_bl(usb: UsbDevFs) -> None:
-    try:
-        st, _, _ = Fls2Client(usb).req(FLS2_CMD_REBOOT_BL, timeout_ms=3000)
-        if st != 0:
-            raise RuntimeError(f"CMD_REBOOT_BL rejected: status={st}")
-    except OSError:
-        # Device may reset USB immediately after sending the response.
-        pass
-
-
-def ensure_stage2(timeout_s: float = 20.0) -> UsbDevFs:
-    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
-    if usb is not None:
-        return usb
-    os_usb = try_open_usb(STAGE2_VID, STAGE2_PID, (OS_CLASS, OS_SUBCLASS, OS_PROTO))
-    if os_usb is None:
+def ensure_prime_stage2(timeout_s: float = 20.0) -> FhidClient:
+    cli = try_open_fhid((FHID_PID_PRIME_BL,))
+    if cli is not None:
+        return cli
+    os_cli = try_open_fhid((FHID_PID_PRIME_OS,))
+    if os_cli is None:
         raise RuntimeError(
-            f"No FlintOS HP Prime Rev.C USB device ({STAGE2_VID:04x}:{STAGE2_PID:04x} "
-            f"FF/F1/01 or FF/F1/02) found."
+            f"No HP Prime Rev.C FlintOS HID device ({FHID_VID:04x}:{FHID_PID_PRIME_OS:04x} or "
+            f"{FHID_VID:04x}:{FHID_PID_PRIME_BL:04x}) found."
         )
-    print("Rebooting running FlintOS into Stage-2 Loader...")
-    with os_usb:
-        request_os_reboot_to_bl(os_usb)
+    print("Rebooting running FlintOS into Stage-2 Loader (HID)...")
+    with os_cli:
+        try:
+            os_cli.req_status(FHID_CMD_REBOOT_BL, timeout_s=3.0)
+        except (OSError, TimeoutError):
+            pass
     time.sleep(0.4)
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
-        if usb is not None:
-            time.sleep(0.3)
+        cli = try_open_fhid((FHID_PID_PRIME_BL,))
+        if cli is not None:
+            time.sleep(0.25)
             try:
-                st, _, _ = Fls2Client(usb).req(FLS2_CMD_PING, timeout_ms=2000)
-                if st == 0:
-                    return usb
-            except (OSError, RuntimeError):
+                st, _, stage, _ = cli.ping(timeout_s=2.0)
+                if st == 0 and stage == 1:
+                    return cli
+            except (OSError, RuntimeError, TimeoutError):
                 pass
-            usb.close()
+            cli.close()
         time.sleep(0.2)
-    raise RuntimeError(f"Timed out waiting for Stage-2 Loader (cafe:4003 FF/F1/01) after {timeout_s:.0f}s.")
+    raise RuntimeError(f"Timed out waiting for Stage-2 HID Loader ({FHID_VID:04x}:{FHID_PID_PRIME_BL:04x}) after {timeout_s:.0f}s.")
 
 
-def cmd_reset_usb(_: argparse.Namespace) -> int:
-    usb, is_os = open_fls2_any()
-    if_tuple = (OS_CLASS, OS_SUBCLASS, OS_PROTO) if is_os else (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO)
-    with usb:
-        usb.reset_bus()
-    time.sleep(0.5)
-    deadline = time.monotonic() + 10.0
-    while time.monotonic() < deadline:
-        reopened = try_open_usb(STAGE2_VID, STAGE2_PID, if_tuple)
-        if reopened is not None:
-            reopened.close()
-            print("USB bus reset complete; device re-enumerated.")
-            return 0
-        time.sleep(0.2)
-    raise RuntimeError("Timed out waiting for device re-enumeration after USB bus reset.")
+def _stream_image_hid(cli: FhidClient, data: bytes, load_addr: int, target: int) -> int:
+    host_crc = zlib.crc32(data) & 0xFFFFFFFF
+    req = struct.pack("<B3sIII", target, b"\x00\x00\x00", load_addr, len(data), host_crc)
+    st, _, _ = cli.req_status(FHID_CMD_OTA_BEGIN, req, timeout_s=5.0)
+    if st != 0:
+        raise RuntimeError(f"OTA_BEGIN rejected: {FHID_STATUS_NAMES.get(st, st)}")
+
+    t0 = time.monotonic()
+    sent = 0
+    seq = 0
+    pkt_in_win = 0
+    total = len(data)
+    while sent < total:
+        chunk = data[sent : sent + FHID_OTA_DATA_MAX]
+        is_last = (sent + len(chunk) >= total) or (pkt_in_win + 1 >= FHID_OTA_WINDOW_PACKETS)
+        flags = 0
+        if pkt_in_win == 0:
+            flags |= FHID_FLAG_FIRST
+        if is_last:
+            flags |= FHID_FLAG_LAST
+        payload = struct.pack("<I", sent) + chunk
+        cli.write_packet(FHID_CMD_OTA_DATA, seq, flags, payload)
+        sent += len(chunk)
+        seq = (seq + 1) & 0xFF
+        pkt_in_win += 1
+
+        if is_last:
+            pkt_in_win = 0
+            cmd, _, _, ack = cli.read_packet(timeout_s=10.0)
+            if cmd != (FHID_CMD_OTA_DATA | FHID_RESP_BIT) or len(ack) < 12:
+                raise RuntimeError(f"Bad OTA_DATA ACK: cmd=0x{cmd:02X} len={len(ack)}")
+            ast, next_off, run_crc = struct.unpack_from("<B3sII", ack, 0)[0], *struct.unpack_from("<II", ack, 4)
+            if ast != 0 or next_off != sent:
+                raise RuntimeError(
+                    f"OTA_DATA failed: status={FHID_STATUS_NAMES.get(ast, ast)} next={next_off} sent={sent}"
+                )
+            elapsed = max(1e-6, time.monotonic() - t0)
+            rate = (sent / 1024.0) / elapsed
+            pct = (sent * 100) // total
+            print(f"\rLoading : {sent:>7d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
+    print()
+    if run_crc != host_crc:
+        raise RuntimeError(f"CRC mismatch after upload: device=0x{run_crc:08X} host=0x{host_crc:08X}")
+    return host_crc
 
 
 def cmd_bootloader(_: argparse.Namespace) -> int:
-    usb = try_open_usb(STAGE2_VID, STAGE2_PID, (STAGE2_CLASS, STAGE2_SUBCLASS, STAGE2_PROTO))
-    if usb is not None:
-        usb.close()
-        print("Stage-2 Loader is already active (cafe:4003 FF/F1/01).")
-        return 0
-    with ensure_stage2():
-        print("Stage-2 Loader ready (cafe:4003 FF/F1/01).")
+    with ensure_prime_stage2():
+        print(f"Stage-2 HID Loader ready ({FHID_VID:04x}:{FHID_PID_PRIME_BL:04x}).")
     return 0
 
 
 def cmd_info(_: argparse.Namespace) -> int:
-    usb, is_os = open_fls2_any()
-    with usb:
-        cli = Fls2Client(usb)
-        st, ver, flags = cli.req(FLS2_CMD_PING)
-        if st != 0:
-            raise RuntimeError(f"CMD_PING failed: status={st}")
-        st, info_len, _ = cli.req(FLS2_CMD_INFO)
-        if st != 0 or info_len != 64:
-            raise RuntimeError(f"CMD_INFO failed: status={st} len={info_len}")
-        raw = usb.bulk_read_exact(STAGE2_EP_IN, 64)
-        vals = struct.unpack("<16I", raw)
-        (
-            i_ver, dram_base, dram_limit, loader_base,
-            arm_hz, hclk_hz, pclk_hz, nand_bytes,
-            fat_sec, batt_mv, i_flags, flintos_sz,
-            stock_sz, last_addr, last_sz, last_crc,
-        ) = vals
-        mode_name = "Stage-3 FlintOS" if (is_os or (i_flags & FLS2_FLAG_OS_MODE)) else "Stage-2 Loader"
-        print(f"Mode     : {mode_name}")
-        print(f"Protocol : FLS2 v{ver >> 16}.{ver & 0xFFFF} (info v{i_ver >> 16}.{i_ver & 0xFFFF})")
-        print(f"USB speed: {'High-Speed (480 Mbps)' if (i_flags & 2) else 'Full-Speed (12 Mbps)'}")
-        print(f"Clocks   : ARM={arm_hz // 1000000} MHz HCLK={hclk_hz // 1000000} MHz PCLK={pclk_hz // 1000000} MHz")
-        print(f"RAM map  : OS 0x{dram_base:08X}..0x{dram_limit - 1:08X}, Stage-2 @ 0x{loader_base:08X}")
-        print(f"Battery  : {batt_mv} mV")
-        nand_mode = "RW" if (i_flags & FLS2_FLAG_NAND_RW) else "RO"
-        print(f"NAND BFX : {'OK' if (i_flags & 1) else 'ERR'} ({nand_bytes // (1024 * 1024)} MiB virtual, {nand_mode})")
-        print(f"FAT16    : {f'Mounted ({nand_mode})' if (i_flags & 4) else 'Not mounted'} ({fat_sec} sectors)")
-        print(f"Files    : FLINTOS.ROM={flintos_sz} B  STOCK_OS.ROM={stock_sz} B")
-        if last_sz:
-            print(f"Last RAM : addr=0x{last_addr:08X} size={last_sz} B crc32=0x{last_crc:08X}")
+    with open_fhid_any() as cli:
+        info = cli.get_info()
+        caps = int(info["caps"])
+        print(f"Device   : {info['platform_name']} ({FHID_MODELS.get(int(info['model_id']), 'Unknown')})")
+        print(f"Stage    : {FHID_STAGES.get(int(info['stage']), 'Unknown')} ({cli.vid:04x}:{cli.pid:04x} @ {cli.path})")
+        print(f"Protocol : FHID v{int(info['proto_ver']) >> 8}.{int(info['proto_ver']) & 0xFF}")
+        print(f"Firmware : {info['fw_version']}")
+        print(f"USB speed: {'High-Speed' if (caps & FHID_CAP_USB_HS) else 'Full-Speed'}")
+        print(f"Clocks   : CPU={int(info['cpu_hz']) // 1000000} MHz HCLK={int(info['hclk_hz']) // 1000000} MHz PCLK={int(info['pclk_hz']) // 1000000} MHz")
+        print(f"Memory   : free={int(info['heap_free']) // 1024} KiB / total={int(info['heap_total']) // 1024} KiB")
+        print(f"Storage  : free={info['storage_free_kb']} KiB / total={info['storage_total_kb']} KiB")
+        print(f"Battery  : {info['batt_mv']} mV  Uptime: {info['uptime_ms']} ms")
+        if int(info["nand_virt"]) > 0:
+            rw = "RW" if (caps & FHID_CAP_NAND_RW) else "RO"
+            print(f"NAND BFX : {int(info['nand_virt']) // (1024 * 1024)} MiB ({rw})")
+        print(f"Files    : FLINTOS.ROM={info['flintos_sz']} B  STOCK_OS.ROM={info['stock_sz']} B")
+    return 0
+
+
+def cmd_calc(args: argparse.Namespace) -> int:
+    expr_bytes = args.expr.encode("utf-8")
+    flags = 0
+    if args.approx:
+        flags |= 1 << 0
+    if args.deg:
+        flags |= (1 << 1) | (1 << 2)
+    elif args.rad:
+        flags |= 1 << 1
+    payload = struct.pack("<BBH", flags, 0, len(expr_bytes)) + expr_bytes
+    with open_fhid_any() as cli:
+        cli.send_message(FHID_CMD_CALC_EVAL, payload)
+        st, body = cli.recv_message(FHID_CMD_CALC_EVAL, timeout_s=65.0)
+        if st != 0 or len(body) < 12:
+            raise RuntimeError(f"CALC_EVAL failed: status={FHID_STATUS_NAMES.get(st, st)}")
+        calc_st, is_approx, out_len, alt_len, _, elapsed_ms = struct.unpack_from("<BBHHHI", body, 0)
+        out = body[12 : 12 + out_len].decode("utf-8", errors="replace")
+        alt = body[12 + out_len : 12 + out_len + alt_len].decode("utf-8", errors="replace")
+        print(f"Result : {out}")
+        if alt:
+            print(f"Alt    : {alt}")
+        print(f"Status : {calc_st}  Approx={bool(is_approx)}  Elapsed={elapsed_ms} ms")
     return 0
 
 
@@ -772,46 +965,15 @@ def cmd_boot(args: argparse.Namespace) -> int:
     rom_path = Path(args.rom).expanduser()
     data = rom_path.read_bytes()
     pre = parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
-    host_crc = zlib.crc32(data) & 0xFFFFFFFF
-
-    print(f"OS ROM  : {rom_path} ({len(data)} bytes, crc32=0x{host_crc:08X})")
-    print(f"Preamble: entry=0x{pre['entry']:08X} load=0x{pre['load_addr']:08X}")
-
-    with ensure_stage2() as usb:
-        cli = Fls2Client(usb)
-        st, _, _ = cli.req(FLS2_CMD_RAM_LOAD, pre["load_addr"], len(data))
+    with ensure_prime_stage2() as cli:
+        host_crc = _stream_image_hid(cli, data, pre["load_addr"], 0)
+        creq = struct.pack("<B3sII", 0, b"\x00\x00\x00", pre["entry"], host_crc)
+        cli.send_message(FHID_CMD_OTA_COMMIT, creq)
+        st, body = cli.recv_message(FHID_CMD_OTA_COMMIT, timeout_s=15.0)
+        v0, _ = (struct.unpack_from("<II", body, 3) if len(body) >= 11 else (0, 0))
         if st != 0:
-            raise RuntimeError(f"CMD_RAM_LOAD rejected: status={st}")
-
-        t0 = time.monotonic()
-        sent = 0
-        view = memoryview(data)
-        while sent < len(data):
-            chunk = view[sent : sent + MAX_BULK_IOCTL]
-            n = usb.bulk_write(STAGE2_EP_OUT, chunk, timeout_ms=10000)
-            if n != len(chunk):
-                raise RuntimeError(f"Short bulk write during RAM load: {n}/{len(chunk)}")
-            sent += n
-            elapsed = max(1e-6, time.monotonic() - t0)
-            rate = (sent / 1024.0) / elapsed
-            pct = (sent * 100) // len(data)
-            print(f"\rLoading : {sent:>7d}/{len(data)} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
-        print()
-
-        st, dev_crc, dev_sz = cli.recv_resp(timeout_ms=30000)
-        if st != 0:
-            raise RuntimeError(f"CMD_RAM_LOAD finish failed: status={st}")
-        if dev_sz != len(data) or dev_crc != host_crc:
-            raise RuntimeError(
-                f"CRC/size mismatch: device size={dev_sz} crc=0x{dev_crc:08X}, "
-                f"host size={len(data)} crc=0x{host_crc:08X}"
-            )
-        print(f"Verified: CRC32 0x{dev_crc:08X} matched!")
-
-        st, boot_entry, _ = cli.req(FLS2_CMD_BOOT, pre["entry"], host_crc)
-        if st != 0:
-            raise RuntimeError(f"CMD_BOOT rejected: status={st}")
-        print(f"Booting : jumping to 0x{boot_entry:08X}")
+            raise RuntimeError(f"OTA_COMMIT(BootRam) failed: {FHID_STATUS_NAMES.get(st, st)}")
+        print(f"Booting: jumping to 0x{v0:08X}")
     return 0
 
 
@@ -826,50 +988,43 @@ def cmd_dump_nand(args: argparse.Namespace) -> int:
     if offset < 0 or total <= 0:
         raise RuntimeError("offset must be >= 0 and size must be > 0")
 
-    with ensure_stage2() as usb, open(out_path, "wb") as f:
-        cli = Fls2Client(usb)
+    with ensure_prime_stage2() as cli, open(out_path, "wb") as f:
         done = 0
         t0 = time.monotonic()
         while done < total:
-            chunk_len = min(total - done, FLS2_NAND_CHUNK_MAX)
-            st, dev_crc, rlen = cli.req(FLS2_CMD_NAND_READ_VIRT, offset + done, chunk_len, timeout_ms=15000)
-            if st != 0 or rlen != chunk_len:
-                raise RuntimeError(
-                    f"CMD_NAND_READ_VIRT failed at 0x{offset + done:08X}: status={st} len={rlen}"
-                )
-            data = usb.bulk_read_exact(STAGE2_EP_IN, chunk_len, timeout_ms=15000)
+            chunk_len = min(total - done, FHID_NAND_CHUNK_MAX)
+            req = struct.pack("<II", offset + done, chunk_len)
+            cli.send_message(FHID_CMD_NAND_READ, req)
+            st, body = cli.recv_message(FHID_CMD_NAND_READ, timeout_s=15.0)
+            if st != 0 or len(body) < 8 + chunk_len:
+                raise RuntimeError(f"NAND_READ failed at 0x{offset + done:08X}: status={FHID_STATUS_NAMES.get(st, st)}")
+            dev_crc, rlen = struct.unpack_from("<II", body, 0)
+            data = body[8 : 8 + chunk_len]
             host_crc = zlib.crc32(data) & 0xFFFFFFFF
-            if host_crc != dev_crc:
-                raise RuntimeError(
-                    f"NAND chunk CRC mismatch at 0x{offset + done:08X}: "
-                    f"host=0x{host_crc:08X} dev=0x{dev_crc:08X}"
-                )
+            if rlen != chunk_len or host_crc != dev_crc:
+                raise RuntimeError(f"NAND chunk CRC mismatch at 0x{offset + done:08X}")
             f.write(data)
             done += chunk_len
             elapsed = max(1e-6, time.monotonic() - t0)
             rate = (done / 1024.0) / elapsed
             pct = (done * 100) // total
-            print(f"\rDumping : {done:>8d}/{total} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
+            print(f"\rDumping : {done:>8d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
         print()
     print(f"Saved   : {out_path} ({total} bytes)")
     return 0
 
 
 def cmd_nand_test(_: argparse.Namespace) -> int:
-    with ensure_stage2() as usb:
-        cli = Fls2Client(usb)
-        st, dlen, step = cli.req(FLS2_CMD_NAND_SELFTEST, timeout_ms=15000)
-        if dlen != 48:
-            raise RuntimeError(f"Unexpected NAND self-test diag len={dlen} (status={st})")
-        raw = usb.bulk_read_exact(STAGE2_EP_IN, 48, timeout_ms=5000)
+    with ensure_prime_stage2() as cli:
+        cli.write_packet(FHID_CMD_NAND_SELFTEST)
+        st, body = cli.recv_message(FHID_CMD_NAND_SELFTEST, timeout_s=15.0)
+        if len(body) < 48:
+            raise RuntimeError(f"Unexpected NAND self-test diag len={len(body)} (status={st})")
         (
             d_step, lock_mode, nfstat, nfsblk, nfeblk, nfcont,
             gpldat, nand_st, ecc_err0, nfconf, boot_nfcont, boot_nfconf,
-        ) = struct.unpack("<12I", raw)
-        print(
-            f"Status     : {'PASS' if (st == 0 and d_step == 0) else 'FAIL'} "
-            f"(st={st}, step=0x{d_step:X}, resp_step=0x{step:X}, LockMode={lock_mode})"
-        )
+        ) = struct.unpack_from("<12I", body, 0)
+        print(f"Status     : {'PASS' if (st == 0 and d_step == 0) else 'FAIL'} (st={st}, step=0x{d_step:X}, LockMode={lock_mode})")
         print(f"NFSTAT     : 0x{nfstat:08X}  NAND_ST=0x{nand_st:02X}  ECCERR0=0x{ecc_err0:08X}")
         print(f"Lock       : NFSBLK=0x{nfsblk:08X}  NFEBLK=0x{nfeblk:08X}  NFCONT=0x{nfcont:08X}  GPLDAT=0x{gpldat:08X}")
         print(f"Config     : NFCONF=0x{nfconf:08X}  BootNFCONT=0x{boot_nfcont:08X}  BootNFCONF=0x{boot_nfconf:08X}")
@@ -881,11 +1036,10 @@ def cmd_nand_test(_: argparse.Namespace) -> int:
 def cmd_format_fat(args: argparse.Namespace) -> int:
     if not args.yes:
         raise RuntimeError("format-fat destroys existing FAT16 contents; pass --yes to confirm.")
-    with ensure_stage2() as usb:
-        cli = Fls2Client(usb)
-        st, fresult, sectors = cli.req(FLS2_CMD_FORMAT_FAT, FLS2_FORMAT_MAGIC, timeout_ms=60000)
+    with ensure_prime_stage2() as cli:
+        st, fresult, sectors = cli.req_status(FHID_CMD_FORMAT_FAT, struct.pack("<I", FHID_FORMAT_MAGIC), timeout_s=60.0)
         if st != 0:
-            raise RuntimeError(f"CMD_FORMAT_FAT failed: status={st} fresult={fresult} sectors={sectors}")
+            raise RuntimeError(f"FORMAT_FAT failed: status={FHID_STATUS_NAMES.get(st, st)} fresult={fresult}")
         print(f"FAT16 formatted OK: {sectors} sectors ({(sectors * 512) / (1024 * 1024):.1f} MiB)")
     return 0
 
@@ -894,74 +1048,32 @@ def cmd_flash_os(args: argparse.Namespace) -> int:
     rom_path = Path(args.rom).expanduser()
     data = rom_path.read_bytes()
     pre = parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
-    host_crc = zlib.crc32(data) & 0xFFFFFFFF
-
-    print(f"OS ROM  : {rom_path} ({len(data)} bytes, crc32=0x{host_crc:08X})")
-    print(f"Preamble: entry=0x{pre['entry']:08X} load=0x{pre['load_addr']:08X}")
-
-    with ensure_stage2() as usb:
-        cli = Fls2Client(usb)
-        st, _, _ = cli.req(FLS2_CMD_RAM_LOAD, pre["load_addr"], len(data))
+    action = 1 if args.no_boot else 2
+    with ensure_prime_stage2() as cli:
+        host_crc = _stream_image_hid(cli, data, pre["load_addr"], 1)
+        print("Flashing: writing 0:/FLINTOS.ROM and verifying CRC32...")
+        creq = struct.pack("<B3sII", action, b"\x00\x00\x00", pre["entry"], host_crc)
+        cli.send_message(FHID_CMD_OTA_COMMIT, creq)
+        st, body = cli.recv_message(FHID_CMD_OTA_COMMIT, timeout_s=120.0)
+        rb_crc, rb_sz = (struct.unpack_from("<II", body, 3) if len(body) >= 11 else (0, 0))
         if st != 0:
-            raise RuntimeError(f"CMD_RAM_LOAD rejected: status={st}")
-
-        t0 = time.monotonic()
-        sent = 0
-        view = memoryview(data)
-        while sent < len(data):
-            chunk = view[sent : sent + MAX_BULK_IOCTL]
-            n = usb.bulk_write(STAGE2_EP_OUT, chunk, timeout_ms=10000)
-            if n != len(chunk):
-                raise RuntimeError(f"Short bulk write during RAM load: {n}/{len(chunk)}")
-            sent += n
-            elapsed = max(1e-6, time.monotonic() - t0)
-            rate = (sent / 1024.0) / elapsed
-            pct = (sent * 100) // len(data)
-            print(f"\rLoading : {sent:>7d}/{len(data)} bytes ({pct:3d}%) @ {rate:7.1f} KiB/s", end="", flush=True)
-        print()
-
-        st, dev_crc, dev_sz = cli.recv_resp(timeout_ms=30000)
-        if st != 0 or dev_sz != len(data) or dev_crc != host_crc:
-            raise RuntimeError(
-                f"RAM load verify failed: status={st} device size={dev_sz} crc=0x{dev_crc:08X} "
-                f"host size={len(data)} crc=0x{host_crc:08X}"
-            )
-        print(f"RAM OK  : CRC32 0x{dev_crc:08X} verified")
-
-        print("Flashing: writing 0:/FLINTOS.ROM and reading back from NAND...")
-        st, rb_crc, rb_sz = cli.req(FLS2_CMD_FLASH_OS, len(data), host_crc, timeout_ms=120000)
-        if st != 0:
-            raise RuntimeError(f"CMD_FLASH_OS failed: status={st} val0=0x{rb_crc:08X} val1=0x{rb_sz:08X}")
-        if rb_sz != len(data) or rb_crc != host_crc:
-            raise RuntimeError(
-                f"NAND readback mismatch: size={rb_sz}/{len(data)} crc=0x{rb_crc:08X}/0x{host_crc:08X}"
-            )
+            raise RuntimeError(f"OTA_COMMIT failed: {FHID_STATUS_NAMES.get(st, st)} (0x{rb_crc:08X}/{rb_sz})")
         print(f"Flash OK: 0:/FLINTOS.ROM verified by readback CRC32 0x{rb_crc:08X}")
-
-        if not args.no_boot:
-            st, boot_entry, _ = cli.req(FLS2_CMD_BOOT, pre["entry"], host_crc)
-            if st != 0:
-                raise RuntimeError(f"CMD_BOOT rejected: status={st}")
-            print(f"Booting : jumping to 0x{boot_entry:08X}")
+        if action == 2:
+            print("Booting : jumping into new FLINTOS.ROM")
     return 0
 
 
 def cmd_reboot(_: argparse.Namespace) -> int:
-    usb, _ = open_fls2_any()
-    with usb:
-        st, _, _ = Fls2Client(usb).req(FLS2_CMD_REBOOT)
-        if st != 0:
-            raise RuntimeError(f"CMD_REBOOT failed: status={st}")
+    with open_fhid_any() as cli:
+        cli.req_status(FHID_CMD_REBOOT)
     print("Reboot command sent.")
     return 0
 
 
 def cmd_poweroff(_: argparse.Namespace) -> int:
-    usb, _ = open_fls2_any()
-    with usb:
-        st, _, _ = Fls2Client(usb).req(FLS2_CMD_POWEROFF)
-        if st != 0:
-            raise RuntimeError(f"CMD_POWEROFF failed: status={st}")
+    with open_fhid_any() as cli:
+        cli.req_status(FHID_CMD_POWEROFF)
     print("Power-off command sent.")
     return 0
 
@@ -1297,18 +1409,28 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-reboot", action="store_true", help="Skip 0x0000BEC1 reboot after flashing")
     sp.set_defaults(func=cmd_rec_restore)
 
-    sp = sub.add_parser("info", help="Query Stage-2 Loader or Stage-3 FlintOS info (cafe:4003 FLS2)")
+    sp = sub.add_parser("info", help="Query FlintOS HID info (cafe:4004/4005/4007 FHID v1)")
     sp.set_defaults(func=cmd_info)
 
-    sp = sub.add_parser("bootloader", aliases=["bl"], help="Reboot running FlintOS into Stage-2 Loader")
+    sp = sub.add_parser("calc", help="Evaluate expression on foreground CalcApp over HID")
+    sp.add_argument("expr", help="Expression to evaluate")
+    sp.add_argument("--approx", action="store_true", help="Force approximate evaluation")
+    g = sp.add_mutually_exclusive_group()
+    g.add_argument("--deg", action="store_true", help="Override angle mode to DEG")
+    g.add_argument("--rad", action="store_true", help="Override angle mode to RAD")
+    sp.set_defaults(func=cmd_calc)
+
+    sp = sub.add_parser("bootloader", aliases=["bl"], help="Reboot running FlintOS into Stage-2 HID Loader")
     sp.set_defaults(func=cmd_bootloader)
 
-    sp = sub.add_parser("reset-usb", help="Issue USBDEVFS_RESET to recover stuck cafe:4003 endpoint state")
-    sp.set_defaults(func=cmd_reset_usb)
-
-    sp = sub.add_parser("boot", help="Load full Stage-3 FLINTOS.ROM into DDR RAM and boot")
+    sp = sub.add_parser("boot", help="Load full Stage-3 FLINTOS.ROM into DDR RAM over HID and boot")
     sp.add_argument("rom", help="Path to FLINTOS.ROM")
     sp.set_defaults(func=cmd_boot)
+
+    sp = sub.add_parser("ota", aliases=["flash-os"], help="OTA flash FLINTOS.ROM over HID (auto-enters Stage-2)")
+    sp.add_argument("rom", help="Path to Stage-3 FLINTOS.ROM")
+    sp.add_argument("--no-boot", action="store_true", help="Do not boot after flashing and verification")
+    sp.set_defaults(func=cmd_flash_os)
 
     sp = sub.add_parser("dump-nand", help="Read virtual NAND via Stage-2 BFX map (read-only)")
     sp.add_argument("output", help="Destination binary file")
@@ -1322,11 +1444,6 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("format-fat", help="Format HP Prime FAT16 volume (0x00502000+) via Stage-2 Loader")
     sp.add_argument("--yes", action="store_true", help="Confirm formatting FAT16 volume")
     sp.set_defaults(func=cmd_format_fat)
-
-    sp = sub.add_parser("flash-os", help="Load FLINTOS.ROM, write 0:/FLINTOS.ROM, verify CRC32, and boot")
-    sp.add_argument("rom", help="Path to Stage-3 FLINTOS.ROM")
-    sp.add_argument("--no-boot", action="store_true", help="Do not boot after flashing and verification")
-    sp.set_defaults(func=cmd_flash_os)
 
     sp = sub.add_parser("reboot", help="Reboot Stage-2 Loader")
     sp.set_defaults(func=cmd_reboot)
