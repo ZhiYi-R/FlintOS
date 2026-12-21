@@ -1,17 +1,106 @@
-name: Build
+name: Nightly Build
 
 on:
-  push:
-    branches:
-      - main
+  schedule:
+    # 02:00 UTC+8 daily
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force build and release even without new commits'
+        type: boolean
+        default: true
   pull_request:
     branches:
       - main
-  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  check-updates:
+    name: check updates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      should_build: ${{ steps.check.outputs.should_build }}
+      should_release: ${{ steps.check.outputs.should_release }}
+      release_date: ${{ steps.check.outputs.release_date }}
+      tag: ${{ steps.check.outputs.tag }}
+      build_stamp: ${{ steps.check.outputs.build_stamp }}
+
+    steps:
+      - name: Check for new commits since latest release
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUILD: ${{ inputs.force || false }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+        run: |
+          set -euo pipefail
+          RELEASE_DATE=$(TZ='Asia/Shanghai' date +%Y.%m.%d)
+          echo "release_date=${RELEASE_DATE}" >> "$GITHUB_OUTPUT"
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "build_stamp=PR #${PR_NUMBER}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          LATEST_TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=1" --jq '.[0].tag_name // ""' 2>/dev/null || true)
+          LAST_SHA=""
+          if [ -n "$LATEST_TAG" ]; then
+            LAST_SHA=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${LATEST_TAG}" --jq '.sha' 2>/dev/null || true)
+          fi
+
+          HAS_UPDATES=false
+          if [ -z "$LAST_SHA" ] || [ "$GITHUB_SHA" != "$LAST_SHA" ]; then
+            HAS_UPDATES=true
+          fi
+
+          SHOULD_BUILD=false
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_BUILD" = "true" ]; then
+            SHOULD_BUILD=true
+          elif [ "$HAS_UPDATES" = "true" ]; then
+            SHOULD_BUILD=true
+          fi
+
+          echo "Latest release tag : ${LATEST_TAG:-<none>}"
+          echo "Latest release SHA : ${LAST_SHA:-<none>}"
+          echo "Current HEAD SHA   : ${GITHUB_SHA}"
+          echo "Has updates        : ${HAS_UPDATES}"
+          echo "Should build       : ${SHOULD_BUILD}"
+
+          if [ "$SHOULD_BUILD" != "true" ]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "tag=" >> "$GITHUB_OUTPUT"
+            echo "build_stamp=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          TAG="v${RELEASE_DATE}"
+          SUFFIX=2
+          while gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; do
+            TAG="v${RELEASE_DATE}.${SUFFIX}"
+            SUFFIX=$((SUFFIX + 1))
+          done
+
+          echo "Selected tag       : ${TAG}"
+          echo "should_build=true" >> "$GITHUB_OUTPUT"
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "build_stamp=Nightly ${TAG#v}" >> "$GITHUB_OUTPUT"
+
   firmware:
     name: firmware (${{ matrix.port }})
+    needs: check-updates
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -21,22 +110,20 @@ jobs:
         include:
           - port: hp39gii
             slug: hp39gii
-            release_files: |
-              build/hp39gii/System/FlintOS-hp39gii.sys
+            flash_files: >-
               build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
+              build/hp39gii/System/FlintOS-hp39gii.sys
             artifact_files: |
-              build/hp39gii/System/FlintOS-hp39gii.sys
-              build/hp39gii/Bootloader/FlintOS-hp39gii-OSLoader.sb
+              release/FlintOS-hp39gii.zip
               build/hp39gii/System/FlintOS-hp39gii-sys.elf
               build/hp39gii/Bootloader/FlintOS-hp39gii-rom.elf
           - port: Prime/RevC
             slug: prime-revc
-            release_files: |
+            flash_files: >-
+              build/Prime/RevC/FlintOS-prime-revc-bootloader.rom
               build/Prime/RevC/FLINTOS.ROM
-              build/Prime/RevC/PRIME_OS.ROM
             artifact_files: |
-              build/Prime/RevC/FLINTOS.ROM
-              build/Prime/RevC/PRIME_OS.ROM
+              release/FlintOS-prime-revc.zip
               build/Prime/RevC/FlintOS-prime-revc.elf
               build/Prime/RevC/FlintOS-prime-revc-loader.elf
 
@@ -58,8 +145,10 @@ jobs:
             pkg-config \
             python3 \
             scons \
+            unzip \
             wget \
-            xz-utils
+            xz-utils \
+            zip
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -95,15 +184,21 @@ jobs:
           scons -j$(nproc) \
             port=${{ matrix.port }} \
             usb_charging=0 \
-            build_stamp="CI build ${{ github.run_number }}"
+            build_stamp="${{ needs.check-updates.outputs.build_stamp }}"
 
       - name: Run build-time checks
         run: |
           scons -j$(nproc) \
             port=${{ matrix.port }} \
             usb_charging=0 \
-            build_stamp="CI build ${{ github.run_number }}" \
+            build_stamp="${{ needs.check-updates.outputs.build_stamp }}" \
             check
+
+      - name: Package per-model flash bundle
+        run: |
+          mkdir -p release
+          zip -j "release/FlintOS-${{ matrix.slug }}.zip" ${{ matrix.flash_files }}
+          unzip -l "release/FlintOS-${{ matrix.slug }}.zip"
 
       - name: Upload build outputs
         uses: actions/upload-artifact@v7
@@ -118,9 +213,11 @@ jobs:
           name: release-${{ matrix.slug }}
           retention-days: 1
           if-no-files-found: error
-          path: ${{ matrix.release_files }}
+          path: release/FlintOS-${{ matrix.slug }}.zip
 
   sdl2:
+    needs: check-updates
+    if: needs.check-updates.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -153,8 +250,8 @@ jobs:
           scons -j$(nproc) compile_commands=0 sdl2 sdl2_prime=1
 
   release:
-    needs: [firmware, sdl2]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [check-updates, firmware, sdl2]
+    if: needs.check-updates.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -164,21 +261,48 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           pattern: release-*
-          path: release-assets
+          path: release-zips
           merge-multiple: true
 
-      - name: Flatten release assets
+      - name: Verify bundles and generate release notes
+        env:
+          TAG: ${{ needs.check-updates.outputs.tag }}
+          RELEASE_DATE: ${{ needs.check-updates.outputs.release_date }}
         run: |
-          mkdir -p release-flat
-          find release-assets -type f -exec cp -t release-flat {} +
-          ls -lh release-flat
-          test -n "$(ls -A release-flat)"
+          set -euo pipefail
+          ls -lh release-zips
+          test -f release-zips/FlintOS-hp39gii.zip
+          test -f release-zips/FlintOS-prime-revc.zip
+
+          {
+            echo "## FlintOS ${TAG}"
+            echo ""
+            echo "- Release date: \`${RELEASE_DATE}\`"
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo ""
+            echo "### Packages"
+            echo ""
+            for f in release-zips/FlintOS-*.zip; do
+              name=$(basename "$f")
+              echo "#### \`${name}\`"
+              echo '```text'
+              unzip -l "$f"
+              echo '```'
+            done
+            echo "### SHA-256"
+            echo ""
+            echo '```text'
+            (cd release-zips && sha256sum FlintOS-*.zip)
+            echo '```'
+          } > release-notes.md
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: build-${{ github.run_number }}
-          name: build ${{ github.run_number }}
+          tag_name: ${{ needs.check-updates.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: FlintOS ${{ needs.check-updates.outputs.tag }}
+          body_path: release-notes.md
           prerelease: false
           fail_on_unmatched_files: true
-          files: release-flat/*
+          files: release-zips/FlintOS-*.zip
