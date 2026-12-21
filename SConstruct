@@ -245,7 +245,7 @@ test_out = SConscript("Tests/host/SConscript")
 # ---------------------------------------------------------------------------
 default_targets = [
     port_out[k]
-    for k in ("osloader_sb", "rom_elf", "flintos_sys", "sys_elf", "flintos_rom", "loader_elf", "prime_os_rom")
+    for k in ("osloader_sb", "rom_elf", "flintos_sys", "sys_elf", "flintos_rom", "loader_elf", "prime_bootloader_rom")
     if k in port_out
 ]
 if not IS_WINDOWS:

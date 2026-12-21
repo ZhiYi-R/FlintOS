@@ -228,7 +228,7 @@ check_prime_image = host_env.Command(
 AlwaysBuild(check_prime_image)
 
 # ---------------------------------------------------------------------------
-# Stage-2 Loader (linked at 0x31C00000, padded to exact 1 MiB PRIME_OS.ROM).
+# Stage-2 Loader (linked at 0x31C00000, padded to exact 1 MiB FlintOS-prime-revc-bootloader.rom).
 # Follows prime_nand_ro (RW by default so FLINTOS.ROM can be flashed to FAT16).
 # Ports/Prime/RevC/bootloader MUST precede runtime so ffconf.h is bare-metal.
 # ---------------------------------------------------------------------------
@@ -326,7 +326,7 @@ loader_elf = loader_link_env.Program(
 loader_link_env.Depends(loader_elf, [loader_ld])
 
 loader_raw_bin = loader_link_env.Command(
-    target=f"#/{PRIME_OUT}/PRIME_OS.raw.bin",
+    target=f"#/{PRIME_OUT}/FlintOS-prime-revc-bootloader.raw.bin",
     source=[loader_elf],
     action=[
         Action(
@@ -356,15 +356,15 @@ def pad_to_1mib(target, source, env):
     return None
 
 
-prime_os_rom = loader_link_env.Command(
-    target=f"#/{PRIME_OUT}/PRIME_OS.ROM",
+prime_bootloader_rom = loader_link_env.Command(
+    target=f"#/{PRIME_OUT}/FlintOS-prime-revc-bootloader.rom",
     source=[loader_raw_bin],
     action=Action(pad_to_1mib, "  [PAD1M]   $TARGET"),
 )[0]
 
 check_prime_loader = host_env.Command(
     target=f"#/{PRIME_OUT}/.check_prime_loader.stamp",
-    source=[loader_elf, prime_os_rom, File("#/Scripts/check_prime_revc_image.py")],
+    source=[loader_elf, prime_bootloader_rom, File("#/Scripts/check_prime_revc_image.py")],
     action=Action(
         f'"{PYTHON3}" "${{SOURCES[2]}}" --loader "${{SOURCES[0]}}" "${{SOURCES[1]}}" && touch "$TARGET"',
         "  [CHECK]   check-prime-revc-loader",
@@ -375,7 +375,7 @@ AlwaysBuild(check_prime_loader)
 prime_tool_script = File("#/Scripts/prime_tool.py")
 prime_flash_loader = host_env.Command(
     target=f"#/{PRIME_OUT}/.prime_flash_loader.phony",
-    source=[prime_os_rom, prime_tool_script],
+    source=[prime_bootloader_rom, prime_tool_script],
     action=Action(
         f'"{PYTHON3}" "${{SOURCES[1]}}" rec-flash "${{SOURCES[0]}}"',
         "  [FLASH]   prime_flash_loader",
@@ -395,7 +395,8 @@ AlwaysBuild(prime_boot)
 
 Alias("prime.elf", prime_elf)
 Alias("FLINTOS.ROM", flintos_rom)
-Alias("PRIME_OS.ROM", prime_os_rom)
+Alias("FlintOS-prime-revc-bootloader.rom", prime_bootloader_rom)
+Alias("prime-bootloader.rom", prime_bootloader_rom)
 Alias("prime-loader.elf", loader_elf)
 Alias("check-prime-revc-image", check_prime_image)
 Alias("check-prime-revc-loader", check_prime_loader)
@@ -406,7 +407,7 @@ result = {
     "sys_elf": prime_elf,
     "flintos_rom": flintos_rom,
     "loader_elf": loader_elf,
-    "prime_os_rom": prime_os_rom,
+    "prime_bootloader_rom": prime_bootloader_rom,
     "check_prime_image": check_prime_image,
     "check_prime_loader": check_prime_loader,
     "cjk_font_data_h": cjk_font_h,

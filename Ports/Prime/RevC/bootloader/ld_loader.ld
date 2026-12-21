@@ -1,6 +1,6 @@
 /*
  * Linker script for HP Prime Rev.C Stage-2 Loader (Samsung S3C2416, 32 MiB DDR).
- * Loaded at 0x31C00000 by stock BXCBOOT0 (padded to exact 1 MiB PRIME_OS.ROM).
+ * Loaded at 0x31C00000 by stock BXCBOOT0 (padded to exact 1 MiB BXCBOOT0 boot slot).
  * Leaves 0x30000000..0x31BFFFFF (28 MiB) completely free for Stage-3 FLINTOS.ROM,
  * and stays below Stage-3 stacks (0x31EE0000..0x31EFFFFF) and BXCBOOT0's uncached
  * window (0x31F00000..0x31FFFFFF, active MMU table 0x31FF8000, vectors 0x31FFFF00).

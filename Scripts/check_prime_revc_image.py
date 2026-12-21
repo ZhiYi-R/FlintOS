@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify HP Prime Rev.C Stage-3 FLINTOS.ROM and Stage-2 PRIME_OS.ROM loader images."""
+"""Verify HP Prime Rev.C FLINTOS.ROM and FlintOS-prime-revc-bootloader.rom images."""
 
 import struct
 import subprocess
@@ -93,7 +93,7 @@ def check_loader(elf_path: str, rom_path: str) -> int:
         return 1
 
     print(
-        f"PRIME_OS.ROM (Stage-2 Loader) OK: image={img_size} B (padded to {len(data)} B) "
+        f"FlintOS-prime-revc-bootloader.rom (Bootloader) OK: image={img_size} B (padded to {len(data)} B) "
         f"entry=0x{entry:08X} bss=0x{bss_start:08X}..0x{bss_end:08X} "
         f"stack_top=0x{stack_top:08X}"
     )

@@ -5,7 +5,7 @@ Native Linux USB tool for HP Prime G1 Rev.C (S3C2416).
 Supports:
   1. BXCBOOT0 Recovery Mode (03f0:0441, USB Mass Storage):
        rec-probe                         Read-only probe & unlock verification
-       rec-flash <PRIME_OS.ROM>          Safe 1 MiB write to 0x00000000..0x000FFFFF
+       rec-flash <bootloader.rom>        Safe 1 MiB write to 0x00000000..0x000FFFFF
        rec-restore <zip_or_PRIME_OS.ROM> Verify MD5/preamble and restore stock OS ROM
      Safety invariants:
        - Detaches usb-storage via USBDEVFS_DISCONNECT to eliminate the ~7s reset loop.
@@ -397,7 +397,7 @@ class BxcBoot0Bot:
             raise ValueError("WRITE(10) data must be a multiple of 512 bytes")
         if lba < 0 or (lba * 512 + len(data)) > SLOT_1MIB:
             raise RuntimeError(
-                f"Refusing write outside 1 MiB PRIME_OS.ROM slot: "
+                f"Refusing write outside 1 MiB boot slot: "
                 f"0x{lba * 512:08X}..0x{lba * 512 + len(data) - 1:08X}"
             )
         nsec = len(data) // 512
@@ -495,7 +495,7 @@ def flash_1mib_slot(data: bytes, label: str, dry_run: bool, no_reboot: bool) -> 
         f"Preamble: entry=0x{pre['entry']:08X} load=0x{pre['load_addr']:08X} "
         f"copy=0x{pre['copy_size']:X} arch=V5J cpu=2416"
     )
-    print(f"Target  : virtual NAND 0x00000000..0x{SLOT_1MIB - 1:08X} (PRIME_OS.ROM slot ONLY)")
+    print(f"Target  : virtual NAND 0x00000000..0x{SLOT_1MIB - 1:08X} (1 MiB boot slot ONLY)")
 
     if dry_run:
         print("DRY-RUN : validation OK; USB device NOT touched.")
@@ -1285,8 +1285,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp = sub.add_parser("rec-probe", help="Read-only probe of BXCBOOT0 Recovery Mode (03f0:0441)")
     sp.set_defaults(func=cmd_rec_probe)
 
-    sp = sub.add_parser("rec-flash", help="Safely flash 1 MiB PRIME_OS.ROM to 0x00000000")
-    sp.add_argument("rom", help="Path to PRIME_OS.ROM (<= 1 MiB)")
+    sp = sub.add_parser("rec-flash", help="Safely flash 1 MiB bootloader image to 0x00000000")
+    sp.add_argument("rom", help="Path to FlintOS-prime-revc-bootloader.rom (<= 1 MiB)")
     sp.add_argument("--dry-run", action="store_true", help="Validate image without touching USB")
     sp.add_argument("--no-reboot", action="store_true", help="Skip 0x0000BEC1 reboot after flashing")
     sp.set_defaults(func=cmd_rec_flash)
@@ -1340,7 +1340,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Official HP Prime G1 firmware .zip or directory (optional with --direct)",
     )
-    sp.add_argument("--loader", default="build/Prime/RevC/PRIME_OS.ROM", help="Stage-2 PRIME_OS.ROM path")
+    sp.add_argument(
+        "--loader",
+        default="build/Prime/RevC/FlintOS-prime-revc-bootloader.rom",
+        help="FlintOS-prime-revc-bootloader.rom path",
+    )
     sp.add_argument("--os", default="build/Prime/RevC/FLINTOS.ROM", help="Stage-3 FLINTOS.ROM path")
     sp.add_argument("--out-dir", default="build/Prime/RevC/bundle", help="Output unpacked firmware dir")
     sp.add_argument("--out-zip", default=None, help="Optional output flat .zip path")

@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/bootloader/loader_preamble.cpp
- * @brief 32-byte PRIME_OS.ROM boot header for the HP Prime Rev.C Stage-2 Loader.
+ * @brief 32-byte HP Prime boot preamble for the HP Prime Rev.C Bootloader (1 MiB BXCBOOT0 boot slot).
  */
 #include <stdint.h>
 
@@ -17,7 +17,7 @@ struct PrimeRomPreamble {
     uint32_t reserved1;
 };
 
-static_assert(sizeof(PrimeRomPreamble) == 32U, "PRIME_OS.ROM preamble must be 32 bytes");
+static_assert(sizeof(PrimeRomPreamble) == 32U, "HP Prime boot preamble must be 32 bytes");
 
 __attribute__((section(".preamble"), used))
 extern const PrimeRomPreamble g_loader_preamble = {

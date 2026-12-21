@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/runtime/preamble.cpp
- * @brief 32-byte PRIME_OS.ROM boot header expected by stock BXCBOOT0 at 0x30000000.
+ * @brief 32-byte HP Prime boot preamble expected by stock BXCBOOT0 at 0x30000000.
  */
 #include <stdint.h>
 
@@ -18,7 +18,7 @@ struct PrimeRomPreamble {
     uint32_t reserved1;
 };
 
-static_assert(sizeof(PrimeRomPreamble) == 32U, "PRIME_OS.ROM preamble must be 32 bytes");
+static_assert(sizeof(PrimeRomPreamble) == 32U, "HP Prime boot preamble must be 32 bytes");
 
 __attribute__((section(".preamble"), used))
 extern const PrimeRomPreamble g_prime_preamble = {
