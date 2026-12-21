@@ -243,6 +243,7 @@ LOADER_CPPPATH = [
     Dir("#/Ports/Prime/RevC/drivers"),
     Dir("#/Ports/Prime/RevC/pal"),
     Dir("#/External/FatFs/source"),
+    Dir(f"#/{core_info['gen_dir']}"),
 ]
 
 loader_defines = ["FLINT_PRIME_REVC=1"]
@@ -299,6 +300,7 @@ loader_objs = (
     compile_objs(loader_arm_env, loader_arm_srcs, LOADER_OBJ)
     + compile_objs(loader_thumb_env, loader_thumb_srcs, LOADER_OBJ)
 )
+arm_env.Requires(loader_objs, [build_stamp_h])
 
 loader_ld = File("#/Ports/Prime/RevC/bootloader/ld_loader.ld")
 loader_map = File(f"#/{PRIME_OUT}/FlintOS-prime-revc-loader.map")

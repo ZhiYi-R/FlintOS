@@ -1,11 +1,11 @@
 /**
  * @file Ports/Prime/RevC/drivers/s3c2416_usb.cpp
- * @brief Polling S3C2416 HS-UDC (0x49800000) Bulk-only driver (VID 0xCAFE / PID 0x4003).
+ * @brief Polling S3C2416 HS-UDC (0x49800000) pure USB HID driver (FHID v1).
  *
  * Register sequence matches the hardware-verified HP Prime G1 init in newRPL
- * (target_prime1/usbdriver.c). Uses vendor-specific interface 0xFF/0xF1/0x01
- * for Stage-2 Loader and 0xFF/0xF1/0x02 for Stage-3 FlintOS, with EP1 IN (0x81)
- * and EP2 OUT (0x02).
+ * (target_prime1/usbdriver.c). Exposes a single vendor-defined HID interface
+ * (Usage Page 0xFF00, 64-byte Input/Output reports, Interrupt EP1 IN 0x81 &
+ * EP2 OUT 0x02) with zero WinUSB/WCID/driver setup needed on Linux/Windows/macOS.
  */
 #include "s3c2416_usb.hpp"
 
@@ -17,6 +17,12 @@
 namespace flint::prime_revc::usb {
 
 namespace {
+
+using flint::protocol::kFhidReportSize;
+using flint::protocol::kHidReportDescriptor;
+using flint::protocol::kUsbPidPrimeBootloaderHid;
+using flint::protocol::kUsbPidPrimeOsHid;
+using flint::protocol::kUsbVid;
 
 // Register bit masks (Samsung S3C2416 HS-UDC)
 constexpr uint32_t kUrstFuncReset = 1UL << 2;
@@ -44,16 +50,23 @@ constexpr uint32_t kEcrEss   = 1UL << 1;
 constexpr uint32_t kEcrFlush = 1UL << 6;
 
 constexpr uint32_t kEp0Mps = 64U;
+constexpr uint16_t kHidEpMps = 64U;
 
-// USB standard descriptors (VID 0xCAFE, PID 0x4003)
+constexpr uint8_t kVidLo = static_cast<uint8_t>(kUsbVid & 0xFFU);
+constexpr uint8_t kVidHi = static_cast<uint8_t>((kUsbVid >> 8) & 0xFFU);
+constexpr uint8_t kPidS2Lo = static_cast<uint8_t>(kUsbPidPrimeBootloaderHid & 0xFFU);
+constexpr uint8_t kPidS2Hi = static_cast<uint8_t>((kUsbPidPrimeBootloaderHid >> 8) & 0xFFU);
+constexpr uint8_t kPidOsLo = static_cast<uint8_t>(kUsbPidPrimeOsHid & 0xFFU);
+constexpr uint8_t kPidOsHi = static_cast<uint8_t>((kUsbPidPrimeOsHid >> 8) & 0xFFU);
+
 const uint8_t kDeviceDescStage2[18] = {
     18, 0x01,                   // bLength, DEVICE
     0x00, 0x02,                 // bcdUSB 2.00
-    0x00, 0x00, 0x00,           // Class/SubClass/Protocol (defined at interface)
+    0x00, 0x00, 0x00,           // Class/SubClass/Protocol (at interface)
     kEp0Mps,                    // bMaxPacketSize0
-    0xFE, 0xCA,                 // idVendor  = 0xCAFE
-    0x03, 0x40,                 // idProduct = 0x4003
-    0x04, 0x01,                 // bcdDevice = 1.04 (bumped for MS OS 1.0 WCID)
+    kVidLo, kVidHi,             // idVendor  = 0xCAFE
+    kPidS2Lo, kPidS2Hi,         // idProduct = 0x4005 (Prime Bootloader HID)
+    0x00, 0x02,                 // bcdDevice = 2.00
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
 };
@@ -61,11 +74,11 @@ const uint8_t kDeviceDescStage2[18] = {
 const uint8_t kDeviceDescOs[18] = {
     18, 0x01,                   // bLength, DEVICE
     0x00, 0x02,                 // bcdUSB 2.00
-    0x00, 0x00, 0x00,           // Class/SubClass/Protocol (defined at interface)
+    0x00, 0x00, 0x00,           // Class/SubClass/Protocol (at interface)
     kEp0Mps,                    // bMaxPacketSize0
-    0xFE, 0xCA,                 // idVendor  = 0xCAFE
-    0x03, 0x40,                 // idProduct = 0x4003
-    0x05, 0x01,                 // bcdDevice = 1.05 (bumped for MS OS 1.0 WCID)
+    kVidLo, kVidHi,             // idVendor  = 0xCAFE
+    kPidOsLo, kPidOsHi,         // idProduct = 0x4004 (Prime OS HID)
+    0x00, 0x02,                 // bcdDevice = 2.00
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
 };
@@ -79,60 +92,31 @@ const uint8_t kDeviceQualifier[10] = {
     0,
 };
 
-const uint8_t kConfigDescHsStage2[32] = {
-    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
-    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,   // EP1 IN Bulk 512B
-    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,   // EP2 OUT Bulk 512B
+const uint8_t kHidDesc[9] = {
+    9, 0x21,                    // bLength, HID
+    0x11, 0x01,                 // bcdHID = 1.11
+    0x00,                       // bCountryCode
+    0x01,                       // bNumDescriptors
+    0x22,                       // bDescriptorType = Report
+    sizeof(kHidReportDescriptor), 0x00,
 };
 
-const uint8_t kConfigDescFsStage2[32] = {
-    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
-    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,   // EP1 IN Bulk 64B
-    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,   // EP2 OUT Bulk 64B
+constexpr uint8_t kConfigTotalLen = 9 + 9 + 9 + 7 + 7;  // 41 bytes
+
+const uint8_t kConfigDesc[kConfigTotalLen] = {
+    9, 0x02, kConfigTotalLen, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0x03, 0x00, 0x00, 0,  // Interface 0: HID, no boot subclass
+    9, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, sizeof(kHidReportDescriptor), 0x00,
+    7, 0x05, 0x81, 0x03, 0x40, 0x00, 0x01,  // EP1 IN  Interrupt 64B, bInterval=1
+    7, 0x05, 0x02, 0x03, 0x40, 0x00, 0x01,  // EP2 OUT Interrupt 64B, bInterval=1
 };
 
-const uint8_t kOtherSpeedHsStage2[32] = {
-    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
-    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,
-    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,
-};
-
-const uint8_t kOtherSpeedFsStage2[32] = {
-    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x01, 0,
-    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,
-    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,
-};
-
-const uint8_t kConfigDescHsOs[32] = {
-    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
-    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,   // EP1 IN Bulk 512B
-    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,   // EP2 OUT Bulk 512B
-};
-
-const uint8_t kConfigDescFsOs[32] = {
-    9, 0x02, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
-    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,   // EP1 IN Bulk 64B
-    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,   // EP2 OUT Bulk 64B
-};
-
-const uint8_t kOtherSpeedHsOs[32] = {
-    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
-    7, 0x05, 0x81, 0x02, 0x00, 0x02, 0,
-    7, 0x05, 0x02, 0x02, 0x00, 0x02, 0,
-};
-
-const uint8_t kOtherSpeedFsOs[32] = {
-    9, 0x07, 32, 0, 1, 1, 0, 0xC0, 50,
-    9, 0x04, 0, 0, 2, 0xFF, 0xF1, 0x02, 0,
-    7, 0x05, 0x81, 0x02, 0x40, 0x00, 0,
-    7, 0x05, 0x02, 0x02, 0x40, 0x00, 0,
+const uint8_t kOtherSpeedDesc[kConfigTotalLen] = {
+    9, 0x07, kConfigTotalLen, 0, 1, 1, 0, 0xC0, 50,
+    9, 0x04, 0, 0, 2, 0x03, 0x00, 0x00, 0,
+    9, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, sizeof(kHidReportDescriptor), 0x00,
+    7, 0x05, 0x81, 0x03, 0x40, 0x00, 0x01,
+    7, 0x05, 0x02, 0x03, 0x40, 0x00, 0x01,
 };
 
 const uint8_t kLangIdDesc[4] = { 4, 0x03, 0x09, 0x04 };
@@ -143,11 +127,11 @@ const uint8_t kStrManuf[16] = {
     'F', 0, 'l', 0, 'i', 0, 'n', 0, 't', 0, 'O', 0, 'S', 0,
 };
 
-const uint8_t kStrProductStage2[42] = {
-    42, 0x03,
-    'H', 0, 'P', 0, ' ', 0, 'P', 0, 'r', 0, 'i', 0, 'm', 0, 'e', 0,
-    ' ', 0, 'R', 0, 'e', 0, 'v', 0, '.', 0, 'C', 0, ' ', 0, 'S', 0,
-    't', 0, 'a', 0, 'g', 0, 'e', 0,
+const uint8_t kStrProductStage2[50] = {
+    50, 0x03,
+    'F', 0, 'l', 0, 'i', 0, 'n', 0, 't', 0, 'O', 0, 'S', 0, ' ', 0,
+    'P', 0, 'r', 0, 'i', 0, 'm', 0, 'e', 0, ' ', 0,
+    'B', 0, 'o', 0, 'o', 0, 't', 0, 'l', 0, 'o', 0, 'a', 0, 'd', 0, 'e', 0, 'r', 0,
 };
 
 const uint8_t kStrProductOs[36] = {
@@ -160,7 +144,7 @@ const uint8_t kStrProductOs[36] = {
 const uint8_t kStrSerialStage2[30] = {
     30, 0x03,
     'F', 0, 'L', 0, 'I', 0, 'N', 0, 'T', 0, '-', 0, 'P', 0, 'R', 0,
-    'I', 0, 'M', 0, 'E', 0, '-', 0, 'S', 0, '2', 0,
+    'I', 0, 'M', 0, 'E', 0, '-', 0, 'B', 0, 'L', 0,
 };
 
 const uint8_t kStrSerialOs[30] = {
@@ -169,72 +153,21 @@ const uint8_t kStrSerialOs[30] = {
     'I', 0, 'M', 0, 'E', 0, '-', 0, 'O', 0, 'S', 0,
 };
 
-// Microsoft OS 1.0 (WCID) descriptors for driverless Windows WinUSB binding.
-constexpr uint8_t kMsOsVendorCode = 0x20U;
-
-const uint8_t kMsOsStringDesc[18] = {
-    18, 0x03,
-    'M', 0, 'S', 0, 'F', 0, 'T', 0, '1', 0, '0', 0, '0', 0,
-    kMsOsVendorCode, 0x00,
-};
-static_assert(sizeof(kMsOsStringDesc) == 18U, "MS OS string descriptor must be 18 bytes");
-
-const uint8_t kMsOsCompatIdDesc[40] = {
-    0x28, 0x00, 0x00, 0x00,     // dwLength = 40
-    0x00, 0x01,                 // bcdVersion = 1.00
-    0x04, 0x00,                 // wIndex = 0x0004 (Extended Compat ID)
-    0x01,                       // bCount = 1 function section
-    0, 0, 0, 0, 0, 0, 0,        // reserved
-    0x00,                       // bFirstInterfaceNumber = 0
-    0x01,                       // reserved (must be 1)
-    'W', 'I', 'N', 'U', 'S', 'B', 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,     // subCompatibleID
-    0, 0, 0, 0, 0, 0,           // reserved
-};
-static_assert(sizeof(kMsOsCompatIdDesc) == 40U, "MS OS Compat ID descriptor must be 40 bytes");
-
-const uint8_t kMsOsExtPropsDesc[146] = {
-    0x92, 0x00, 0x00, 0x00,     // dwLength = 146
-    0x00, 0x01,                 // bcdVersion = 1.00
-    0x05, 0x00,                 // wIndex = 0x0005 (Extended Properties)
-    0x01, 0x00,                 // wCount = 1 property
-    0x88, 0x00, 0x00, 0x00,     // dwSize = 136
-    0x07, 0x00, 0x00, 0x00,     // dwPropertyDataType = REG_MULTI_SZ (7)
-    0x2A, 0x00,                 // wPropertyNameLength = 42
-    // "DeviceInterfaceGUIDs\0" (UTF-16LE, 42 bytes)
-    'D', 0, 'e', 0, 'v', 0, 'i', 0, 'c', 0, 'e', 0,
-    'I', 0, 'n', 0, 't', 0, 'e', 0, 'r', 0, 'f', 0, 'a', 0, 'c', 0, 'e', 0,
-    'G', 0, 'U', 0, 'I', 0, 'D', 0, 's', 0, 0, 0,
-    0x50, 0x00, 0x00, 0x00,     // dwPropertyDataLength = 80
-    // "{8E4C7A31-9B2D-4F6E-A152-3C7D5E8F9012}\0\0" (UTF-16LE, 80 bytes)
-    '{', 0, '8', 0, 'E', 0, '4', 0, 'C', 0, '7', 0, 'A', 0, '3', 0, '1', 0, '-', 0,
-    '9', 0, 'B', 0, '2', 0, 'D', 0, '-', 0,
-    '4', 0, 'F', 0, '6', 0, 'E', 0, '-', 0,
-    'A', 0, '1', 0, '5', 0, '2', 0, '-', 0,
-    '3', 0, 'C', 0, '7', 0, 'D', 0, '5', 0, 'E', 0, '8', 0, 'F', 0, '9', 0, '0', 0, '1', 0, '2', 0,
-    '}', 0, 0, 0, 0, 0,
-};
-static_assert(sizeof(kMsOsExtPropsDesc) == 146U, "MS OS Ext Props descriptor must be 146 bytes");
-
 // State
 Mode s_mode = Mode::Stage2Loader;
 bool s_initialized = false;
 bool s_configured = false;
 bool s_high_speed = false;
 bool s_ep1_busy = false;
-uint16_t s_ep_mps = 64U;
 uint32_t s_reset_gen = 0U;
 
 const uint8_t *s_ep0_tx_ptr = nullptr;
 uint32_t s_ep0_tx_rem = 0U;
 bool s_ep0_tx_active = false;
 bool s_ep0_tx_need_zlp = false;
-uint8_t s_ep0_buf[4];
-
-// EP2 leftover buffer for callers requesting fewer bytes than one USB packet.
-uint8_t s_ep2_stash[512];
-uint32_t s_ep2_stash_off = 0U;
-uint32_t s_ep2_stash_len = 0U;
+uint8_t s_ep0_buf[64]{};
+uint8_t s_hid_idle = 0U;
+uint8_t s_hid_protocol = 1U;
 
 void flush_ep0_fifo(uint32_t halfwords) {
     while (halfwords-- > 0U) {
@@ -244,22 +177,8 @@ void flush_ep0_fifo(uint32_t halfwords) {
     regs::USB2_EP0SR = kEp0SrRsr;
 }
 
-void update_ep_mps() {
-    const uint32_t saved_ir = regs::USB2_IR;
-    regs::USB2_IR = 1U;
-    regs::USB2_MPR = s_ep_mps;
-    regs::USB2_IR = 2U;
-    regs::USB2_MPR = s_ep_mps;
-    regs::USB2_IR = saved_ir;
-}
-
 void update_speed() {
-    const bool hs = (regs::USB2_SSR & kSsrHsp) != 0U;
-    if (hs != s_high_speed || s_ep_mps != (hs ? 512U : 64U)) {
-        s_high_speed = hs;
-        s_ep_mps = hs ? 512U : 64U;
-        update_ep_mps();
-    }
+    s_high_speed = (regs::USB2_SSR & kSsrHsp) != 0U;
 }
 
 void configure_endpoints() {
@@ -274,26 +193,24 @@ void configure_endpoints() {
     regs::USB2_EP0SR = 0x13U;
 
     regs::USB2_IR = 1U;
-    regs::USB2_MPR = s_ep_mps;
+    regs::USB2_MPR = kHidEpMps;
     regs::USB2_ECR = kEcrFlush;
     regs::USB2_ESR = 0x762U;
     regs::USB2_DCR = 0U;
 
     regs::USB2_IR = 2U;
-    regs::USB2_MPR = s_ep_mps;
+    regs::USB2_MPR = kHidEpMps;
     regs::USB2_ECR = kEcrFlush;
     regs::USB2_ESR = 0x762U;
     regs::USB2_DCR = 0U;
 
-    regs::USB2_EIER = 0x07U;      // EP0, EP1, EP2 event bits (polled in EIR)
+    regs::USB2_EIER = 0x07U;      // EP0, EP1, EP2 event bits
     regs::USB2_EIR = 0x1FFU;
 
     s_ep0_tx_active = false;
     s_ep0_tx_rem = 0U;
     s_ep0_tx_need_zlp = false;
     s_ep1_busy = false;
-    s_ep2_stash_off = 0U;
-    s_ep2_stash_len = 0U;
 }
 
 void ep0_write_chunk() {
@@ -382,21 +299,35 @@ void handle_ep0() {
     const uint16_t index   = static_cast<uint16_t>(((hw2 >> 8) & 0xFFU) | ((hw2 & 0xFFU) << 8));
     const uint16_t length  = static_cast<uint16_t>(((hw3 >> 8) & 0xFFU) | ((hw3 & 0xFFU) << 8));
 
-    // Handle Microsoft OS 1.0 (WCID) vendor requests for driverless WinUSB binding.
-    if ((req_type == 0xC0U || req_type == 0xC1U) && request == kMsOsVendorCode) {
-        if (index == 0x0004U) {
-            ep0_start_tx(kMsOsCompatIdDesc, sizeof(kMsOsCompatIdDesc), length);
+    // HID class-specific interface requests
+    if ((req_type & 0x60U) == 0x20U) {
+        switch (request) {
+        case 0x0A:  // SET_IDLE
+            s_hid_idle = static_cast<uint8_t>(value >> 8);
+            return;
+        case 0x02:  // GET_IDLE
+            s_ep0_buf[0] = s_hid_idle;
+            ep0_start_tx(s_ep0_buf, 1U, length);
+            return;
+        case 0x03:  // GET_PROTOCOL
+            s_ep0_buf[0] = s_hid_protocol;
+            ep0_start_tx(s_ep0_buf, 1U, length);
+            return;
+        case 0x0B:  // SET_PROTOCOL
+            s_hid_protocol = static_cast<uint8_t>(value & 0x01U);
+            return;
+        case 0x01:  // GET_REPORT
+            memset(s_ep0_buf, 0, sizeof(s_ep0_buf));
+            ep0_start_tx(s_ep0_buf, sizeof(s_ep0_buf), length);
+            return;
+        case 0x09:  // SET_REPORT
+            return;
+        default:
+            ep0_stall();
             return;
         }
-        if (index == 0x0005U) {
-            ep0_start_tx(kMsOsExtPropsDesc, sizeof(kMsOsExtPropsDesc), length);
-            return;
-        }
-        ep0_stall();
-        return;
     }
 
-    // Only standard requests are needed beyond WCID.
     if ((req_type & 0x60U) != 0U) {
         ep0_stall();
         return;
@@ -413,23 +344,15 @@ void handle_ep0() {
             if (os_mode) ep0_start_tx(kDeviceDescOs, sizeof(kDeviceDescOs), length);
             else         ep0_start_tx(kDeviceDescStage2, sizeof(kDeviceDescStage2), length);
         } else if (desc_type == 0x02) {
-            if (s_high_speed) {
-                if (os_mode) ep0_start_tx(kConfigDescHsOs, sizeof(kConfigDescHsOs), length);
-                else         ep0_start_tx(kConfigDescHsStage2, sizeof(kConfigDescHsStage2), length);
-            } else {
-                if (os_mode) ep0_start_tx(kConfigDescFsOs, sizeof(kConfigDescFsOs), length);
-                else         ep0_start_tx(kConfigDescFsStage2, sizeof(kConfigDescFsStage2), length);
-            }
+            ep0_start_tx(kConfigDesc, sizeof(kConfigDesc), length);
         } else if (desc_type == 0x06) {
             ep0_start_tx(kDeviceQualifier, sizeof(kDeviceQualifier), length);
         } else if (desc_type == 0x07) {
-            if (s_high_speed) {
-                if (os_mode) ep0_start_tx(kOtherSpeedFsOs, sizeof(kOtherSpeedFsOs), length);
-                else         ep0_start_tx(kOtherSpeedFsStage2, sizeof(kOtherSpeedFsStage2), length);
-            } else {
-                if (os_mode) ep0_start_tx(kOtherSpeedHsOs, sizeof(kOtherSpeedHsOs), length);
-                else         ep0_start_tx(kOtherSpeedHsStage2, sizeof(kOtherSpeedHsStage2), length);
-            }
+            ep0_start_tx(kOtherSpeedDesc, sizeof(kOtherSpeedDesc), length);
+        } else if (desc_type == 0x21) {  // HID Descriptor
+            ep0_start_tx(kHidDesc, sizeof(kHidDesc), length);
+        } else if (desc_type == 0x22) {  // HID Report Descriptor
+            ep0_start_tx(kHidReportDescriptor, sizeof(kHidReportDescriptor), length);
         } else if (desc_type == 0x03) {
             if (desc_idx == 0)      ep0_start_tx(kLangIdDesc, sizeof(kLangIdDesc), length);
             else if (desc_idx == 1) ep0_start_tx(kStrManuf, sizeof(kStrManuf), length);
@@ -439,8 +362,6 @@ void handle_ep0() {
             } else if (desc_idx == 3) {
                 if (os_mode) ep0_start_tx(kStrSerialOs, sizeof(kStrSerialOs), length);
                 else         ep0_start_tx(kStrSerialStage2, sizeof(kStrSerialStage2), length);
-            } else if (desc_idx == 0xEEU) {
-                ep0_start_tx(kMsOsStringDesc, sizeof(kMsOsStringDesc), length);
             } else {
                 ep0_stall();
             }
@@ -449,7 +370,7 @@ void handle_ep0() {
         }
         return;
     }
-    case 0x05:  // SET_ADDRESS: S3C2416 latches FAR automatically; do not write it manually.
+    case 0x05:  // SET_ADDRESS: S3C2416 latches FAR automatically.
         s_ep0_tx_active = false;
         s_ep0_tx_rem = 0U;
         return;
@@ -459,17 +380,15 @@ void handle_ep0() {
         s_configured = (value != 0U);
         if (s_configured) {
             regs::USB2_IR = 1U;
-            regs::USB2_MPR = s_ep_mps;
+            regs::USB2_MPR = kHidEpMps;
             regs::USB2_ECR = kEcrFlush;
             regs::USB2_ESR = 0x762U;
             regs::USB2_IR = 2U;
-            regs::USB2_MPR = s_ep_mps;
+            regs::USB2_MPR = kHidEpMps;
             regs::USB2_ECR = kEcrFlush;
             regs::USB2_ESR = 0x762U;
             regs::USB2_IR = 0U;
             s_ep1_busy = false;
-            s_ep2_stash_off = 0U;
-            s_ep2_stash_len = 0U;
         }
         return;
 
@@ -502,10 +421,6 @@ void handle_ep0() {
                 regs::USB2_ECR = (regs::USB2_ECR | kEcrFlush) & ~kEcrEss;
                 regs::USB2_IR = 0U;
                 if (ep == 1U) s_ep1_busy = false;
-                if (ep == 2U) {
-                    s_ep2_stash_off = 0U;
-                    s_ep2_stash_len = 0U;
-                }
             }
         }
         return;
@@ -545,33 +460,6 @@ void handle_ep1() {
     }
 }
 
-uint32_t ep2_read_packet_into(uint8_t *dst, uint32_t max_len) {
-    regs::USB2_IR = 2U;
-    const uint32_t esr = regs::USB2_ESR;
-    if ((esr & kEsrFsc) != 0U) regs::USB2_ESR = kEsrFsc;
-    if ((esr & kEsrFfs) != 0U) regs::USB2_ESR = kEsrFfs;
-    if ((esr & kEsrRps) == 0U) return 0U;
-
-    const bool lwo = (esr & kEsrLwo) != 0U;
-    uint32_t fifocnt = regs::USB2_BRCR & 0x3FFU;
-    uint32_t got = 0U;
-
-    while (fifocnt > 0U) {
-        const uint32_t hw = regs::USB2_EP2BR;
-        --fifocnt;
-        if (fifocnt == 0U && lwo) {
-            if (got < max_len) dst[got] = static_cast<uint8_t>(hw & 0xFFU);
-            ++got;
-        } else {
-            if (got < max_len) dst[got] = static_cast<uint8_t>((hw >> 8) & 0xFFU);
-            ++got;
-            if (got < max_len) dst[got] = static_cast<uint8_t>(hw & 0xFFU);
-            ++got;
-        }
-    }
-    return got;
-}
-
 bool wait_ep1_ready() {
     const uint32_t start_gen = s_reset_gen;
     uint32_t guard = 2000000U;
@@ -590,13 +478,10 @@ void init(Mode mode) {
     s_mode = mode;
     s_configured = false;
     s_high_speed = false;
-    s_ep_mps = 64U;
     s_ep1_busy = false;
     s_ep0_tx_active = false;
     s_ep0_tx_rem = 0U;
     s_ep0_tx_need_zlp = false;
-    s_ep2_stash_off = 0U;
-    s_ep2_stash_len = 0U;
 
     // Power-cycle USB PHY and pull D+ low (newRPL verified sequence).
     regs::UCLKCON &= ~0x80000000UL;
@@ -657,7 +542,6 @@ void poll_events() {
         regs::USB2_SSR = kSsrHfRes;
         s_configured = false;
         s_high_speed = false;
-        s_ep_mps = 64U;
         ++s_reset_gen;
         configure_endpoints();
         return;
@@ -692,85 +576,52 @@ void poll_events() {
 
 bool is_configured() { return s_configured; }
 bool is_high_speed() { return s_high_speed; }
-uint16_t max_packet_size() { return s_ep_mps; }
 
-uint32_t try_read_bulk(uint8_t *dst, uint32_t max_len) {
-    if (!s_initialized || !s_configured || !dst || max_len == 0U) return 0U;
-
-    if (s_ep2_stash_off < s_ep2_stash_len) {
-        uint32_t avail = s_ep2_stash_len - s_ep2_stash_off;
-        uint32_t take = (avail < max_len) ? avail : max_len;
-        memcpy(dst, s_ep2_stash + s_ep2_stash_off, take);
-        s_ep2_stash_off += take;
-        if (s_ep2_stash_off >= s_ep2_stash_len) {
-            s_ep2_stash_off = 0U;
-            s_ep2_stash_len = 0U;
-        }
-        return take;
-    }
+bool try_read_report(uint8_t out[kFhidReportSize]) {
+    if (!s_initialized || !s_configured || !out) return false;
 
     regs::USB2_IR = 2U;
-    if ((regs::USB2_ESR & kEsrRps) == 0U) return 0U;
+    const uint32_t esr = regs::USB2_ESR;
+    if ((esr & kEsrFsc) != 0U) regs::USB2_ESR = kEsrFsc;
+    if ((esr & kEsrFfs) != 0U) regs::USB2_ESR = kEsrFfs;
+    if ((esr & kEsrRps) == 0U) return false;
 
-    if (max_len >= s_ep_mps) {
-        uint32_t got = ep2_read_packet_into(dst, max_len);
-        regs::USB2_EIR = 0x04U;
-        return (got < max_len) ? got : max_len;
+    const bool lwo = (esr & kEsrLwo) != 0U;
+    uint32_t fifocnt = regs::USB2_BRCR & 0x3FFU;
+    uint32_t got = 0U;
+
+    while (fifocnt > 0U) {
+        const uint32_t hw = regs::USB2_EP2BR;
+        --fifocnt;
+        if (fifocnt == 0U && lwo) {
+            if (got < kFhidReportSize) out[got] = static_cast<uint8_t>(hw & 0xFFU);
+            ++got;
+        } else {
+            if (got < kFhidReportSize) out[got] = static_cast<uint8_t>((hw >> 8) & 0xFFU);
+            ++got;
+            if (got < kFhidReportSize) out[got] = static_cast<uint8_t>(hw & 0xFFU);
+            ++got;
+        }
     }
-
-    const uint32_t got = ep2_read_packet_into(s_ep2_stash, sizeof(s_ep2_stash));
+    if (got < kFhidReportSize) {
+        memset(out + got, 0, kFhidReportSize - got);
+    }
     regs::USB2_EIR = 0x04U;
-    if (got == 0U) return 0U;
-    const uint32_t take = (got < max_len) ? got : max_len;
-    memcpy(dst, s_ep2_stash, take);
-    if (got > take) {
-        s_ep2_stash_off = take;
-        s_ep2_stash_len = (got <= sizeof(s_ep2_stash)) ? got : sizeof(s_ep2_stash);
-    }
-    return take;
-}
-
-bool read_bulk_exact(uint8_t *dst, uint32_t total_len, ProgressCb cb, void *ctx) {
-    const uint32_t start_gen = s_reset_gen;
-    uint32_t done = 0U;
-    uint32_t next_cb = 65536U;
-    while (done < total_len) {
-        poll_events();
-        if (!s_configured || s_reset_gen != start_gen || !board::usb_vbus_present()) {
-            return false;
-        }
-        const uint32_t n = try_read_bulk(dst + done, total_len - done);
-        if (n > 0U) {
-            done += n;
-            if (cb && (done >= next_cb || done == total_len)) {
-                cb(done, total_len, ctx);
-                next_cb = done + 65536U;
-            }
-        }
-    }
     return true;
 }
 
-bool write_bulk_exact(const uint8_t *src, uint32_t total_len) {
-    if (!s_initialized || !s_configured) return false;
-    uint32_t sent = 0U;
-    while (sent < total_len) {
-        if (!wait_ep1_ready()) return false;
-        uint32_t chunk = total_len - sent;
-        if (chunk > s_ep_mps) chunk = s_ep_mps;
+bool write_report(const uint8_t in[kFhidReportSize]) {
+    if (!s_initialized || !s_configured || !in) return false;
+    if (!wait_ep1_ready()) return false;
 
-        regs::USB2_IR = 1U;
-        regs::USB2_BWCR = chunk;
-        for (uint32_t i = 0U; i < chunk; i += 2U) {
-            uint16_t hw = src[sent + i];
-            if (i + 1U < chunk) {
-                hw |= static_cast<uint16_t>(src[sent + i + 1U]) << 8;
-            }
-            regs::USB2_EP1BR = hw;
-        }
-        s_ep1_busy = true;
-        sent += chunk;
+    regs::USB2_IR = 1U;
+    regs::USB2_BWCR = kFhidReportSize;
+    for (uint32_t i = 0U; i < kFhidReportSize; i += 2U) {
+        const uint16_t hw = static_cast<uint16_t>(in[i]) |
+                            (static_cast<uint16_t>(in[i + 1U]) << 8);
+        regs::USB2_EP1BR = hw;
     }
+    s_ep1_busy = true;
     return wait_ep1_ready();
 }
 

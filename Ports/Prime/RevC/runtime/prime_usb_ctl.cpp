@@ -1,19 +1,23 @@
 /**
  * @file Ports/Prime/RevC/runtime/prime_usb_ctl.cpp
- * @brief Stage-3 FlintOS USB control task (VID 0xCAFE / PID 0x4003, interface 0xFF/0xF1/0x02).
+ * @brief Stage-3 FlintOS pure USB HID control task (VID 0xCAFE / PID 0x4004, FHID v1).
  */
 #include "prime_usb_ctl.hpp"
 
 #include "FreeRTOS.h"
 #include "task.h"
 
+#include "UI_build_stamp.h"
+#include "pal/fs.hpp"
+#include "pal/os.hpp"
+#include "pal/sysinfo.hpp"
+#include "protocol/FlintHidOsService.hpp"
 #include "s3c2416_board.hpp"
 #include "s3c2416_nand.hpp"
 #include "s3c2416_regs.hpp"
 #include "s3c2416_usb.hpp"
 
 #include <stdint.h>
-#include <string.h>
 
 extern "C" int prime_revc_fat_is_mounted(void);
 
@@ -21,150 +25,104 @@ namespace flint::prime_revc::usb_ctl {
 
 namespace {
 
+using namespace flint::protocol;
+
 constexpr uint32_t kDramBase   = 0x30000000UL;
 constexpr uint32_t kDramLimit  = 0x31C00000UL;
 constexpr uint32_t kLoaderBase = 0x31C00000UL;
 
-constexpr uint32_t kFls2Magic     = 0x32534C46UL;  // "FLS2"
-constexpr uint32_t kFls2Version   = 0x00010002UL;
-constexpr uint32_t kStayInBlMagic = 0x464C424CUL;  // "FLBL"
-
-constexpr uint32_t kCmdPing             = 0x01U;
-constexpr uint32_t kCmdInfo             = 0x02U;
-constexpr uint32_t kCmdReboot           = 0x30U;
-constexpr uint32_t kCmdPowerOff         = 0x31U;
-constexpr uint32_t kCmdRebootBootloader = 0x32U;
-
-constexpr uint32_t kStatusOk     = 0U;
-constexpr uint32_t kStatusBadCmd = 1U;
-
-constexpr uint32_t kFlagNandOk = 1UL << 0;
-constexpr uint32_t kFlagUsbHs  = 1UL << 1;
-constexpr uint32_t kFlagFatOk  = 1UL << 2;
-constexpr uint32_t kFlagNandRw = 1UL << 5;
-constexpr uint32_t kFlagOsMode = 1UL << 8;
-
-struct Fls2Req {
-    uint32_t magic;
-    uint32_t cmd;
-    uint32_t arg0;
-    uint32_t arg1;
-};
-
-struct Fls2Resp {
-    uint32_t magic;
-    uint32_t status;
-    uint32_t value0;
-    uint32_t value1;
-};
-
-struct LoaderInfo {
-    uint32_t version;
-    uint32_t dram_base;
-    uint32_t dram_limit;
-    uint32_t loader_base;
-    uint32_t armclk_hz;
-    uint32_t hclk_hz;
-    uint32_t pclk_hz;
-    uint32_t nand_virt_bytes;
-    uint32_t fat_sectors;
-    uint32_t batt_mv;
-    uint32_t flags;
-    uint32_t flintos_size;
-    uint32_t stock_size;
-    uint32_t last_load_addr;
-    uint32_t last_load_size;
-    uint32_t last_load_crc32;
-};
-
-static_assert(sizeof(Fls2Req) == 16U, "Fls2Req must be 16 bytes");
-static_assert(sizeof(Fls2Resp) == 16U, "Fls2Resp must be 16 bytes");
-static_assert(sizeof(LoaderInfo) == 64U, "LoaderInfo must be 64 bytes");
-
 StaticTask_t s_usb_tcb;
-StackType_t s_usb_stack[512];  // 2 KiB
+StackType_t s_usb_stack[1024];  // 4 KiB for FHID multi-packet framing
 
-uint32_t collect_flags() {
-    uint32_t flags = kFlagOsMode;
-    if (nand::virtual_size_bytes() > 0U) flags |= kFlagNandOk;
-    if (usb::is_high_speed()) flags |= kFlagUsbHs;
-    if (prime_revc_fat_is_mounted() != 0) flags |= kFlagFatOk;
-    if (nand::is_writable()) flags |= kFlagNandRw;
-    return flags;
+bool ops_send_report(const uint8_t report[kFhidReportSize], void *) {
+    return usb::write_report(report);
 }
 
-void send_resp(uint32_t status, uint32_t value0 = 0U, uint32_t value1 = 0U) {
-    const Fls2Resp resp{kFls2Magic, status, value0, value1};
-    (void)usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&resp), sizeof(resp));
+bool ops_is_connected(void *) {
+    return board::usb_vbus_present() && usb::is_configured();
 }
 
-void handle_command(const Fls2Req &req) {
-    if (req.magic != kFls2Magic) {
-        send_resp(kStatusBadCmd, 0U, 0U);
-        return;
-    }
+void ops_poll_and_sleep(uint32_t ms, void *) {
+    usb::poll_events();
+    if (ms > 0U) vTaskDelay(pdMS_TO_TICKS(ms));
+}
 
-    switch (req.cmd) {
-    case kCmdPing:
-        send_resp(kStatusOk, kFls2Version, collect_flags());
-        return;
+void ops_fill_info(FhidDeviceInfo &info, void *) {
+    uint32_t caps = kCapInfo | kCapRemoteCalc | kCapReboot | kCapPowerOff | kCapRebootBootloader;
+    if (usb::is_high_speed()) caps |= kCapUsbHighSpeed;
+    if (prime_revc_fat_is_mounted() != 0) caps |= kCapFatMounted;
+    if (nand::is_writable()) caps |= kCapNandWritable;
 
-    case kCmdInfo: {
-        LoaderInfo info{};
-        info.version = kFls2Version;
-        info.dram_base = kDramBase;
-        info.dram_limit = kDramLimit;
-        info.loader_base = kLoaderBase;
-        info.armclk_hz = board::armclk_hz();
-        info.hclk_hz = board::hclk_hz();
-        info.pclk_hz = board::pclk_hz();
-        info.nand_virt_bytes = nand::virtual_size_bytes();
-        info.fat_sectors = nand::sector_count();
-        info.batt_mv = board::battery_mv();
-        info.flags = collect_flags();
-        send_resp(kStatusOk, sizeof(info), 0U);
-        (void)usb::write_bulk_exact(reinterpret_cast<const uint8_t *>(&info), sizeof(info));
-        return;
-    }
+    flint::pal::sysinfo::MemStats ms{};
+    flint::pal::sysinfo::get_mem_stats(ms);
+    flint::pal::fs::SpaceInfo sp{};
+    (void)flint::pal::fs::get_space(sp);
 
-    case kCmdReboot:
-        send_resp(kStatusOk, 0U, 0U);
-        usb::flush_tx(100U);
-        usb::shutdown();
-        regs::INFORM3 = 0U;
-        board::reboot();
+    info.caps = caps;
+    info.cpu_hz = board::armclk_hz();
+    info.hclk_hz = board::hclk_hz();
+    info.pclk_hz = board::pclk_hz();
+    info.batt_mv = board::battery_mv();
+    info.heap_free_bytes = (ms.heap_total_bytes >= ms.heap_used_bytes)
+                               ? (ms.heap_total_bytes - ms.heap_used_bytes)
+                               : 0U;
+    info.heap_total_bytes = ms.heap_total_bytes;
+    info.storage_free_kb = sp.free_kb;
+    info.storage_total_kb = sp.total_kb;
+    info.nand_virt_bytes = nand::virtual_size_bytes();
+    info.uptime_ms = flint::pal::os::ticks_ms();
+    info.dram_base = kDramBase;
+    info.dram_limit = kDramLimit;
+    info.loader_base = kLoaderBase;
+    copy_cstr(info.fw_version, sizeof(info.fw_version), BUILD_STAMP);
+    copy_cstr(info.platform_name, sizeof(info.platform_name), "HP Prime Rev.C");
+}
 
-    case kCmdRebootBootloader:
-        send_resp(kStatusOk, 0U, 0U);
-        usb::flush_tx(100U);
-        usb::shutdown();
-        regs::INFORM3 = kStayInBlMagic;
-        board::reboot();
+void ops_reboot(void *) {
+    usb::flush_tx(100U);
+    usb::shutdown();
+    regs::INFORM3 = 0U;
+    board::reboot();
+}
 
-    case kCmdPowerOff:
-        send_resp(kStatusOk, 0U, 0U);
-        usb::flush_tx(100U);
-        usb::shutdown();
-        board::power_off();
+void ops_reboot_bootloader(void *) {
+    usb::flush_tx(100U);
+    usb::shutdown();
+    regs::INFORM3 = kStayInBlMagic;
+    board::reboot();
+}
 
-    default:
-        send_resp(kStatusBadCmd, req.cmd, 0U);
-        return;
-    }
+void ops_power_off(void *) {
+    usb::flush_tx(100U);
+    usb::shutdown();
+    board::power_off();
 }
 
 void usb_task(void *) {
+    const FhidOsPlatformOps ops{
+        .ctx = nullptr,
+        .model = FhidModel::HpPrimeRevC,
+        .send_report = ops_send_report,
+        .is_connected = ops_is_connected,
+        .poll_and_sleep = ops_poll_and_sleep,
+        .fill_info = ops_fill_info,
+        .reboot = ops_reboot,
+        .reboot_bootloader = ops_reboot_bootloader,
+        .power_off = ops_power_off,
+        .calc_timeout_ms = nullptr,
+    };
+    FlintHidOsService service(ops);
+
     bool prev_vbus = false;
     bool prev_cfg = false;
-    uint8_t req_buf[sizeof(Fls2Req)]{};
-    uint32_t req_off = 0U;
+    uint8_t report[kFhidReportSize]{};
 
     for (;;) {
         const bool cur_vbus = board::usb_vbus_present();
         if (cur_vbus != prev_vbus) {
             prev_vbus = cur_vbus;
-            req_off = 0U;
             prev_cfg = false;
+            service.reset();
             if (cur_vbus) usb::init(usb::Mode::Stage3Os);
             else          usb::shutdown();
         }
@@ -178,20 +136,11 @@ void usb_task(void *) {
         const bool cfg = usb::is_configured();
         if (cfg != prev_cfg) {
             prev_cfg = cfg;
-            if (!cfg) req_off = 0U;
+            if (!cfg) service.reset();
         }
 
-        if (cfg) {
-            const uint32_t n = usb::try_read_bulk(req_buf + req_off, sizeof(req_buf) - req_off);
-            if (n > 0U) {
-                req_off += n;
-                if (req_off == sizeof(req_buf)) {
-                    req_off = 0U;
-                    Fls2Req req{};
-                    memcpy(&req, req_buf, sizeof(req));
-                    handle_command(req);
-                }
-            }
+        if (cfg && usb::try_read_report(report)) {
+            service.handle_report(report);
         }
 
         vTaskDelay(1);
@@ -201,7 +150,7 @@ void usb_task(void *) {
 }  // namespace
 
 void start() {
-    xTaskCreateStatic(usb_task, "usb", 512, nullptr, tskIDLE_PRIORITY + 1,
+    xTaskCreateStatic(usb_task, "usb", 1024, nullptr, tskIDLE_PRIORITY + 1,
                       s_usb_stack, &s_usb_tcb);
 }
 
