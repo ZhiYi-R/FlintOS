@@ -11,7 +11,7 @@
 | ![Prime 桌面应用](../Images/prime_desktop_apps.png) | ![Prime 2D 数学模板](../Images/prime_calc_templates.png) |
 | **Calc 2D 自然数学符号积分** | **2D 函数绘图（实时斜率）** |
 | ![Prime Calc 符号积分](../Images/prime_calc_cas.png) | ![Prime 2D 函数绘图](../Images/prime_plot2d.png) |
-| **$s$ 域控制系统波特图** | **独立 3D 曲面绘图** |
+| **$s$域控制系统波特图** | **独立 3D 曲面绘图** |
 | ![Prime s 域波特图](../Images/prime_sysplot_bode.png) | ![Prime 3D 曲面绘图](../Images/prime_surface3d.png) |
 
 ## 构建产物

@@ -11,7 +11,7 @@
 | ![Bootloader 启动画面](../Images/screen_boot.png) | ![桌面应用](../Images/screen_desktop_apps.png) |
 | **Calc 2D 自然数学符号积分** | **2D 函数绘图（实时斜率）** |
 | ![Calc 符号积分](../Images/screen_calc_cas.png) | ![2D 函数绘图](../Images/screen_plot2d.png) |
-| **$s$ 域控制系统波特图** | **独立 3D 曲面绘图** |
+| **$s$域控制系统波特图** | **独立 3D 曲面绘图** |
 | ![s 域波特图](../Images/screen_sysplot_bode.png) | ![3D 曲面绘图](../Images/screen_surface3d.png) |
 
 其余截图位于 [`Docs/Images/`](../Images/)，并已嵌入中文操作手册 [`Docs/manual/`](../manual/)。
