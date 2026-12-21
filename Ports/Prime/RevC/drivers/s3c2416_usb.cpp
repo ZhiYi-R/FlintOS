@@ -53,7 +53,7 @@ const uint8_t kDeviceDescStage2[18] = {
     kEp0Mps,                    // bMaxPacketSize0
     0xFE, 0xCA,                 // idVendor  = 0xCAFE
     0x03, 0x40,                 // idProduct = 0x4003
-    0x02, 0x01,                 // bcdDevice = 1.02
+    0x04, 0x01,                 // bcdDevice = 1.04 (bumped for MS OS 1.0 WCID)
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
 };
@@ -65,7 +65,7 @@ const uint8_t kDeviceDescOs[18] = {
     kEp0Mps,                    // bMaxPacketSize0
     0xFE, 0xCA,                 // idVendor  = 0xCAFE
     0x03, 0x40,                 // idProduct = 0x4003
-    0x03, 0x01,                 // bcdDevice = 1.03
+    0x05, 0x01,                 // bcdDevice = 1.05 (bumped for MS OS 1.0 WCID)
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
 };
@@ -168,6 +168,53 @@ const uint8_t kStrSerialOs[30] = {
     'F', 0, 'L', 0, 'I', 0, 'N', 0, 'T', 0, '-', 0, 'P', 0, 'R', 0,
     'I', 0, 'M', 0, 'E', 0, '-', 0, 'O', 0, 'S', 0,
 };
+
+// Microsoft OS 1.0 (WCID) descriptors for driverless Windows WinUSB binding.
+constexpr uint8_t kMsOsVendorCode = 0x20U;
+
+const uint8_t kMsOsStringDesc[18] = {
+    18, 0x03,
+    'M', 0, 'S', 0, 'F', 0, 'T', 0, '1', 0, '0', 0, '0', 0,
+    kMsOsVendorCode, 0x00,
+};
+static_assert(sizeof(kMsOsStringDesc) == 18U, "MS OS string descriptor must be 18 bytes");
+
+const uint8_t kMsOsCompatIdDesc[40] = {
+    0x28, 0x00, 0x00, 0x00,     // dwLength = 40
+    0x00, 0x01,                 // bcdVersion = 1.00
+    0x04, 0x00,                 // wIndex = 0x0004 (Extended Compat ID)
+    0x01,                       // bCount = 1 function section
+    0, 0, 0, 0, 0, 0, 0,        // reserved
+    0x00,                       // bFirstInterfaceNumber = 0
+    0x01,                       // reserved (must be 1)
+    'W', 'I', 'N', 'U', 'S', 'B', 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0,     // subCompatibleID
+    0, 0, 0, 0, 0, 0,           // reserved
+};
+static_assert(sizeof(kMsOsCompatIdDesc) == 40U, "MS OS Compat ID descriptor must be 40 bytes");
+
+const uint8_t kMsOsExtPropsDesc[146] = {
+    0x92, 0x00, 0x00, 0x00,     // dwLength = 146
+    0x00, 0x01,                 // bcdVersion = 1.00
+    0x05, 0x00,                 // wIndex = 0x0005 (Extended Properties)
+    0x01, 0x00,                 // wCount = 1 property
+    0x88, 0x00, 0x00, 0x00,     // dwSize = 136
+    0x07, 0x00, 0x00, 0x00,     // dwPropertyDataType = REG_MULTI_SZ (7)
+    0x2A, 0x00,                 // wPropertyNameLength = 42
+    // "DeviceInterfaceGUIDs\0" (UTF-16LE, 42 bytes)
+    'D', 0, 'e', 0, 'v', 0, 'i', 0, 'c', 0, 'e', 0,
+    'I', 0, 'n', 0, 't', 0, 'e', 0, 'r', 0, 'f', 0, 'a', 0, 'c', 0, 'e', 0,
+    'G', 0, 'U', 0, 'I', 0, 'D', 0, 's', 0, 0, 0,
+    0x50, 0x00, 0x00, 0x00,     // dwPropertyDataLength = 80
+    // "{8E4C7A31-9B2D-4F6E-A152-3C7D5E8F9012}\0\0" (UTF-16LE, 80 bytes)
+    '{', 0, '8', 0, 'E', 0, '4', 0, 'C', 0, '7', 0, 'A', 0, '3', 0, '1', 0, '-', 0,
+    '9', 0, 'B', 0, '2', 0, 'D', 0, '-', 0,
+    '4', 0, 'F', 0, '6', 0, 'E', 0, '-', 0,
+    'A', 0, '1', 0, '5', 0, '2', 0, '-', 0,
+    '3', 0, 'C', 0, '7', 0, 'D', 0, '5', 0, 'E', 0, '8', 0, 'F', 0, '9', 0, '0', 0, '1', 0, '2', 0,
+    '}', 0, 0, 0, 0, 0,
+};
+static_assert(sizeof(kMsOsExtPropsDesc) == 146U, "MS OS Ext Props descriptor must be 146 bytes");
 
 // State
 Mode s_mode = Mode::Stage2Loader;
@@ -335,7 +382,21 @@ void handle_ep0() {
     const uint16_t index   = static_cast<uint16_t>(((hw2 >> 8) & 0xFFU) | ((hw2 & 0xFFU) << 8));
     const uint16_t length  = static_cast<uint16_t>(((hw3 >> 8) & 0xFFU) | ((hw3 & 0xFFU) << 8));
 
-    // Only standard requests are needed.
+    // Handle Microsoft OS 1.0 (WCID) vendor requests for driverless WinUSB binding.
+    if ((req_type == 0xC0U || req_type == 0xC1U) && request == kMsOsVendorCode) {
+        if (index == 0x0004U) {
+            ep0_start_tx(kMsOsCompatIdDesc, sizeof(kMsOsCompatIdDesc), length);
+            return;
+        }
+        if (index == 0x0005U) {
+            ep0_start_tx(kMsOsExtPropsDesc, sizeof(kMsOsExtPropsDesc), length);
+            return;
+        }
+        ep0_stall();
+        return;
+    }
+
+    // Only standard requests are needed beyond WCID.
     if ((req_type & 0x60U) != 0U) {
         ep0_stall();
         return;
@@ -378,6 +439,8 @@ void handle_ep0() {
             } else if (desc_idx == 3) {
                 if (os_mode) ep0_start_tx(kStrSerialOs, sizeof(kStrSerialOs), length);
                 else         ep0_start_tx(kStrSerialStage2, sizeof(kStrSerialStage2), length);
+            } else if (desc_idx == 0xEEU) {
+                ep0_start_tx(kMsOsStringDesc, sizeof(kMsOsStringDesc), length);
             } else {
                 ep0_stall();
             }
