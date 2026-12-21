@@ -26,6 +26,7 @@
 #include "SystemFs.h"
 #include "SystemUI.h"
 #include "VROMLoader.h"
+#include "hp39gii_usb_hid.hpp"
 #include "ff.h"
 
 #ifndef CONFIG_ENABLE_USB_CHARGING
@@ -183,6 +184,7 @@ static void main_thread(void *arg) {
     /* Mount FATFS before initializing crash logger and UI to avoid boot race */
     SystemFSInit();
     crash_log_init();
+    flint::hp39gii::usb_hid::start();
     SystemUIInit();
 
     /* Reclaim main_thread's stack & TCB once boot initialization is done */

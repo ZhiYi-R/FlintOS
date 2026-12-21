@@ -98,6 +98,11 @@ DECDEF_LLSWI(float,        ll_mem_comprate,       (void)                        
 DECDEF_LLSWI(void,         ll_mem_swap_enable,    (uint32_t enable)                       ,LL_FAST_SWI_MEM_ENABLE_SWAP    );
 DECDEF_LLSWI(uint32_t,     ll_mem_swap_size,      (void)                                  ,LL_FAST_SWI_MEM_SWAP_SIZE      );
 
+DECDEF_LLSWI(uint32_t,     ll_hid_status,         (void)                                  ,LL_SWI_HID_STATUS               );
+DECDEF_LLSWI(uint32_t,     ll_hid_rx,             (uint8_t *buf64)                        ,LL_SWI_HID_RX                   );
+DECDEF_LLSWI(uint32_t,     ll_hid_tx,             (const uint8_t *buf64)                  ,LL_SWI_HID_TX                   );
+DECDEF_LLSWI(uint32_t,     ll_power_reset_bl,     (void)                                  ,LL_SWI_PWR_RESET_BL             );
+
 #ifdef __cplusplus
     }
 #endif

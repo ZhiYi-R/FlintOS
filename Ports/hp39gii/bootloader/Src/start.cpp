@@ -29,6 +29,7 @@
 #include "keyboard_up.h"
 #include "llapi.h"
 #include "llapi_code.h"
+#include "hid_bridge.hpp"
 #include "mtd_up.hpp"
 #include "stmp_rtc.hpp"
 #include "vmMgr.h"
@@ -297,7 +298,14 @@ void __attribute__((target("arm"))) System(void *par) {
     for (int i = 120; i <= 150; ++i)
         Display::fillBox(i - 2, 84, i, 92, 72);
 
-    if (((*bootAddr != 0xEF5AE0EF) || (*(bootAddr + 1) != 0xFECDAFDE)) || (isInterrupted = Keyboard::isKeyDown(KEY_F3))) {
+    const bool stay_in_bl = (reg::RTC_PERSISTENT3::rd() == 0x464C424Cu);
+    if (stay_in_bl) {
+        reg::RTC_PERSISTENT3::wr(0u);
+    }
+
+    if (((*bootAddr != 0xEF5AE0EF) || (*(bootAddr + 1) != 0xFECDAFDE)) ||
+        (isInterrupted = (stay_in_bl || Keyboard::isKeyDown(KEY_F3)))) {
+        hid_bridge_set_sys_active(false);
         Clk::slowEnable(false);
         Power::setMode(0);
         // Display::clean();

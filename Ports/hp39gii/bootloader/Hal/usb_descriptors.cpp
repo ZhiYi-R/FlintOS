@@ -29,6 +29,7 @@
  */
 
 #include "tusb.h"
+#include "protocol/FlintHidProtocol.hpp"
 
 /** A combination of interfaces must have a unique product id, since PC will save device driver after the first plug.
  * Same VID/PID with different interface e.g MSC (first), then CDC (later) will possibly cause system error on PC.
@@ -84,11 +85,16 @@ enum
   ITF_NUM_CDC = 0,
   ITF_NUM_CDC_DATA,
   ITF_NUM_MSC,
+  ITF_NUM_HID,
   ITF_NUM_TOTAL
 };
 
-#define CONFIG_TOTAL_LEN    (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_MSC_DESC_LEN   /*+ TUD_HID_INOUT_DESC_LEN*/)
-//TUD_MSC_DESC_LEN TUD_VENDOR_DESC_LEN
+#define CONFIG_TOTAL_LEN    (TUD_CONFIG_DESC_LEN + TUD_CDC_DESC_LEN + TUD_MSC_DESC_LEN + TUD_HID_INOUT_DESC_LEN)
+
+uint8_t const * tud_hid_descriptor_report_cb(void)
+{
+  return flint::protocol::kHidReportDescriptor;
+}
 
 #if CFG_TUSB_MCU == OPT_MCU_LPC175X_6X || CFG_TUSB_MCU == OPT_MCU_LPC177X_8X || CFG_TUSB_MCU == OPT_MCU_LPC40XX
   // LPC 17xx and 40xx endpoint type (bulk/interrupt/iso) are fixed by its number
@@ -119,6 +125,9 @@ enum
   #define EPNUM_CDC_OUT     0x03
   #define EPNUM_CDC_IN      0x83
 
+  #define EPNUM_HID_OUT     0x04
+  #define EPNUM_HID_IN      0x84
+
 
 
 #endif
@@ -136,8 +145,8 @@ uint8_t const desc_fs_configuration[] =
   // Interface number, string index, EP Out & EP In address, EP size
   TUD_MSC_DESCRIPTOR(ITF_NUM_MSC, 5, EPNUM_MSC_OUT, EPNUM_MSC_IN, 64),
 
-  // Interface number, string index, protocol, report descriptor len, EP In & Out address, size & polling interval
-  //TUD_HID_INOUT_DESCRIPTOR(ITF_NUM_HID, 6, HID_PROTOCOL_NONE, sizeof(desc_hid_report), EPNUM_HID_OUT, EPNUM_HID_IN, CFG_TUD_HID_EP_BUFSIZE, 10),
+  // Interface number, string index, protocol, report descriptor len, EP Out & In address, size & polling interval
+  TUD_HID_INOUT_DESCRIPTOR(ITF_NUM_HID, 6, HID_PROTOCOL_NONE, sizeof(flint::protocol::kHidReportDescriptor), EPNUM_HID_OUT, EPNUM_HID_IN, CFG_TUD_HID_EP_BUFSIZE, 1),
 
 };
 
@@ -154,10 +163,8 @@ uint8_t const desc_hs_configuration[] =
   // Interface number, string index, EP Out & EP In address, EP size
   TUD_MSC_DESCRIPTOR(ITF_NUM_MSC, 5, EPNUM_MSC_OUT, EPNUM_MSC_IN, 512),
 
-  
-  // Interface number, string index, protocol, report descriptor len, EP In & Out address, size & polling interval
-  //TUD_HID_INOUT_DESCRIPTOR(ITF_NUM_HID, 6, HID_PROTOCOL_NONE, sizeof(desc_hid_report), EPNUM_HID_OUT, EPNUM_HID_IN, CFG_TUD_HID_EP_BUFSIZE, 10),
-
+  // Interface number, string index, protocol, report descriptor len, EP Out & In address, size & polling interval
+  TUD_HID_INOUT_DESCRIPTOR(ITF_NUM_HID, 6, HID_PROTOCOL_NONE, sizeof(flint::protocol::kHidReportDescriptor), EPNUM_HID_OUT, EPNUM_HID_IN, CFG_TUD_HID_EP_BUFSIZE, 1),
 
 };
 #endif
@@ -190,6 +197,7 @@ char const* string_desc_arr [] =
   "CNA00000000",                      // 3: Serials, should use chip ID
   "FlintOS CDC",                 // 4: CDC Interface
   "FlintOS MSC",                 // 5: MSC Interface
+  "FlintOS HID",                 // 6: HID Interface
 };
 
 CFG_TUSB_MEM_SECTION CFG_TUSB_MEM_ALIGN static uint16_t _desc_str[32];

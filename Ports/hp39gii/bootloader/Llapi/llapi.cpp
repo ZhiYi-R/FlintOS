@@ -9,6 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "reg_model.hpp"
+
 #include "FreeRTOS.h"
 #include "queue.h"
 #include "semphr.h"
@@ -31,6 +33,7 @@
 extern TaskHandle_t pMainThread;
 
 #include "tusb.h"
+#include "hid_bridge.hpp"
 
 #ifndef CONFIG_ENABLE_USB_CHARGING
 #define CONFIG_ENABLE_USB_CHARGING 0
@@ -738,6 +741,43 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
             case LL_SWI_PWR_RESET:
                 portBoardReset();
                 break;
+
+            case LL_SWI_PWR_RESET_BL:
+                reg::RTC_PERSISTENT3::wr(0x464C424Cu);
+                portBoardReset();
+                break;
+
+            case LL_SWI_HID_STATUS:
+                hid_bridge_set_sys_active(true);
+                *currentCall.pRet = hid_bridge_status();
+                break;
+
+            case LL_SWI_HID_RX: {
+                if (!vmMgr_checkUserRangeValid(currentCall.para0, 64u, PERM_W)) {
+                    *currentCall.pRet = 0u;
+                    break;
+                }
+                hid_bridge_set_sys_active(true);
+                uint8_t tmp[64];
+                if (hid_bridge_rx_pop(tmp)) {
+                    memcpy(reinterpret_cast<void *>(currentCall.para0), tmp, 64u);
+                    *currentCall.pRet = 1u;
+                } else {
+                    *currentCall.pRet = 0u;
+                }
+                break;
+            }
+
+            case LL_SWI_HID_TX: {
+                if (!vmMgr_checkUserRangeValid(currentCall.para0, 64u, PERM_R)) {
+                    *currentCall.pRet = 0u;
+                    break;
+                }
+                uint8_t tmp[64];
+                memcpy(tmp, reinterpret_cast<const void *>(currentCall.para0), 64u);
+                *currentCall.pRet = hid_bridge_tx_send(tmp) ? 1u : 0u;
+                break;
+            }
 
             case LL_SWI_MEM_PHY_INFO: {
                 if (!vmMgr_checkUserRangeValid(currentCall.para0, sizeof(uint32_t), PERM_W) ||

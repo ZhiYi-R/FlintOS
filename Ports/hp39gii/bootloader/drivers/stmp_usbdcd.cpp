@@ -631,7 +631,11 @@ bool dcd_edpt_open (uint8_t rhport, tusb_desc_endpoint_t const * p_endpoint_desc
     //CleanInvalidateDCache_by_Addr((uint32_t*) &UsbDcd::_dcd_data, sizeof(dcd_data_t));
     // Enable EP Control
     dcd_registers_t *dcd_reg = _dcd_controller[rhport].regs;
-    dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] | (((p_endpoint_desc->bmAttributes.xfer << 2) | ENDPTCTRL_ENABLE | ENDPTCTRL_TOGGLE_RESET) << (dir ? 16 : 0));
+    uint32_t const shift = dir ? 16u : 0u;
+    uint32_t const ctrl_clear = (0x0Cu | ENDPTCTRL_STALL) << shift;
+    uint32_t const ctrl_set = (static_cast<uint32_t>(p_endpoint_desc->bmAttributes.xfer << 2) |
+                               ENDPTCTRL_ENABLE | ENDPTCTRL_TOGGLE_RESET) << shift;
+    dcd_reg->ENDPTCTRL[epnum] = (dcd_reg->ENDPTCTRL[epnum] & ~ctrl_clear) | ctrl_set;
 
     //printf("p_endpoint_desc %08x\n",p_endpoint_desc->bmAttributes.xfer );
     return true;

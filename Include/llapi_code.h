@@ -99,6 +99,11 @@
 #define LL_FAST_SWI_MEM_ENABLE_SWAP          (LL_FAST_SWI_BASE + 102)
 #define LL_FAST_SWI_MEM_SWAP_SIZE            (LL_FAST_SWI_BASE + 103)
 
+#define LL_SWI_HID_STATUS                    (LL_SWI_BASE + 110)
+#define LL_SWI_HID_RX                        (LL_SWI_BASE + 111)
+#define LL_SWI_HID_TX                        (LL_SWI_BASE + 112)
+#define LL_SWI_PWR_RESET_BL                  (LL_SWI_BASE + 113)
+
 
 
 #define LL_IRQ_SERIAL                  (0)

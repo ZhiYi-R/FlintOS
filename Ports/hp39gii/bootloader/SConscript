@@ -16,6 +16,7 @@ BOOT_OBJ = f"{BOOT_OUT}/obj"
 
 LOADER_CPPPATH = [
     Dir("#"),
+    Dir("#/Core"),
     Dir("#/Include"),
     Dir("#/Ports/hp39gii/bootloader"),
     Dir("#/Ports/hp39gii/bootloader/Config"),
@@ -93,6 +94,7 @@ tusb_srcs = (
     + glob_sources("External/TinyUSB/src/device", (".c",))
     + glob_sources("External/TinyUSB/src/class/cdc", (".c",))
     + glob_sources("External/TinyUSB/src/class/msc", (".c",))
+    + ["External/TinyUSB/src/class/hid/hid_device.c"]
 )
 lib_tusb = make_boot_lib("tusb", tusb_srcs)
 lib_dhara = make_boot_lib("dhara", glob_sources("External/Dhara/dhara", (".c",)))
