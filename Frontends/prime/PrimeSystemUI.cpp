@@ -11,6 +11,7 @@
 #include "UI_Language.h"
 #include "UI_build_stamp.h"
 #include "flint_emblem.h"
+#include "flint_splash.h"
 #include "input/InputHelpers.hpp"
 #include "pal/caps.hpp"
 #include "pal/display.hpp"
@@ -953,16 +954,33 @@ void drawInfoContent() {
     }
 }
 
-void drawPowerSymbol(int cx, int cy) {
-    for (int dy = -12; dy <= 12; ++dy) {
-        for (int dx = -12; dx <= 12; ++dx) {
-            const int d2 = dx * dx + dy * dy;
-            if (d2 >= 90 && d2 <= 144 && !(dy < 0 && dx >= -4 && dx <= 4)) {
-                g_disp.drawPoint(cx + dx, cy + dy, kColInk);
-            }
-        }
+void renderShutdownFrame(uint32_t scale256) {
+    const uint16_t bg = scaleRgb565(kColPaper, scale256);
+    g_disp.resetClip();
+    g_disp.clear(bg);
+    if (scale256 > 0U) {
+        g_disp.drawIndexedRgb565((kW - FLINTOS_SPLASH_W) / 2, 74,
+                                 FLINTOS_SPLASH_W, FLINTOS_SPLASH_H,
+                                 kFlintSplashPalette, FLINTOS_SPLASH_PAL_LEN,
+                                 kFlintSplashPixels, scale256);
+        constexpr int kRuleW = 44;
+        const int rx0 = (kW - kRuleW) / 2;
+        g_disp.drawHLine(rx0, rx0 + kRuleW - 1, 144, scaleRgb565(kColBorder, scale256));
+        g_disp.drawTextCentered(12, 156, kW - 24, 12U,
+                                scaleRgb565(kColMuted, scale256), -1, UI_SHUTDOWN_MSG);
     }
-    g_disp.fillRect(cx - 1, cy - 12, 3, 12, kColAccent);
+    g_disp.flush();
+}
+
+void animateShutdownFade() {
+    flint::pal::os::sleep_ms(140);
+    static constexpr uint32_t kFadeSteps[] = {
+        236U, 206U, 172U, 136U, 100U, 66U, 38U, 18U, 6U, 0U,
+    };
+    for (uint32_t s : kFadeSteps) {
+        renderShutdownFrame(s);
+        flint::pal::os::sleep_ms((s == 0U) ? 25U : 20U);
+    }
 }
 
 void renderCurrent() {
@@ -1004,13 +1022,9 @@ void renderCurrent() {
 
 void performShutdown() {
     for (;;) {
-        g_disp.clear(kColPaper);
-        drawPowerSymbol(kW / 2, 82);
-        g_disp.drawTextCenteredBold(12, 110, kW - 24, 16U, kColInk, UI_POWER_OFF_TITLE);
-        g_disp.drawTextCentered(12, 134, kW - 24, 12U, kColMuted, -1, UI_SHUTDOWN_MSG);
-        g_disp.flush();
+        renderShutdownFrame(256U);
 
-        const ShutdownStatus st = g_sys.try_sync_and_power_off();
+        const ShutdownStatus st = g_sys.try_sync_and_power_off(animateShutdownFade);
         if (st == ShutdownStatus::Quit || st == ShutdownStatus::WokeFromStandby) {
             g_dirty = flint::sys::kDirtyFull;
             return;
@@ -1021,7 +1035,6 @@ void performShutdown() {
         int pressed_btn = 0;
         auto drawSyncDialog = [&]() {
             g_disp.clear(kColPaper);
-            drawPowerSymbol(kW / 2, 82);
             g_disp.drawConfirmDialog(
                 UI_STORAGE_TITLE,
                 UI_SYNC_FAIL_MSG,

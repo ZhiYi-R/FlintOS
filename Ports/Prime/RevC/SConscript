@@ -238,6 +238,7 @@ LOADER_CPPPATH = [
     Dir("#/Include"),
     Dir("#/Core"),
     Dir("#/fonts"),
+    Dir("#/Frontends/common"),
     Dir("#/Ports/Prime/RevC/bootloader"),
     Dir("#/Ports/Prime/RevC/drivers"),
     Dir("#/Ports/Prime/RevC/pal"),

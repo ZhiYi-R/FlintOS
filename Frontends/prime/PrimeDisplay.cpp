@@ -881,6 +881,25 @@ void PrimeDisplay::drawEmblem4bpp(int x, int y, int w, int h, const uint8_t *pac
     markDirty(x, y, x + w - 1, y + h - 1);
 }
 
+void PrimeDisplay::drawIndexedRgb565(int x, int y, int w, int h,
+                                     const uint16_t *palette, uint16_t pal_len,
+                                     const uint8_t *pixels, uint32_t scale256) noexcept {
+    uint16_t *fb = buf();
+    if (!fb || !palette || !pixels || w <= 0 || h <= 0 || pal_len == 0U || pal_len > 256U) return;
+    uint16_t scaled[256];
+    for (uint16_t i = 0U; i < pal_len; ++i) {
+        scaled[i] = scaleRgb565(palette[i], scale256);
+    }
+    for (int row = 0; row < h; ++row) {
+        const uint8_t *src = pixels + row * w;
+        for (int col = 0; col < w; ++col) {
+            const uint8_t idx = src[col];
+            putPixelRaw(fb, x + col, y + row, scaled[(idx < pal_len) ? idx : 0U]);
+        }
+    }
+    markDirty(x, y, x + w - 1, y + h - 1);
+}
+
 void PrimeDisplay::drawSoftkeyBar(const char *const labels[6], int active_idx,
                                   bool dim_others, int pressed_idx, int danger_idx) noexcept {
     resetClip();

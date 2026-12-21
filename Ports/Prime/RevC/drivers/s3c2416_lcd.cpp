@@ -134,8 +134,8 @@ uint32_t compute_clkval() {
 
 void init() {
     for (uint32_t i = 0; i < kWidth * kHeight; ++i) {
-        s_fb[i] = 0xFFFFU;
-        s_hw_fb[i] = 0x00FFFFFFUL;
+        s_fb[i] = 0xF7BDU;
+        s_hw_fb[i] = 0x00F7F7EFUL;
     }
     board::dcache_clean_invalidate_all();
 

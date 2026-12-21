@@ -190,7 +190,7 @@ public:
 
     void notify_user_activity();
     bool check_auto_power_off(bool *woke_from_standby = nullptr);
-    ShutdownStatus try_sync_and_power_off();
+    ShutdownStatus try_sync_and_power_off(void (*before_power_off)() = nullptr);
     void execute_reboot();
 
     void sync_1hz_baseline(uint32_t rtc_sec);

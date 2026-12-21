@@ -21,6 +21,15 @@ inline constexpr uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b) noexcept {
                       static_cast<uint8_t>(b >> 3));
 }
 
+inline constexpr uint16_t scaleRgb565(uint16_t c, uint32_t scale256) noexcept {
+    if (scale256 >= 256U) return c;
+    if (scale256 == 0U) return 0x0000U;
+    const uint32_t r = (((c >> 11) & 0x1FU) * scale256 + 128U) >> 8;
+    const uint32_t g = (((c >> 5) & 0x3FU) * scale256 + 128U) >> 8;
+    const uint32_t b = ((c & 0x1FU) * scale256 + 128U) >> 8;
+    return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+}
+
 // Paper & Ink Swiss palette calibrated directly onto RGB565 lattice (neutral ink, zero tint cast).
 inline constexpr uint16_t kColWhite        = rgb565_raw(31, 63, 31);  // #FFFFFF elevated card / modal / softkey
 inline constexpr uint16_t kColPaper        = rgb565_raw(30, 61, 29);  // #F7F7EF warm paper page background
@@ -232,6 +241,9 @@ public:
     void drawProgressBar(int x, int y, int w, int h, uint32_t pct) noexcept;
     void drawToggle(int x, int y, bool on, bool focused) noexcept;
     void drawEmblem4bpp(int x, int y, int w, int h, const uint8_t *packed4bpp) noexcept;
+    void drawIndexedRgb565(int x, int y, int w, int h,
+                           const uint16_t *palette, uint16_t pal_len,
+                           const uint8_t *pixels, uint32_t scale256 = 256U) noexcept;
     void drawSoftkeyBar(const char *const labels[6], int active_idx = -1,
                         bool dim_others = false, int pressed_idx = -1,
                         int danger_idx = -1) noexcept;

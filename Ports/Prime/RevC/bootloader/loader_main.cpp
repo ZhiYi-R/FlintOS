@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "ff.h"
+#include "flint_splash.h"
 #include "font_ascii.h"
 #include "s3c2416_regs.hpp"
 #include "s3c2416_usb.hpp"
@@ -70,6 +71,11 @@ constexpr uint16_t kColInk    = 0x10A2U;  // #141414
 constexpr uint16_t kColMuted  = 0x5AD6U;  // #585858
 constexpr uint16_t kColRule   = 0xB596U;  // #B4B4B4
 constexpr uint16_t kColPanel  = 0xF79EU;  // #F2F2F2
+
+// Cold-boot splash palette matching Prime Paper & Ink + FlintOS crest navy
+constexpr uint16_t kColSplashBg    = FLINTOS_SPLASH_BG;  // #F7F7EF
+constexpr uint16_t kColSplashTrack = 0xE71BU;            // #E2E3DA
+constexpr uint16_t kColSplashFill  = 0x11AAU;            // #153454
 
 struct PrimePreamble {
     uint32_t entrypoint;
@@ -219,6 +225,57 @@ void draw_progress(uint32_t done, uint32_t total, const char *label) {
     lcd::flush_rect(bx0, by0 - 15, bx1, by1);
 }
 
+void fb_draw_splash_logo() {
+    const int x0 = (static_cast<int>(lcd::kWidth) - FLINTOS_SPLASH_W) / 2;
+    const int y0 = 74;
+    uint16_t *fb = lcd::framebuffer();
+    for (int r = 0; r < FLINTOS_SPLASH_H; ++r) {
+        uint16_t *dst = fb + (y0 + r) * lcd::kWidth + x0;
+        const uint8_t *src = kFlintSplashPixels + r * FLINTOS_SPLASH_W;
+        for (int c = 0; c < FLINTOS_SPLASH_W; ++c) {
+            const uint8_t idx = src[c];
+            dst[c] = (idx < FLINTOS_SPLASH_PAL_LEN) ? kFlintSplashPalette[idx] : kColSplashBg;
+        }
+    }
+}
+
+void draw_splash_progress(uint32_t permille, bool flush_now = true) {
+    constexpr int px = 76;
+    constexpr int py = 152;
+    constexpr int pw = 168;
+    constexpr int ph = 6;
+    static constexpr uint8_t kInsets[ph] = {2U, 1U, 0U, 0U, 1U, 2U};
+
+    if (permille > 1000U) permille = 1000U;
+    const int fill_w = static_cast<int>((permille * static_cast<uint32_t>(pw) + 500U) / 1000U);
+
+    uint16_t *fb = lcd::framebuffer();
+    for (int r = 0; r < ph; ++r) {
+        const int in = kInsets[r];
+        const int fill_right_in = (fill_w >= 6 && fill_w < pw) ? in : 0;
+        uint16_t *row = fb + (py + r) * lcd::kWidth + px;
+        for (int col = 0; col < pw; ++col) {
+            if (col < in || col >= pw - in) {
+                row[col] = kColSplashBg;
+            } else if (col < fill_w - fill_right_in) {
+                row[col] = kColSplashFill;
+            } else {
+                row[col] = kColSplashTrack;
+            }
+        }
+    }
+    if (flush_now) {
+        lcd::flush_rect(px, py, px + pw - 1, py + ph - 1);
+    }
+}
+
+void render_splash(uint32_t permille) {
+    fb_fill(0, 0, static_cast<int>(lcd::kWidth) - 1, static_cast<int>(lcd::kHeight) - 1, kColSplashBg);
+    fb_draw_splash_logo();
+    draw_splash_progress(permille, false);
+    lcd::flush_rect(0, 0, lcd::kWidth - 1U, lcd::kHeight - 1U);
+}
+
 void render_ui(bool with_progress, uint32_t done = 0U, uint32_t total = 0U) {
     char line[64];
     fb_fill(0, 0, 319, 239, kColBg);
@@ -341,7 +398,8 @@ void ram_load_progress(uint32_t done, uint32_t total, void *) {
     draw_progress(done, total, "Receiving OS over USB...");
 }
 
-bool boot_from_fat(const char *path, const char *label) {
+bool boot_from_fat(const char *path, const char *label,
+                   bool use_splash = false, bool splash_already_drawn = false) {
     if (!s_fat_ok) {
         set_status("FAT16 not mounted");
         render_ui(false);
@@ -381,7 +439,15 @@ bool boot_from_fat(const char *path, const char *label) {
     }
 
     set_status(label);
-    render_ui(true, 0U, pre.copy_size);
+    if (use_splash) {
+        if (!splash_already_drawn) {
+            render_splash(120U);
+        } else {
+            draw_splash_progress(120U);
+        }
+    } else {
+        render_ui(true, 0U, pre.copy_size);
+    }
 
     uint8_t *dst = reinterpret_cast<uint8_t *>(pre.load_addr);
     uint32_t done = 0U;
@@ -397,16 +463,27 @@ bool boot_from_fat(const char *path, const char *label) {
         }
         done += br;
         if (done >= next_ui || done == pre.copy_size) {
-            draw_progress(done, pre.copy_size, label);
+            if (use_splash) {
+                const uint32_t pm = 120U + static_cast<uint32_t>(
+                    (static_cast<uint64_t>(done) * 880ULL) / pre.copy_size);
+                draw_splash_progress(pm);
+            } else {
+                draw_progress(done, pre.copy_size, label);
+            }
             next_ui = done + 65536U;
         }
     }
     f_close(&fil);
 
     uart::puts("[S2] Jumping to FAT ROM...\n");
-    usb::shutdown();
-    set_status("Booting...");
-    render_ui(false);
+    if (use_splash) {
+        draw_splash_progress(1000U);
+        usb::shutdown();
+    } else {
+        usb::shutdown();
+        set_status("Booting...");
+        render_ui(false);
+    }
     loader_jump_to_os(entry);
 }
 
@@ -701,13 +778,13 @@ void process_key(const flint::pal::KeyEvent &ev) {
     switch (ev.key) {
     case K::Enter:
         if (s_flintos_size > 0U) {
-            (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...");
+            (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, false);
         }
         break;
     case K::Esc:
     case K::On:
         if (s_stock_size > 0U) {
-            (void)boot_from_fat("0:/STOCK_OS.ROM", "Loading STOCK_OS.ROM...");
+            (void)boot_from_fat("0:/STOCK_OS.ROM", "Loading STOCK_OS.ROM...", false, false);
         }
         break;
     case K::Home:
@@ -732,7 +809,24 @@ extern "C" void loader_main(void) {
     lcd::init();
     keypad::init();
 
+    // Check boot-time held keys and stay-in-BL flag before NAND init so cold boot opens straight onto splash.
+    keypad::scan();
+    const bool esc_held = keypad::is_key_down(K::Esc) || keypad::is_key_down(K::On);
+    const bool menu_held = keypad::is_key_down(K::Symb) || keypad::is_key_down(K::Apps);
+    keypad::drain();
+
+    const bool stay_in_bl = (regs::INFORM3 == kStayInBlMagic);
+    regs::INFORM3 = 0U;
+
+    bool splash_mode = !esc_held && !menu_held && !stay_in_bl;
+    if (splash_mode) {
+        render_splash(0U);
+    }
+
     s_nand_ok = nand::init();
+    if (splash_mode && s_nand_ok) {
+        draw_splash_progress(50U);
+    }
     if (s_nand_ok) {
         s_fat_ok = (f_mount(&s_fatfs, "0:", 1) == FR_OK);
     }
@@ -740,33 +834,33 @@ extern "C" void loader_main(void) {
         s_flintos_size = probe_rom_size("0:/FLINTOS.ROM");
         s_stock_size = probe_rom_size("0:/STOCK_OS.ROM");
     }
-
-    // Check boot-time held keys before initializing USB.
-    keypad::scan();
-    const bool esc_held = keypad::is_key_down(K::Esc) || keypad::is_key_down(K::On);
-    const bool menu_held = keypad::is_key_down(K::Symb) || keypad::is_key_down(K::Apps);
-    keypad::drain();
-
-    if (esc_held && s_stock_size > 0U) {
-        (void)boot_from_fat("0:/STOCK_OS.ROM", "Loading STOCK_OS.ROM...");
+    if (splash_mode && s_flintos_size > 0U) {
+        draw_splash_progress(100U);
     }
 
-    const bool stay_in_bl = (regs::INFORM3 == kStayInBlMagic);
-    regs::INFORM3 = 0U;
+    if (esc_held && s_stock_size > 0U) {
+        (void)boot_from_fat("0:/STOCK_OS.ROM", "Loading STOCK_OS.ROM...", false, false);
+    }
 
     const bool vbus = board::usb_vbus_present();
-    if (!vbus && !menu_held && !stay_in_bl && s_flintos_size > 0U) {
-        (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...");
+    if (!vbus && splash_mode && s_flintos_size > 0U) {
+        if (!boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, true)) {
+            splash_mode = false;
+        }
     }
 
     if (vbus) {
         usb::init(usb::Mode::Stage2Loader);
     }
-    board::set_led_rgb(true, false, false);
-    render_ui(false);
 
-    // If VBUS is connected and FLINTOS.ROM exists without menu key held, wait 1.5s for USB host.
-    bool auto_boot_armed = vbus && !menu_held && !stay_in_bl && (s_flintos_size > 0U);
+    // If VBUS is connected and FLINTOS.ROM exists without menu key held, wait 1.5s for USB host on splash.
+    bool auto_boot_armed = vbus && splash_mode && (s_flintos_size > 0U);
+    if (!auto_boot_armed) {
+        splash_mode = false;
+        board::set_led_rgb(true, false, false);
+        render_ui(false);
+    }
+
     uint32_t idle_ticks = 0U;
     bool prev_cfg = false;
     bool prev_hs = false;
@@ -775,6 +869,15 @@ extern "C" void loader_main(void) {
     uint8_t req_buf[sizeof(Fls2Req)];
     uint32_t req_off = 0U;
 
+    auto enter_loader_ui = [&]() {
+        auto_boot_armed = false;
+        if (splash_mode) {
+            splash_mode = false;
+            board::set_led_rgb(!usb::is_configured(), usb::is_configured(), false);
+            render_ui(false);
+        }
+    };
+
     for (;;) {
         const bool cur_vbus = board::usb_vbus_present();
         if (cur_vbus != prev_vbus) {
@@ -782,7 +885,14 @@ extern "C" void loader_main(void) {
             if (cur_vbus) usb::init(usb::Mode::Stage2Loader);
             else          usb::shutdown();
             req_off = 0U;
-            render_ui(false);
+            if (!cur_vbus && auto_boot_armed) {
+                auto_boot_armed = false;
+                if (!boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, true)) {
+                    enter_loader_ui();
+                }
+            } else if (!splash_mode) {
+                render_ui(false);
+            }
         }
 
         if (cur_vbus) {
@@ -793,16 +903,18 @@ extern "C" void loader_main(void) {
                 prev_cfg = cfg;
                 prev_hs = hs;
                 if (cfg) {
-                    board::set_led_rgb(false, true, false);
+                    if (!splash_mode) board::set_led_rgb(false, true, false);
                     set_status("USB Ready (waiting for FLS2)");
                 }
-                render_ui(false);
+                if (!splash_mode) {
+                    render_ui(false);
+                }
             }
 
             if (cfg) {
                 const uint32_t n = usb::try_read_bulk(req_buf + req_off, sizeof(req_buf) - req_off);
                 if (n > 0U) {
-                    auto_boot_armed = false;
+                    enter_loader_ui();
                     req_off += n;
                     if (req_off == sizeof(req_buf)) {
                         req_off = 0U;
@@ -818,14 +930,34 @@ extern "C" void loader_main(void) {
             keypad::scan();
             flint::pal::KeyEvent ev{};
             while (keypad::pop_event(ev)) {
-                auto_boot_armed = false;
+                if (auto_boot_armed) {
+                    if (!ev.pressed) continue;
+                    if (ev.key == K::Enter) {
+                        auto_boot_armed = false;
+                        if (!boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, true)) {
+                            enter_loader_ui();
+                        }
+                        continue;
+                    }
+                    if (ev.key == K::Backspace) {
+                        usb::shutdown();
+                        board::power_off();
+                    }
+                    enter_loader_ui();
+                }
                 process_key(ev);
             }
         }
 
-        if (auto_boot_armed && idle_ticks > 150000U) {
-            auto_boot_armed = false;
-            (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...");
+        if (auto_boot_armed) {
+            if (idle_ticks > 150000U) {
+                auto_boot_armed = false;
+                if (!boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, true)) {
+                    enter_loader_ui();
+                }
+            } else if (idle_ticks > 0U && (idle_ticks % 30000U) == 0U) {
+                draw_splash_progress(100U + (idle_ticks * 20U) / 150000U);
+            }
         }
 
         ++idle_ticks;

@@ -191,12 +191,16 @@ bool SystemState::check_auto_power_off(bool *woke_from_standby) {
     }
 }
 
-ShutdownStatus SystemState::try_sync_and_power_off() {
+ShutdownStatus SystemState::try_sync_and_power_off(void (*before_power_off)()) {
     config_flush_if_dirty();
     if (flint::pal::fs::sync_storage() != flint::pal::fs::Status::Ok) {
         return ShutdownStatus::SyncFailed;
     }
-    flint::pal::os::sleep_ms(250);
+    if (before_power_off != nullptr) {
+        before_power_off();
+    } else {
+        flint::pal::os::sleep_ms(250);
+    }
     flint::pal::power::power_off();
     if (flint::pal::power::should_quit()) {
         return ShutdownStatus::Quit;
