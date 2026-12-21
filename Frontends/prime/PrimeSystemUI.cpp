@@ -1696,6 +1696,7 @@ void UI_Task(void *) {
 
     if (g_sys.should_auto_start_calc(false)) {
         launchApp(SideEffect::LaunchCalc);
+        if (flint::pal::power::should_quit()) return;
     }
 
     flint::input::KeyRepeater<uint32_t, 0xFFFFU> repeater(360U, 70U);

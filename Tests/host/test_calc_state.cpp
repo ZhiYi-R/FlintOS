@@ -523,6 +523,38 @@ static void test_headless_canvas_spy() {
     assert(nat_spy.draws > 0);
     assert(nat_spy.lines > 0);
     assert(nat_spy.chars >= 2);
+
+    static const char *const kNaturalInputs[] = {
+        "int(x^2,x,0,1)",
+        "int(sin(x),x)",
+        "diff(sin(x),x)",
+        "sum(k^2,k,1,10)",
+        "product(k,k,1,5)",
+        "limit(sin(x)/x,x,0)",
+        "surd(8,3)",
+        "logb(8,2)",
+        "abs(x-1)",
+        "sqrt(2)/2",
+        "[[1,2],[3,4]]",
+        "2*x+pi/4",
+    };
+    for (const char *expr : kNaturalInputs) {
+        CalcPrettyBounds mb{};
+        assert(calcPrettyMeasure(expr, false, &mb));
+        assert(mb.ok);
+        assert(mb.width > 0);
+        assert(mb.height > 0);
+
+        CanvasSpy expr_spy{};
+        flint::gfx::Canvas expr_cv = make_spy_canvas(&expr_spy);
+        CalcPrettyBounds rb{};
+        calcPrettyRenderEx(&expr_cv, expr, 0, 0, 300, 60, 0, 0,
+                           PRETTY_ALIGN_LEFT, false, flint::gfx::Color::Text, &rb);
+        assert(rb.ok);
+        assert(rb.width > 0);
+        assert(rb.height > 0);
+        assert(expr_spy.draws > 0);
+    }
 }
 
 static void test_prime_semantic_keys() {

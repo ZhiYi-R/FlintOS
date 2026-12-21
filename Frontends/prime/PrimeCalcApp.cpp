@@ -394,17 +394,118 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
     disp->drawSoftkeyBar(labels, active_idx, dim_others, view.touch.pressed_softkey, danger_idx);
 }
 
-int measureHistHeight(CalcState *st, const CalcHistEntry &e) {
-    const char *res_str = e.visibleResult(st->live_matrix);
-    CalcPrettyBounds pb{};
-    if (st->pretty_mode && !e.displayError() &&
-        calcPrettyMeasure(res_str, true, &pb) && pb.ok) {
-        int h = 20 + pb.height + 6;
-        if (h < 34) h = 34;
-        if (h > 76) h = 76;
-        return h;
+bool resultUsesPretty(const char *s) noexcept {
+    return s != nullptr && (calcPrettyHasRichMath(s) || strchr(s, '*') != nullptr);
+}
+
+struct PrimeHistLayout {
+    bool in_2d = false;
+    bool in_small = false;
+    int in_w_px = 0;
+    int in_h_px = 0;
+    int in_base = 0;
+    int in_h = 12;
+    bool res_2d = false;
+    bool res_small = false;
+    int res_w_px = 0;
+    int res_h_px = 0;
+    int res_base = 0;
+    int res_h = 16;
+    int card_h = 34;
+};
+
+int histPan(CalcState *st, int end) noexcept {
+    if (end > st->hist_end) st->hist_end = static_cast<uint16_t>(end);
+    return (st->hist_hscroll < end) ? static_cast<int>(st->hist_hscroll) : end;
+}
+
+void measurePrettyMetric(const char *s, bool &ok_2d, bool &small, CalcPrettyBounds &b) {
+    ok_2d = false;
+    small = false;
+    b = {};
+    if (!s || !s[0]) return;
+    if (calcPrettyMeasure(s, false, &b) && b.ok && b.height <= 44) {
+        ok_2d = true;
+        small = false;
+        return;
     }
-    return 34;
+    b = {};
+    if (calcPrettyMeasure(s, true, &b) && b.ok) {
+        ok_2d = true;
+        small = true;
+    }
+}
+
+PrimeHistLayout measurePrimeHistCard(CalcState *st, const CalcHistEntry &e, int max_card_h) {
+    constexpr int kTopPad = 3;
+    constexpr int kMidGap = 3;
+    constexpr int kBotPad = 4;
+    constexpr int kOverhead = kTopPad + kMidGap + kBotPad;
+    if (max_card_h < 36) max_card_h = 36;
+
+    PrimeHistLayout lay{};
+    CalcPrettyBounds ib{};
+    if (st->pretty_mode && e.expr[0] != '\0') {
+        measurePrettyMetric(e.expr, lay.in_2d, lay.in_small, ib);
+    }
+    if (lay.in_2d) {
+        lay.in_w_px = ib.width;
+        lay.in_h_px = ib.height;
+        lay.in_base = ib.baseline;
+        lay.in_h = (ib.height <= 12) ? 12 : (ib.height + 2);
+    } else {
+        lay.in_2d = false;
+        lay.in_h = 12;
+    }
+
+    const char *res_str = e.visibleResult(st->live_matrix);
+    CalcPrettyBounds rb{};
+    if (st->pretty_mode && !e.displayError() && resultUsesPretty(res_str)) {
+        measurePrettyMetric(res_str, lay.res_2d, lay.res_small, rb);
+    }
+    if (lay.res_2d) {
+        lay.res_w_px = rb.width;
+        lay.res_h_px = rb.height;
+        lay.res_base = rb.baseline;
+        lay.res_h = (rb.height <= 14) ? 14 : (rb.height + 2);
+    } else {
+        lay.res_2d = false;
+        lay.res_h = e.displayError() ? 14 : 16;
+    }
+
+    if (e.canFlip()) {
+        const char *alt_str = (e.view != CalcHistoryText::View::Other)
+            ? ((e.matrix == MatrixPreview::Ready) ? st->live_matrix : e.alternate())
+            : e.result;
+        int alt_h = 16;
+        if (st->pretty_mode && !e.displayError() && resultUsesPretty(alt_str)) {
+            bool alt_2d = false;
+            bool alt_small = false;
+            CalcPrettyBounds ab{};
+            measurePrettyMetric(alt_str, alt_2d, alt_small, ab);
+            if (alt_2d) {
+                alt_h = (ab.height <= 14) ? 14 : (ab.height + 2);
+            }
+        }
+        if (alt_h > lay.res_h) lay.res_h = alt_h;
+    }
+
+    const int need = kOverhead + lay.in_h + lay.res_h;
+    if (need > max_card_h) {
+        const int usable = max_card_h - kOverhead;
+        int max_in = (usable * 45) / 100;
+        if (max_in < 16) max_in = 16;
+        if (usable - lay.res_h > max_in) max_in = usable - lay.res_h;
+        if (lay.in_h > max_in) lay.in_h = max_in;
+        int rem = usable - lay.in_h;
+        if (rem < 14) rem = 14;
+        lay.res_h = rem;
+    }
+
+    lay.card_h = kOverhead + lay.in_h + lay.res_h;
+    if (lay.card_h < 34) lay.card_h = 34;
+    if (lay.card_h > max_card_h) lay.card_h = max_card_h;
+    return lay;
 }
 
 void drawCalcEditorBox(PrimeDisplay *disp, CalcState *st, int ed_y, int ed_h) {
@@ -488,51 +589,51 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
     } else {
         // Pack visible history entries using CalcState's top-anchored hist_scroll semantics.
         int vis_idx[8];
-        int vis_h[8];
+        PrimeHistLayout vis_lay[8];
         int vis_cnt = 0;
         int total_h = 0;
 
         if (st->hist_focus < 0 || st->hist_focus >= st->hist_count) {
             for (int idx = st->hist_count - 1; idx >= 0 && vis_cnt < 8; --idx) {
-                const int h = measureHistHeight(st, st->hist[idx]);
-                if (vis_cnt > 0 && total_h + h > avail_h) break;
+                const PrimeHistLayout lay = measurePrimeHistCard(st, st->hist[idx], avail_h);
+                if (vis_cnt > 0 && total_h + lay.card_h > avail_h) break;
                 vis_idx[vis_cnt] = idx;
-                vis_h[vis_cnt] = h;
-                total_h += h;
+                vis_lay[vis_cnt] = lay;
+                total_h += lay.card_h;
                 ++vis_cnt;
             }
             for (int i = 0; i < vis_cnt / 2; ++i) {
                 const int ti = vis_idx[i];
                 vis_idx[i] = vis_idx[vis_cnt - 1 - i];
                 vis_idx[vis_cnt - 1 - i] = ti;
-                const int th = vis_h[i];
-                vis_h[i] = vis_h[vis_cnt - 1 - i];
-                vis_h[vis_cnt - 1 - i] = th;
+                const PrimeHistLayout tl = vis_lay[i];
+                vis_lay[i] = vis_lay[vis_cnt - 1 - i];
+                vis_lay[vis_cnt - 1 - i] = tl;
             }
         } else {
             const int f = st->hist_focus;
             vis_idx[0] = f;
-            vis_h[0] = measureHistHeight(st, st->hist[f]);
+            vis_lay[0] = measurePrimeHistCard(st, st->hist[f], avail_h);
             vis_cnt = 1;
-            total_h = vis_h[0];
+            total_h = vis_lay[0].card_h;
             for (int idx = f + 1; idx < st->hist_count && vis_cnt < 8; ++idx) {
-                const int h = measureHistHeight(st, st->hist[idx]);
-                if (total_h + h > avail_h) break;
+                const PrimeHistLayout lay = measurePrimeHistCard(st, st->hist[idx], avail_h);
+                if (total_h + lay.card_h > avail_h) break;
                 vis_idx[vis_cnt] = idx;
-                vis_h[vis_cnt] = h;
-                total_h += h;
+                vis_lay[vis_cnt] = lay;
+                total_h += lay.card_h;
                 ++vis_cnt;
             }
             for (int idx = f - 1; idx >= 0 && vis_cnt < 8; --idx) {
-                const int h = measureHistHeight(st, st->hist[idx]);
-                if (total_h + h > avail_h) break;
+                const PrimeHistLayout lay = measurePrimeHistCard(st, st->hist[idx], avail_h);
+                if (total_h + lay.card_h > avail_h) break;
                 for (int i = vis_cnt; i > 0; --i) {
                     vis_idx[i] = vis_idx[i - 1];
-                    vis_h[i] = vis_h[i - 1];
+                    vis_lay[i] = vis_lay[i - 1];
                 }
                 vis_idx[0] = idx;
-                vis_h[0] = h;
-                total_h += h;
+                vis_lay[0] = lay;
+                total_h += lay.card_h;
                 ++vis_cnt;
             }
         }
@@ -545,10 +646,12 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
         int cur_y = hist_y1 - total_h;
         if (cur_y < hist_y0) cur_y = hist_y0;
 
+        st->hist_end = 0;
         disp->setClip(0, hist_y0, kW - 1, hist_y1);
         for (int i = 0; i < vis_cnt; ++i) {
             const int idx = vis_idx[i];
-            const int h = vis_h[i];
+            const PrimeHistLayout &lay = vis_lay[i];
+            const int h = lay.card_h;
             const int top_y = cur_y;
             const int bot_y = cur_y + h;
             const CalcHistEntry &e = st->hist[idx];
@@ -560,38 +663,136 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
 
             const uint16_t bg = pressed ? kColPressed : (focused ? kColAccentSoft : kColWhite);
             disp->fillRect(0, top_y, card_right, h, bg);
+            if (i == 0 && top_y > hist_y0) {
+                disp->drawHLine(0, card_right - 1, top_y, kColBorder);
+            }
             if (focused) {
                 disp->fillRect(0, top_y, 3, h, kColAccent);
             }
             disp->drawHLine(0, card_right - 1, bot_y - 1, kColBorder);
 
-            // Input expression in crisp 12px muted ink
-            disp->drawTextClipped(10, top_y + 3, card_right - 20, 12U, kColMuted, -1, e.expr);
-
-            const int res_y = top_y + 15;
-            const uint16_t eq_col = e.displayError() ? kColDanger : kColAccent;
-            disp->drawCharAscii(10, res_y + 3, e.visibleApprox() ? '~' : '=', 12U, eq_col, -1);
-
-            CalcPrettyBounds pb{};
-            if (st->pretty_mode && !e.displayError() &&
-                calcPrettyMeasure(res_str, true, &pb) && pb.ok && pb.height <= h - 17) {
+            // Input expression: 2D natural math when pretty_mode is active, else 1D text
+            const int in_x = 10;
+            const int in_y = top_y + 3;
+            const int in_w = card_right - 20;
+            if (lay.in_2d) {
+                int max_px = 0;
+                int pan_px = 0;
+                if (lay.in_w_px > in_w) {
+                    max_px = lay.in_w_px - in_w + 4;
+                    if (focused) {
+                        pan_px = histPan(st, (max_px + 9) / 10) * 10;
+                        if (pan_px > max_px) pan_px = max_px;
+                    }
+                }
                 flint::gfx::Canvas cv = make_canvas(disp);
-                calcPrettyRenderEx(&cv, res_str, 22, res_y, card_right - 34, h - 17,
-                                   0, 0, PRETTY_ALIGN_RIGHT, true,
-                                   flint::gfx::Color::Ink, nullptr);
+                calcPrettyRenderEx(&cv, e.expr, in_x, in_y, in_w, lay.in_h,
+                                   pan_px, 0, PRETTY_ALIGN_LEFT, lay.in_small,
+                                   flint::gfx::Color::Text, nullptr);
                 disp->setClip(0, hist_y0, kW - 1, hist_y1);
+                if (focused && pan_px > 0) {
+                    disp->drawCharAscii(4, in_y + lay.in_h / 2 - 4, '<', 8U, kColMuted, bg);
+                }
+                if (lay.in_w_px > in_w && pan_px < max_px) {
+                    disp->drawCharAscii(card_right - 8, in_y + lay.in_h / 2 - 4, '>', 8U, kColMuted, bg);
+                }
+                if (lay.in_h_px > lay.in_h) {
+                    disp->drawCharAscii(card_right - 8, in_y + lay.in_h - 8, 'v', 8U, kColMuted, bg);
+                }
             } else {
+                const int vis_chars = in_w / 6;
+                const int end_ch = static_cast<int>(strlen(e.expr)) + 2 - vis_chars;
+                const int pan_ch = (focused && end_ch > 0) ? histPan(st, end_ch) : 0;
+                disp->drawTextClipped(in_x, in_y, in_w, 12U,
+                                      st->pretty_mode ? kColText : kColMuted, -1, e.expr + pan_ch);
+                if (focused && pan_ch > 0) {
+                    disp->drawCharAscii(4, in_y + 2, '<', 8U, kColMuted, bg);
+                }
+                if (end_ch > 0 && pan_ch < end_ch) {
+                    disp->drawCharAscii(card_right - 8, in_y + 2, '>', 8U, kColMuted, bg);
+                }
+            }
+
+            // Output result: baseline-aligned 2D math or crisp plain scalar / error text
+            const int res_y = in_y + lay.in_h + 3;
+            const int res_x = 22;
+            const int res_w = card_right - 32;
+            const uint16_t eq_col = e.displayError() ? kColDanger : kColAccent;
+            const char eq_ch = e.visibleApprox() ? '~' : '=';
+
+            if (lay.res_2d) {
+                const int draw_top = (lay.res_h_px <= lay.res_h)
+                                         ? (res_y + (lay.res_h - lay.res_h_px) / 2)
+                                         : (res_y + 2);
+                int eq_y = draw_top + lay.res_base - 10;
+                if (eq_y < res_y) eq_y = res_y;
+                if (lay.res_h >= 12 && eq_y + 12 > res_y + lay.res_h) {
+                    eq_y = res_y + lay.res_h - 12;
+                }
+                disp->drawCharAscii(10, eq_y, eq_ch, 12U, eq_col, -1);
+
+                int max_px = 0;
+                int pan_px = 0;
+                if (lay.res_w_px > res_w) {
+                    max_px = lay.res_w_px - res_w + 4;
+                    if (focused) {
+                        pan_px = histPan(st, (max_px + 9) / 10) * 10;
+                        if (pan_px > max_px) pan_px = max_px;
+                    }
+                }
+                flint::gfx::Canvas cv = make_canvas(disp);
+                calcPrettyRenderEx(&cv, res_str, res_x, res_y, res_w, lay.res_h,
+                                   pan_px, 0,
+                                   (lay.res_w_px <= res_w) ? PRETTY_ALIGN_RIGHT : PRETTY_ALIGN_LEFT,
+                                   lay.res_small, flint::gfx::Color::Ink, nullptr);
+                disp->setClip(0, hist_y0, kW - 1, hist_y1);
+                if (focused && pan_px > 0) {
+                    disp->drawCharAscii(16, res_y + lay.res_h / 2 - 4, '<', 8U, kColMuted, bg);
+                }
+                if (lay.res_w_px > res_w && pan_px < max_px) {
+                    disp->drawCharAscii(card_right - 8, res_y + lay.res_h / 2 - 4, '>', 8U, kColMuted, bg);
+                }
+                if (lay.res_h_px > lay.res_h) {
+                    disp->drawCharAscii(card_right - 8, res_y + lay.res_h - 8, 'v', 8U, kColMuted, bg);
+                }
+            } else {
+                const char *disp_res = res_str;
+                if (!e.displayError() && st->pretty_mode &&
+                    (strchr(res_str, '[') || strchr(res_str, '('))) {
+                    calcFormatPlainDisplay(res_str, st->scratch, sizeof(st->scratch));
+                    disp_res = st->scratch;
+                }
+                const int w16 = disp->measureTextPx(disp_res, 16U);
+                const uint8_t fs = (!e.displayError() && w16 <= res_w) ? 16U : 12U;
+                const int ry = res_y + (lay.res_h - static_cast<int>(fs)) / 2;
+                const int eq_y = (fs == 16U) ? (res_y + (lay.res_h - 12) / 2 - 1)
+                                             : (res_y + (lay.res_h - 12) / 2);
+                disp->drawCharAscii(10, eq_y, eq_ch, 12U, eq_col, -1);
+
                 const uint16_t rf = e.displayError() ? kColDanger : kColInk;
-                const uint8_t fs = (disp->measureTextPx(res_str, 16U) <= card_right - 36) ? 16U : 12U;
-                const int ry_off = (fs == 16U) ? 1 : 3;
-                int cx0 = 0, cy0 = 0, cx1 = kW - 1, cy1 = kH - 1;
-                disp->getClip(cx0, cy0, cx1, cy1);
-                disp->setClip((cx0 > 22) ? cx0 : 22, cy0, cx1, cy1);
-                disp->drawTextRight(card_right - 12, res_y + ry_off, fs, rf, -1, res_str);
-                disp->setClip(cx0, cy0, cx1, cy1);
+                const int disp_tw = (fs == 16U) ? w16 : disp->measureTextPx(disp_res, 12U);
+                if (disp_tw <= res_w) {
+                    disp->drawTextRight(card_right - 10, ry, fs, rf, -1, disp_res);
+                } else {
+                    const int cw = (fs == 16U) ? 8 : 6;
+                    const int end_ch = static_cast<int>(strlen(disp_res)) + 2 - res_w / cw;
+                    const int pan_ch = (focused && end_ch > 0) ? histPan(st, end_ch) : 0;
+                    int cx0 = 0, cy0 = 0, cx1 = kW - 1, cy1 = kH - 1;
+                    disp->getClip(cx0, cy0, cx1, cy1);
+                    disp->setClip((cx0 > res_x) ? cx0 : res_x, cy0, cx1, cy1);
+                    disp->drawTextClipped(res_x, ry, res_w, fs, rf, -1, disp_res + pan_ch);
+                    disp->setClip(cx0, cy0, cx1, cy1);
+                    if (focused && pan_ch > 0) {
+                        disp->drawCharAscii(16, res_y + lay.res_h / 2 - 4, '<', 8U, kColMuted, bg);
+                    }
+                    if (end_ch > 0 && pan_ch < end_ch) {
+                        disp->drawCharAscii(card_right - 8, res_y + lay.res_h / 2 - 4, '>', 8U, kColMuted, bg);
+                    }
+                }
             }
             cur_y = bot_y;
         }
+        if (st->hist_hscroll > st->hist_end) st->hist_hscroll = st->hist_end;
         disp->resetClip();
 
         if (show_sb) {
