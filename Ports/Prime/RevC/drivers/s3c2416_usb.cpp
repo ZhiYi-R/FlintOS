@@ -47,6 +47,7 @@ constexpr uint32_t kEsrFsc = 1UL << 5;
 constexpr uint32_t kEsrFfs = 1UL << 6;
 
 constexpr uint32_t kEcrEss   = 1UL << 1;
+constexpr uint32_t kEcrIems  = 1UL << 0;  // Interrupt endpoint mode
 constexpr uint32_t kEcrFlush = 1UL << 6;
 
 constexpr uint32_t kEp0Mps = 64U;
@@ -194,13 +195,13 @@ void configure_endpoints() {
 
     regs::USB2_IR = 1U;
     regs::USB2_MPR = kHidEpMps;
-    regs::USB2_ECR = kEcrFlush;
+    regs::USB2_ECR = kEcrFlush | kEcrIems;
     regs::USB2_ESR = 0x762U;
     regs::USB2_DCR = 0U;
 
     regs::USB2_IR = 2U;
     regs::USB2_MPR = kHidEpMps;
-    regs::USB2_ECR = kEcrFlush;
+    regs::USB2_ECR = kEcrFlush | kEcrIems;
     regs::USB2_ESR = 0x762U;
     regs::USB2_DCR = 0U;
 
@@ -381,11 +382,11 @@ void handle_ep0() {
         if (s_configured) {
             regs::USB2_IR = 1U;
             regs::USB2_MPR = kHidEpMps;
-            regs::USB2_ECR = kEcrFlush;
+            regs::USB2_ECR = kEcrFlush | kEcrIems;
             regs::USB2_ESR = 0x762U;
             regs::USB2_IR = 2U;
             regs::USB2_MPR = kHidEpMps;
-            regs::USB2_ECR = kEcrFlush;
+            regs::USB2_ECR = kEcrFlush | kEcrIems;
             regs::USB2_ESR = 0x762U;
             regs::USB2_IR = 0U;
             s_ep1_busy = false;

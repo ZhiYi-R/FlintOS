@@ -703,8 +703,10 @@ class FhidClient:
             raise ValueError(f"FHID payload too large: {len(payload)}")
         hdr = struct.pack("<2sBBBBH", FHID_MAGIC, FHID_VERSION, cmd, seq & 0xFF, flags, len(payload))
         report = (hdr + payload).ljust(FHID_REPORT_SIZE, b"\x00")
-        # Leading 0x00 report ID required by Linux hidraw write().
-        wire = b"\x00" + report
+        # The FlintOS report descriptor has no Report ID (64-byte report).
+        # hidraw therefore expects exactly the report bytes; adding a leading
+        # zero makes Linux reject the output report with EPROTO.
+        wire = report
         n = os.write(self.fd, wire)
         if n != len(wire):
             raise RuntimeError(f"Short hidraw write: {n}/{len(wire)}")
