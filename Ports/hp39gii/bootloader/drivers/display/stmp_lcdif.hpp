@@ -21,6 +21,10 @@ public:
     static void setContrast(uint8_t contrast);
     static void setSleep(bool sleep);
     static bool isSleeping();
+    // LCD error accounting: bumped by the ISR, stall recovery, and frame
+    // validation so callers can tell a clean flush from a recovered hang.
+    static uint32_t errorCount() { return errCnt; }
+    static void noteError() { errCnt = errCnt + 1u; }
 
 private:
     static inline uint64_t LCDIFFreq = 0;

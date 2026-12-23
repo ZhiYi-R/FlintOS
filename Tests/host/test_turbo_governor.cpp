@@ -2,6 +2,7 @@
 
 #include "turbo_governor.hpp"
 
+using flint::power::boot_battery_sag;
 using flint::power::GovernorInput;
 using flint::power::GovernorMode;
 using flint::power::kOppTable;
@@ -297,6 +298,32 @@ static void test_usb_charging_caps_to_p1() {
     assert(d.target_tier == PerfTier::P3_Turbo);
 }
 
+static void test_boot_battery_sag_and_cap() {
+    // Sag detector: >=64 mV drop under a >=400 mV load reading.
+    assert(!boot_battery_sag(1264u, 1201u));
+    assert(boot_battery_sag(1264u, 1200u));
+    assert(!boot_battery_sag(1264u, 0u));
+
+    // Fresh Max governor on battery honours the latched boot cap.
+    TurboGovernor gov(GovernorMode::Max);
+    gov.init(false, 1300u, PerfTier::P1_Cruise, SupplyMode::BattLinReg);
+    GovernorInput in{};
+    in.has_5v = false;
+    in.batt_mv = 1300u;
+    in.core_temp_c = 25;
+    in.compute_refs = 1u;
+    in.boot_battery_cap = PerfTier::P1_Cruise;
+    auto d = gov.step100ms(in);
+    assert(d.safe_ceiling == PerfTier::P1_Cruise);
+    assert(d.target_tier == PerfTier::P1_Cruise);
+
+    // Valid USB (not charging) lifts the boot cap entirely.
+    in.has_5v = true;
+    in.charging = false;
+    d = gov.step100ms(in);
+    assert(d.safe_ceiling == PerfTier::P3_Turbo);
+}
+
 int main() {
     test_opp_table_and_vddd();
     test_supply_mode_hysteresis();
@@ -307,5 +334,6 @@ int main() {
     test_brownout_lock_and_usb_recovery();
     test_eco_and_max_modes();
     test_usb_charging_caps_to_p1();
+    test_boot_battery_sag_and_cap();
     return 0;
 }

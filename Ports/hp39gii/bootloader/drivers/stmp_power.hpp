@@ -24,7 +24,13 @@ public:
     static void enterStandby();
     static void requestWakeFromStandby();
     static bool isInStandby();
-    static void powerOff();
+    static bool powerOff();
+    static bool emergencyPowerOff();
+    static bool isShuttingDown();
+    static void noteFirstSystemFrame();
+    static void noteBootLoad();
+    static bool canUnlockBoot();
+    static bool needsDisplayThrottle();
 
     static PowerPerfLevel_t getProfile();
     static uint32_t getVdddTargetMv();

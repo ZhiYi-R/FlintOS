@@ -457,6 +457,8 @@ struct CalcState {
     uint32_t last_sec;
     uint32_t last_hm;
     uint32_t last_batt_dv;
+    uint32_t last_service_ms;
+    bool last_clock_session;
     uint32_t last_busy_ms;
     uint8_t busy_anim;
 
@@ -482,7 +484,8 @@ struct CalcState {
     CalcInputContext input_context() const noexcept;
     CalcStepResult dispatch(const flint::input::CalcEvent &ev);
     uint16_t poll_engine();
-    CalcStepResult tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby = nullptr);
+    CalcStepResult tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby = nullptr,
+                        bool session_clock = false);
     void save_and_cleanup(bool *vars_unsaved_out = nullptr, bool *vars_read_failed_out = nullptr,
                           bool *hist_unsaved_out = nullptr);
 };

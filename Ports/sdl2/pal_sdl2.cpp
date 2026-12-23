@@ -886,8 +886,9 @@ void reboot() {
     s_quit.store(true, std::memory_order_release);
 }
 
-void power_off() {
+bool power_off() {
     s_quit.store(true, std::memory_order_release);
+    return true;
 }
 
 bool standby() { return false; }

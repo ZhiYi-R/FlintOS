@@ -246,12 +246,23 @@ int _wait_r(struct _reent *pReent, int *wstat) {
 }
 
 int _gettimeofday_r(struct _reent *pReent, struct timeval *__tp, void *__tzp) {
-    (void)pReent;
     (void)__tzp;
-    if (__tp != NULL) {
-        __tp->tv_sec = static_cast<time_t>(ll_rtc_get_sec());
-        __tp->tv_usec = static_cast<suseconds_t>(ll_get_time_us() % 1000000U);
+    if (__tp == NULL) {
+        return 0;
     }
+    const uint32_t rtc = ll_rtc_get_sec();
+    if (rtc == UINT32_MAX) {
+        // RTC held invalid during boot repair: never publish the sentinel as
+        // a wall-clock date. Report on the caller's own reent context only.
+        if (pReent != NULL) {
+            pReent->_errno = EIO;
+        } else {
+            errno = EIO;
+        }
+        return -1;
+    }
+    __tp->tv_sec = static_cast<time_t>(rtc);
+    __tp->tv_usec = static_cast<suseconds_t>(ll_get_time_us() % 1000000U);
     return 0;
 }
 

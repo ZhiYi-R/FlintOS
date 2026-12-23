@@ -85,6 +85,12 @@ inline constexpr PerfTier min_tier(PerfTier a, PerfTier b) noexcept {
     return (static_cast<uint8_t>(a) < static_cast<uint8_t>(b)) ? a : b;
 }
 
+// Early-boot battery sag detector: a loaded rail >=64 mV below open-circuit
+// voltage indicates high battery ESR (aging cell / poor contact).
+inline constexpr bool boot_battery_sag(uint32_t ocv, uint32_t load) noexcept {
+    return load >= 400u && ocv >= load && ocv - load >= 64u;
+}
+
 /**
  * Select STMP3770 Mode 1 VDDD supply topology (Table 1111, p. 866-867).
  * With ±15 mV hysteresis around (target_vddd_mv + 100 mV):
@@ -120,6 +126,7 @@ struct GovernorInput {
     bool interactive_pulse = false;
     bool bo_occurred = false;
     bool bo_cooldown_active = false;
+    PerfTier boot_battery_cap = PerfTier::P3_Turbo;
 };
 
 struct GovernorDecision {
@@ -456,6 +463,10 @@ private:
         // HP 39GII USB charging safety cap: keep system at Eco (P1) while charging.
         if (in.charging) {
             cap = PerfTier::P1_Cruise;
+        }
+        // Early-boot battery sag cap: latched by Power::noteBootLoad, battery only.
+        if (!in.has_5v) {
+            cap = min_tier(cap, in.boot_battery_cap);
         }
         safe_ceiling_ = cap;
     }

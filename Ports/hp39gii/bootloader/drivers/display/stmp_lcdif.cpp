@@ -5,6 +5,8 @@
 
 #include "stmp_lcdif.hpp"
 #include "stmp_board.hpp"
+#include "stmp_clkctrl.hpp"
+#include "stmp_power.hpp"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -201,6 +203,9 @@ inline void Lcdif::DMAChainsInit() {
 }
 
 static void LCDIF_RecoverStall() {
+    // Single accounting point for every DMA-timeout/stall recovery so a
+    // flushed frame is never declared clean after a recovered hang.
+    Lcdif::noteError();
     LCDIF_ResetDMAChannel();
     reg::LCDIF_CTRL::clr(reg::LCDIF_CTRL_::RUN::mask);
     reg::LCDIF_CTRL1::set(reg::LCDIF_CTRL1_::FIFO_CLEAR::mask);
@@ -214,13 +219,59 @@ static void LCDIF_RecoverStall() {
 
 static bool LCDIF_WaitIdleFast() {
     uint32_t start = reg::DIGCTL_MICROSECONDS::rd();
+    uint32_t polls = 1000000u;
     while (!LCDIF_checkDMAFin() || !LCDIF_checkSendFinish()) {
-        if (static_cast<uint32_t>(reg::DIGCTL_MICROSECONDS::rd() - start) >= (LCDIF_DMA_TIMEOUT_MS * 1000u)) {
+        if (--polls == 0u ||
+            static_cast<uint32_t>(reg::DIGCTL_MICROSECONDS::rd() - start) >= (LCDIF_DMA_TIMEOUT_MS * 1000u)) {
             LCDIF_RecoverStall();
             return false;
         }
     }
     return true;
+}
+
+// RAII display-throttle scope for large flush windows: while held, the CPU
+// divider floor is raised so panel+DMA activity cannot starve a weak battery.
+// notePaced() keeps the floor raised (and restores it on scope exit) when a
+// live brownout is seen mid-frame even though the entry check did not fire.
+class LcdifDisplayThrottle {
+public:
+    explicit LcdifDisplayThrottle(uint32_t rows) {
+        if (rows >= 16u && Power::needsDisplayThrottle()) {
+            Clk::setDisplayFloor(3u);
+            raised_ = true;
+        }
+    }
+    ~LcdifDisplayThrottle() {
+        if (raised_) {
+            Clk::setDisplayFloor(1u);
+        }
+    }
+    LcdifDisplayThrottle(const LcdifDisplayThrottle &) = delete;
+    LcdifDisplayThrottle &operator=(const LcdifDisplayThrottle &) = delete;
+    void notePaced() { raised_ = true; }
+private:
+    bool raised_ = false;
+};
+
+static void lcdif_bo_pace_if_needed(LcdifDisplayThrottle *throttle) {
+    if (Power::hasExternal5V()) {
+        return;
+    }
+    constexpr uint32_t kBoMask = reg::POWER_STS_::VDDD_BO::mask |
+                                 reg::POWER_STS_::VDDA_BO::mask |
+                                 reg::POWER_STS_::VDDIO_BO::mask |
+                                 reg::POWER_STS_::BATT_BO::mask;
+    if ((reg::POWER_STS::rd() & kBoMask) == 0u) {
+        return;
+    }
+    Clk::setDisplayFloor(4u);
+    throttle->notePaced();
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        vTaskDelay(pdMS_TO_TICKS(1));
+    } else {
+        portDelayus(200);
+    }
 }
 
 static void LCDIF_StartDAT_Async(uint8_t *dat, uint32_t len) {
@@ -241,8 +292,11 @@ static void LCDIF_WriteCMD(uint8_t *dat, uint32_t len) {
         return;
     }
 
-    driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 
     chains_wr.DMA_Command = reg::APBH_CHn_CMD_::COMMAND::val(reg::APBH_CHn_CMD_sym::COMMAND__DMA_READ);
     chains_wr.PioWord.B.DATA_SELECT = 0; // 0:command mode   1:data mode
@@ -255,8 +309,11 @@ static void LCDIF_WriteCMD(uint8_t *dat, uint32_t len) {
     reg::APBH_CHn_NXTCMDAR::B(0).CMD_ADDR = reinterpret_cast<uint32_t>(&chains_wr);
     reg::APBH_CHn_SEMA::B(0).INCREMENT_SEMA = 1;
 
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 }
 
 static void LCDIF_WriteDAT(uint8_t *dat, uint32_t len) {
@@ -264,8 +321,11 @@ static void LCDIF_WriteDAT(uint8_t *dat, uint32_t len) {
         return;
     }
 
-    driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 
     chains_wr.DMA_Command = reg::APBH_CHn_CMD_::COMMAND::val(reg::APBH_CHn_CMD_sym::COMMAND__DMA_READ);
     chains_wr.PioWord.B.DATA_SELECT = 1; // 0:command mode   1:data mode
@@ -278,8 +338,11 @@ static void LCDIF_WriteDAT(uint8_t *dat, uint32_t len) {
     reg::APBH_CHn_NXTCMDAR::B(0).CMD_ADDR = reinterpret_cast<uint32_t>(&chains_wr);
     reg::APBH_CHn_SEMA::B(0).INCREMENT_SEMA = 1;
 
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkSendFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 }
 
 static void LCDIF_ReadDAT(uint8_t *dat, uint32_t len) {
@@ -287,8 +350,11 @@ static void LCDIF_ReadDAT(uint8_t *dat, uint32_t len) {
         return;
     }
 
-    driverWaitTrueF(LCDIF_checkReceiveFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkReceiveFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 
     chains_wr.DMA_Command = reg::APBH_CHn_CMD_::COMMAND::val(reg::APBH_CHn_CMD_sym::COMMAND__DMA_WRITE);
     chains_wr.PioWord.B.DATA_SELECT = 1; // 0:command mode   1:data mode
@@ -301,8 +367,11 @@ static void LCDIF_ReadDAT(uint8_t *dat, uint32_t len) {
     reg::APBH_CHn_NXTCMDAR::B(0).CMD_ADDR = reinterpret_cast<uint32_t>(&chains_wr);
     reg::APBH_CHn_SEMA::B(0).INCREMENT_SEMA = 1;
 
-    driverWaitTrueF(LCDIF_checkReceiveFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
-    driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS));
+    if (driverWaitTrueF(LCDIF_checkReceiveFinish, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS)) ||
+        driverWaitTrueF(LCDIF_checkDMAFin, pdMS_TO_TICKS(LCDIF_DMA_TIMEOUT_MS))) {
+        LCDIF_RecoverStall();
+        return;
+    }
 }
 
 static void LCDIF_CMD8(uint8_t x) {
@@ -464,6 +533,7 @@ void Lcdif::flushAreaBuf(uint32_t x_start, uint32_t y_start, uint32_t x_end, uin
     LCDIF_CMD8(0x2A);
     LCDIF_DAT32(BigEnd16(xstart / 3u) | (BigEnd16(xend / 3u) << 16));
 
+    LcdifDisplayThrottle display_throttle(yend - ystart + 1u);
     uint32_t p = 0;
     lineBuffer[sizeof(lineBuffer) - 1u] = 0x5Au;
     for (uint32_t line_i = ystart; line_i <= yend; line_i++) {
@@ -477,10 +547,12 @@ void Lcdif::flushAreaBuf(uint32_t x_start, uint32_t y_start, uint32_t x_end, uin
         memcpy(&lineBuffer[x_off], &buf[p], width);
         p += width;
 
+        lcdif_bo_pace_if_needed(&display_throttle);
         LCDIF_CMD8(0x2C);
         LCDIF_WriteDAT(lineBuffer, tx_len);
     }
     if (lineBuffer[sizeof(lineBuffer) - 1u] != 0x5Au) {
+        noteError();
         INFO("LineBuffer Error.\n");
     }
 }
@@ -503,6 +575,7 @@ void Lcdif::fillArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_
     LCDIF_CMD8(0x2A);
     LCDIF_DAT32(BigEnd16(x_start / 3u) | (BigEnd16(x_end / 3u) << 16));
 
+    LcdifDisplayThrottle display_throttle(yend - ystart + 1u);
     memset(&lineBuffer[x_off], color, width);
     for (uint32_t line_i = ystart; line_i <= yend; line_i++) {
         LCDIF_CMD8(0x2B);
@@ -514,6 +587,7 @@ void Lcdif::fillArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_
             memset(&lineBuffer[x_off], color, width);
         }
 
+        lcdif_bo_pace_if_needed(&display_throttle);
         LCDIF_CMD8(0x2C);
         LCDIF_WriteDAT(lineBuffer, tx_len);
     }
@@ -594,6 +668,7 @@ Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
     LCDIF_DAT32(BigEnd16(ystart) | (BigEnd16(yend) << 16));
     LCDIF_CMD8(0x2C);
 
+    LcdifDisplayThrottle display_throttle(yend - ystart + 1u);
     uint32_t cur = 0u;
     bool dma_inflight = false;
     lineBuffers[0][sizeof(lineBuffers[0]) - 1u] = 0x5Au;
@@ -645,24 +720,24 @@ Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
 
         if (dma_inflight) {
             if (!LCDIF_WaitIdleFast()) {
-                errCnt = errCnt + 1u;
+                // RecoverStall already counted the stall; just drop the frame.
                 dma_inflight = false;
                 break;
             }
         }
+        lcdif_bo_pace_if_needed(&display_throttle);
         LCDIF_StartDAT_Async(lineBuffers[cur], row_bytes);
         dma_inflight = true;
         cur ^= 1u;
     }
 
     if (dma_inflight) {
-        if (!LCDIF_WaitIdleFast()) {
-            errCnt = errCnt + 1u;
-        }
+        (void)LCDIF_WaitIdleFast();
     }
 
     if (lineBuffers[0][sizeof(lineBuffers[0]) - 1u] != 0x5Au ||
         lineBuffers[1][sizeof(lineBuffers[1]) - 1u] != 0x5Au) {
+        noteError();
         INFO("LineBuffer Error.\n");
     }
 }

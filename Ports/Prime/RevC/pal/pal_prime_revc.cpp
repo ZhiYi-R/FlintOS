@@ -642,9 +642,10 @@ void reboot() {
     (void)prime_revc::nand::sync();
     prime_revc::board::reboot();
 }
-void power_off() {
+bool power_off() {
     (void)prime_revc::nand::sync();
     prime_revc::board::power_off();
+    return true;  // unreachable: board::power_off() is [[noreturn]]
 }
 
 bool standby() {

@@ -5407,6 +5407,8 @@ CalcState::CalcState()
       last_sec(0U),
       last_hm(0xFFFFFFFFU),
       last_batt_dv(0xFFFFFFFFU),
+      last_service_ms(0U),
+      last_clock_session(false),
       last_busy_ms(0U),
       busy_anim(0U),
       toast_until_ms(0U),
@@ -5471,6 +5473,7 @@ bool CalcState::start_engine() {
     }
     last_blink_ms = flint::pal::os::ticks_ms();
     last_busy_ms = last_blink_ms;
+    last_service_ms = last_blink_ms;
     return true;
 }
 
@@ -5789,7 +5792,8 @@ uint16_t CalcState::poll_engine() {
     return res.effects;
 }
 
-CalcStepResult CalcState::tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby) {
+CalcStepResult CalcState::tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby,
+                               bool session_clock) {
     (void)woke_from_standby;
     CalcStepResult res{};
     if (toast_until_ms != 0U && static_cast<int32_t>(now_ms - toast_until_ms) >= 0) {
@@ -5811,18 +5815,26 @@ CalcStepResult CalcState::tick(uint32_t now_ms, uint32_t rtc_sec, bool *woke_fro
         cursor_visible = !cursor_visible;
         dirty_mask |= CALC_DIRTY_ED;
     }
-    if (rtc_sec != last_sec) {
+    /* Two independent 1 Hz events: auto-off service runs on OS time so a dead
+       RTC cannot stall it; top-bar redraw follows displayed clock/battery. */
+    const bool service_due = (now_ms - last_service_ms) >= 1000U;
+    if (service_due) {
+        last_service_ms = now_ms;
+        res.check_auto_off = !engine.isBusy();
+    }
+    if (service_due || rtc_sec != last_sec || session_clock != last_clock_session) {
         last_sec = rtc_sec;
-        if (!engine.isBusy()) res.check_auto_off = true;
+        last_clock_session = session_clock;
         if (mode == MODE_CALC) {
-            const uint32_t cur_hm = (rtc_sec / 60U) % 1440U;
+            const uint32_t cur_key = ((rtc_sec / 60U) % 1440U) |
+                                     (session_clock ? 0x80000000U : 0U);
             uint32_t cur_dv = 0U;
             if constexpr (flint::pal::caps().has_battery) {
                 const auto batt = flint::pal::power::battery_status();
                 cur_dv = batt.external_power ? 0U : (batt.mv / 100U);
             }
-            if (cur_hm != last_hm || cur_dv != last_batt_dv) {
-                last_hm = cur_hm;
+            if (cur_key != last_hm || cur_dv != last_batt_dv) {
+                last_hm = cur_key;
                 last_batt_dv = cur_dv;
                 dirty_mask |= CALC_DIRTY_TOP;
             }

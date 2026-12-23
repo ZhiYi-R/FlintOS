@@ -116,7 +116,9 @@ void arm_do_swi(uint32_t *pRegFrame) {
             pRegFrame[0 + 2] = portBoardGetTime_us();
             break;
         case LL_FAST_SWI_GET_TIME_MS:
-            pRegFrame[0 + 2] = portBoardGetTime_ms();
+            // RTOS tick (TIMROT 1 kHz), not RTC_MILLISECONDS: guest timing must
+            // not depend on the RTC crystal state being repaired.
+            pRegFrame[0 + 2] = xTaskGetTickCountFromISR() * portTICK_PERIOD_MS;
             break;
         case LL_FAST_SWI_VM_SLEEP_MS:
             vTaskDelayInSWI(pdMS_TO_TICKS(pRegFrame[0 + 2]));

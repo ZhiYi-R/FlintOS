@@ -21,6 +21,7 @@
 #include "interrupt_up.h"
 #include "hw_irq.h"
 #include "debug.h"
+#include "SystemConfig.h"
 
 #ifndef CONFIG_ENABLE_USB_CHARGING
 #define CONFIG_ENABLE_USB_CHARGING 0
@@ -55,8 +56,10 @@ constexpr uint32_t kPowerVddaTrgVal = (kPowerVddaTargetMv - 1500u) / 25u;
 constexpr uint32_t kPowerVddioTrgVal = (kPowerVddioTargetMv - 2800u) / 25u;
 
 constexpr uint32_t kPowerBattPresentMinMv = 400u;
+constexpr uint32_t kPowerBattBootCutoffMv = 860u;   // dead-battery clean power-off threshold
 constexpr uint32_t kPowerBattCriticalMv = 900u;
 constexpr uint32_t kPowerBattBoShutdownMv = 1000u;
+constexpr uint32_t kPowerBattHighEsrSagMv = 64u;    // loaded sag vs boot OCV -> weak pack
 constexpr uint8_t  kPowerBoCooldownTicks = 50u; // 50 * 100 ms = 5 s
 
 #if CONFIG_ENABLE_USB_CHARGING
@@ -117,6 +120,12 @@ uint8_t g_pwr_bo_recent_events = 0u;
 uint8_t g_pwr_crit_bo_streak = 0u;
 volatile bool g_in_standby = false;
 volatile bool g_standby_abort = false;
+volatile bool g_shutting_down = false;
+uint32_t g_boot_ocv_mv = 0u;
+bool g_boot_high_esr = false;
+PerfTier g_boot_battery_cap = PerfTier::P3_Turbo;
+bool g_boot_complete = false;
+volatile bool g_system_first_frame = false;
 
 uint32_t __attribute__((target("arm"), noinline)) power_irq_save() {
     uint32_t cpsr;
@@ -152,19 +161,38 @@ uint32_t __attribute__((target("arm"), noinline)) power_read_cpsr() {
     return cpsr;
 }
 
-void __attribute__((target("arm"), noinline)) power_disable_irqs() {
+uint32_t __attribute__((target("arm"), noinline)) power_disable_irqs() {
     uint32_t cpsr;
+    uint32_t masked;
     __asm volatile(
         "mrs %0, cpsr\n\t"
-        "orr %0, %0, #0xC0\n\t"
+        "mov %1, %0\n\t"
+        "orr %1, %1, #0xC0\n\t"
+        "msr cpsr_c, %1\n\t"
+        : "=&r"(cpsr), "=&r"(masked)
+        :
+        : "memory"
+    );
+    return cpsr;
+}
+
+void __attribute__((target("arm"), noinline)) power_restore_irq_fiq(uint32_t saved_cpsr) {
+    uint32_t cur;
+    __asm volatile(
+        "mrs %0, cpsr\n\t"
+        "bic %0, %0, #0xC0\n\t"
+        "and %1, %1, #0xC0\n\t"
+        "orr %0, %0, %1\n\t"
         "msr cpsr_c, %0\n\t"
-        : "=&r"(cpsr)
+        : "=&r"(cur), "+r"(saved_cpsr)
         :
         : "memory"
     );
 }
 
-void power_safe_ftl_sync() {
+// Returns true only when FTL::sync() actually ran and succeeded in a safe
+// task context. Standby ignores the result; the user power-off path requires it.
+bool power_safe_ftl_sync() {
     uint32_t cpsr = power_read_cpsr();
     uint32_t mode = cpsr & 0x1Fu;
     bool irq_enabled = ((cpsr & 0x80u) == 0u);
@@ -178,9 +206,10 @@ void power_safe_ftl_sync() {
         if (name != nullptr &&
             strcmp(name, "FTL Svc") != 0 &&
             strcmp(name, "MTD Svc") != 0) {
-            (void)Ftl::sync();
+            return Ftl::sync() == 0;
         }
     }
+    return false;
 }
 
 void power_safe_lcd_sleep(bool sleep) {
@@ -199,23 +228,107 @@ void power_safe_lcd_sleep(bool sleep) {
     }
 }
 
-[[noreturn]] void power_do_battery_poweroff() {
+// Raw USB-present check that never touches the USB stack: safe during early
+// boot before the USB driver exists. Vetoes every power-cut attempt.
+bool power_raw_has_usb() {
+    return (reg::POWER_STS::rd() &
+            (reg::POWER_STS_::VBUSVALID::mask |
+             reg::POWER_STS_::VBUSVALID_STATUS::mask |
+             reg::POWER_STS_::VDD5V_GT_VDDIO::mask)) != 0u;
+}
+
+// Physical ON key: Bank0 Pin14, active high (same tap as Keyboard::scan).
+bool power_on_pressed() {
+    return ((reg::PINCTRL_DIN0::rd() >> 14u) & 1u) != 0u;
+}
+
+// Successful PWD never returns; there is no software acknowledgement. Each
+// attempt re-verifies USB (and ON for user requests) because rails can change
+// during the bounded rail-fall wait. Runs with IRQ+FIQ masked: MMIO only.
+// Every return means the cut did not happen.
+__attribute__((target("arm"), noinline)) void power_try_cut(bool user) {
+    if (reg::POWER_CTRL::rd() & reg::POWER_CTRL_::CLKGATE::mask) {
+        reg::POWER_CTRL::clr(reg::POWER_CTRL_::CLKGATE::mask);
+    }
+    for (unsigned attempt = 0u; attempt < 4u; ++attempt) {
+        if (power_raw_has_usb()) {
+            return;
+        }
+        if (user && power_on_pressed()) {
+            return;
+        }
+        // Single atomic 32-bit write: UNLOCK=0x3E77 and PWD=1 (PWD_OFF stays 0).
+        reg::POWER_RESET::wr(
+            reg::POWER_RESET_::UNLOCK::val(reg::POWER_RESET_sym::UNLOCK__KEY) |
+            reg::POWER_RESET_::PWD::mask);
+        __asm volatile("mcr p15, 0, %0, c7, c10, 4" :: "r"(0u) : "memory");
+        const uint32_t start = reg::DIGCTL_MICROSECONDS::rd();
+        for (unsigned n = 0u; n < 1000000u; ++n) {
+            if (static_cast<uint32_t>(reg::DIGCTL_MICROSECONDS::rd() - start) >= 50000u) {
+                break;
+            }
+        }
+    }
+}
+
+// Battery power-off sequence. Always returns false when it returns at all:
+// success never returns, and a vetoed/failed cut must not be reported as a
+// completed shutdown. The shutdown latch keeps governor/LCD/charger service
+// from running during the cut window.
+bool power_do_battery_poweroff(bool user) {
+    // Raw USB veto before any latch/setup; power_try_cut rechecks per attempt.
+    if (power_raw_has_usb()) {
+        return false;
+    }
+    uint32_t irq_state = power_irq_save();
+    if (g_shutting_down) {
+        power_irq_restore(irq_state);
+        return false;
+    }
+    g_shutting_down = true;
+    power_irq_restore(irq_state);
+
     reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
     g_chargeEnable = false;
+    Clk::setShutdownFloor(CPU_DIVIDE_PWRSAVE);
 
-    power_safe_lcd_sleep(true);
-    power_safe_ftl_sync();
-    Rtc::syncBeforePowerOff();
-    power_disable_irqs();
-
-    // Single atomic 32-bit write with UNLOCK=0x3E77 and PWD=1 (PWD_OFF MUST remain 0!).
-    reg::POWER_RESET::wr(
-        reg::POWER_RESET_::UNLOCK::val(reg::POWER_RESET_sym::UNLOCK__KEY) |
-        reg::POWER_RESET_::PWD::mask);
-
-    for (;;) {
-        __asm volatile("nop");
+    bool lcd_blanked = false;
+    // Emergency still attempts the FTL sync (best-effort, result ignored);
+    // the user path requires it to have actually succeeded.
+    const bool synced = power_safe_ftl_sync();
+    if (!user || synced) {
+        Rtc::preparePowerOff(user);
+        bool keys_ok = true;
+        if (user) {
+            // Require 6 consecutive released samples (~30 ms) after the
+            // flash/RTC barriers; a held ON key cancels without cutting.
+            unsigned up = 0u;
+            for (unsigned i = 0u; i < 100u; ++i) {
+                up = power_on_pressed() ? 0u : up + 1u;
+                if (up == 6u) {
+                    break;
+                }
+                vTaskDelay(pdMS_TO_TICKS(5));
+            }
+            keys_ok = (up == 6u);
+        }
+        if (keys_ok) {
+            power_safe_lcd_sleep(true);
+            lcd_blanked = true;
+            irq_state = power_disable_irqs();
+            power_try_cut(user);
+            power_restore_irq_fiq(irq_state);
+        }
     }
+
+    if (lcd_blanked) {
+        power_safe_lcd_sleep(false);
+    }
+    Clk::setShutdownFloor(1u);
+    irq_state = power_irq_save();
+    g_shutting_down = false;
+    power_irq_restore(irq_state);
+    return false;
 }
 
 uint32_t power_calc_dcfuncv(uint32_t v_num1_mv, uint32_t v_num2_mv,
@@ -274,18 +387,18 @@ void power_apply_supply_mode(SupplyMode mode) {
         reg::POWER_VDDDCTRL::B().DISABLE_STEPPING = 1;
         if (!::g_chargeEnable) {
             reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
-            reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+            reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
         }
     } else if (mode == SupplyMode::BattLinReg) {
         // Table 1111 Mode 1 rule: when BATT > VDDD+100mV, drop via battery linear regulator.
-        reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+        reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
         reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
         reg::POWER_VDDDCTRL::B().LINREG_OFFSET = 0;
         reg::POWER_VDDDCTRL::B().LINREG_FROM_BATT = 1;
         reg::POWER_VDDDCTRL::B().DISABLE_STEPPING = 1;
         reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
     } else {
-        reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+        reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
         reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
         reg::POWER_VDDDCTRL::B().LINREG_OFFSET = 2;
         reg::POWER_VDDDCTRL::B().LINREG_FROM_BATT = 0;
@@ -408,6 +521,13 @@ void power_arm_healthy_bo_irqs(bool has_5v, uint32_t batt_mv) {
     }
 }
 
+// True when the CPU divider verifiably sits at or above the OPP floor and the
+// clock reference finished switching. Rail lowers may only happen then.
+bool power_cpu_div_floor_ok(uint32_t min_div) {
+    return reg::CLKCTRL_CPU::B().DIV_CPU >= min_div &&
+           reg::CLKCTRL_CPU::B().BUSY_REF_CPU == 0u;
+}
+
 bool power_apply_tier_hw(PerfTier next, uint32_t target_mv, SupplyMode supply_mode,
                           bool update_clock) {
     if (!update_clock) {
@@ -422,40 +542,64 @@ bool power_apply_tier_hw(PerfTier next, uint32_t target_mv, SupplyMode supply_mo
     const auto &opp = opp_for(next);
 
     if (next == cur) {
-        Clk::setCPUFracDivider(opp.cpu_frac);
+        if (!Clk::setCPUFracDivider(opp.cpu_frac)) {
+            return false; // clock unverified on XTAL: leave rails untouched
+        }
         Clk::setPowerFloor(opp.div_floor);
         bool vddd_or_supply_changed = (target_mv != g_pwr_vddd_target_mv) ||
                                       (supply_mode != g_pwr_supply_mode);
-        if (vddd_or_supply_changed) {
+        // A same-tier rail lower (e.g. USB->battery VDDD) is only safe once
+        // the CPU divider verifiably sits at the OPP floor.
+        if (vddd_or_supply_changed &&
+            (target_mv >= g_pwr_vddd_target_mv ||
+             power_cpu_div_floor_ok(opp.div_floor))) {
             power_set_vddd_and_dcfuncv(target_mv, supply_mode);
+        } else {
+            vddd_or_supply_changed = false;
         }
         g_governor.sync_applied_tier(next, g_pwr_supply_mode);
         return vddd_or_supply_changed;
     }
 
     if (static_cast<uint8_t>(next) < static_cast<uint8_t>(cur)) {
-        // Downgrade: reduce clock frequency first, then lower VDDD.
+        // Downgrade: verify the slower clock before lowering VDDD.
         Clk::setPowerFloor(opp.div_floor);
-        Clk::setCPUFracDivider(opp.cpu_frac);
+        if (!Clk::setCPUFracDivider(opp.cpu_frac)) {
+            return false;
+        }
+        if (!power_cpu_div_floor_ok(opp.div_floor)) {
+            return false; // divider never reached the floor: keep the rail up
+        }
         power_set_vddd_and_dcfuncv(target_mv, supply_mode);
         g_pwr_profile = power_tier_to_legacy(next);
         g_governor.sync_applied_tier(next, g_pwr_supply_mode);
         return true;
     }
 
-    // Upgrade: raise VDDD first, wait for rail settle, verify no BO, then raise clock.
+    // Upgrade: raise VDDD first, wait for rail settle, verify no BO (live
+    // status plus any IRQ that fired during the raise), then raise clock.
     const uint32_t prev_mv = g_pwr_vddd_target_mv;
     const SupplyMode prev_supply = g_pwr_supply_mode;
+    const uint32_t bo_seq_snap = g_pwr_bo_seq;
     power_set_vddd_and_dcfuncv(target_mv, supply_mode);
     portDelayus(200);
-    if ((reg::POWER_STS::B().VDDD_BO != 0u) || (reg::POWER_STS::B().VDDIO_BO != 0u)) {
+    const uint32_t sts = reg::POWER_STS::rd();
+    if (((sts & (reg::POWER_STS_::VDDD_BO::mask | reg::POWER_STS_::VDDIO_BO::mask)) != 0u) ||
+        (!power_has_valid_5v() && (sts & reg::POWER_STS_::BATT_BO::mask) != 0u) ||
+        (g_pwr_bo_seq != bo_seq_snap)) {
         g_bo_clamped_cnt = (g_bo_clamped_cnt < 255u) ? static_cast<uint8_t>(g_bo_clamped_cnt + 1u) : 255u;
         power_set_vddd_and_dcfuncv(prev_mv, prev_supply);
         g_governor.sync_applied_tier(cur, g_pwr_supply_mode);
         return false;
     }
 
-    Clk::setCPUFracDivider(opp.cpu_frac);
+    if (!Clk::setCPUFracDivider(opp.cpu_frac)) {
+        // Clock switch failed: keep the raised rail. A failed transition
+        // cannot prove the hardware stayed on XTAL, so dropping VDDD now
+        // could brownout whatever clock state actually resulted.
+        g_governor.sync_applied_tier(cur, g_pwr_supply_mode);
+        return false;
+    }
     Clk::setPowerFloor(opp.div_floor);
     g_pwr_profile = power_tier_to_legacy(next);
     g_governor.sync_applied_tier(next, g_pwr_supply_mode);
@@ -476,16 +620,14 @@ void power_align_5v_polarities() {
     }
 }
 
-void power_handle_bo_irq(uint32_t irq_mask, uint32_t en_mask, uint32_t sts_mask,
+void power_handle_bo_irq(uint32_t irq_mask, uint32_t en_mask,
                          volatile uint32_t *cnt) {
     *cnt = *cnt + 1u;
     Clk::brownoutThrottleIsr();
     g_pwr_bo_seq = g_pwr_bo_seq + 1u;
-    uint32_t clr = irq_mask;
-    if ((reg::POWER_STS::rd() & sts_mask) != 0u) {
-        clr |= en_mask;
-    }
-    reg::POWER_CTRL::clr(clr);
+    // Unconditionally mask this BO IRQ until the service100ms cooldown
+    // re-arms healthy rails; a transient level check can miss re-triggers.
+    reg::POWER_CTRL::clr(irq_mask | en_mask);
 }
 } // namespace
 
@@ -503,7 +645,7 @@ static void power_ack_5v_irqs(uint32_t ctrl) {
             reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
             g_chargeEnable = false;
             reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
-            reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+            reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
             Clk::setBrownoutFloorIsr(2u);
         }
         g_pwr_5v_change_pending = 1u;
@@ -528,6 +670,9 @@ static void power_ack_5v_irqs(uint32_t ctrl) {
 }
 
 void Power::chargeEnable(bool enable) {
+    if (g_shutting_down) {
+        return;
+    }
 #if CONFIG_ENABLE_USB_CHARGING
     bool has_5v = power_has_valid_5v();
 
@@ -556,7 +701,7 @@ void Power::chargeEnable(bool enable) {
         reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
         reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
         reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
-        reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+        reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
         reg::POWER_CHARGE::clr(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
         g_chargeEnable = true;
         g_mode_dirty = 1u;
@@ -569,7 +714,7 @@ void Power::chargeEnable(bool enable) {
             reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 1;
             reg::POWER_VDDACTRL::B().ENABLE_LINREG = 1;
             reg::POWER_VDDDCTRL::B().DISABLE_FET = 1;
-            reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+            reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
         }
     }
 #else
@@ -624,7 +769,7 @@ void Power::enterStandby() {
     g_standby_abort = false;
     g_in_standby = true;
 
-    power_safe_ftl_sync();
+    power_safe_ftl_sync(); // result ignored in standby; user path requires it
     const int saved_mode = Power::getMode();
     const int saved_slow = Clk::getSlowMode();
 
@@ -650,8 +795,13 @@ void Power::enterStandby() {
         if (!power_has_valid_5v()) {
             no_5v_streak++;
             if (no_5v_streak >= 3u) {
-                g_in_standby = false;
-                power_do_battery_poweroff();
+                // Reset at threshold so a vetoed emergency cut cannot retrigger
+                // on every subsequent single sample; it breaks out anyway.
+                no_5v_streak = 0u;
+                // Emergency cut: only returns if it failed or USB came back;
+                // either way fall through to the standby wake/restore tail.
+                (void)Power::emergencyPowerOff();
+                break;
             }
         } else {
             no_5v_streak = 0u;
@@ -679,12 +829,80 @@ void Power::enterStandby() {
     g_in_standby = false;
 }
 
-void Power::powerOff() {
+bool Power::powerOff() {
     if (power_has_valid_5v()) {
         Power::enterStandby();
+        return true; // woke from (or completed) valid-USB standby
+    }
+    return power_do_battery_poweroff(true);
+}
+
+bool Power::emergencyPowerOff() {
+    // Never cut the USB rail: critical-shutdown callers only reach this on
+    // battery, and a late 5V return must abort instead of dropping the system.
+    if (power_has_valid_5v()) {
+        return false;
+    }
+    return power_do_battery_poweroff(false);
+}
+
+bool Power::isShuttingDown() {
+    return g_shutting_down;
+}
+
+void Power::noteFirstSystemFrame() {
+    g_system_first_frame = true;
+}
+
+void Power::noteBootLoad() {
+    if (power_has_valid_5v()) {
+        g_boot_ocv_mv = 0u;
         return;
     }
-    power_do_battery_poweroff();
+    (void)Lradc::convCh(7, 4);
+    portDelayus(50);
+    const uint32_t loaded_mv = Board::getBatteryVoltage_mv();
+    g_latest_batt_mv = loaded_mv;
+    if (flint::power::boot_battery_sag(g_boot_ocv_mv, loaded_mv)) {
+        g_boot_high_esr = true;
+    }
+    if (g_pwr_bo_seq != 0u ||
+        (g_boot_high_esr && loaded_mv < TurboGovernor::kBattDownMidMv)) {
+        g_boot_battery_cap =
+            flint::power::min_tier(g_boot_battery_cap, PerfTier::P1_Cruise);
+    } else if (g_boot_high_esr) {
+        g_boot_battery_cap =
+            flint::power::min_tier(g_boot_battery_cap, PerfTier::P2_Interactive);
+    }
+}
+
+bool Power::canUnlockBoot() {
+    if (!g_system_first_frame || g_pwr_bo_seq != 0u ||
+        g_pwr_5v_change_pending != 0u || g_boot_high_esr || g_shutting_down) {
+        return false;
+    }
+    const uint32_t bo_mask = reg::POWER_STS_::VDDD_BO::mask |
+                             reg::POWER_STS_::VDDA_BO::mask |
+                             reg::POWER_STS_::VDDIO_BO::mask |
+                             reg::POWER_STS_::BATT_BO::mask;
+    if ((reg::POWER_STS::rd() & bo_mask) != 0u) {
+        return false;
+    }
+    if (power_has_valid_5v()) {
+        return reg::POWER_STS::B().LINREG_OK != 0u;
+    }
+    return Board::getBatteryVoltage_mv() >= 1300u;
+}
+
+bool Power::needsDisplayThrottle() {
+    if (power_has_valid_5v()) {
+        return false;
+    }
+    const uint32_t mv = Board::getBatteryVoltage_mv();
+    return g_shutting_down || g_boot_high_esr ||
+           (g_pwr_bo_seq != g_pwr_bo_seen_seq) ||
+           (mv >= TurboGovernor::kBattPresentMinMv &&
+            mv < TurboGovernor::kBattUpHighMv);
 }
 
 void Power::init() {
@@ -698,6 +916,27 @@ void Power::init() {
     portDelayus(50);
     uint32_t batt_mv = Board::getBatteryVoltage_mv();
     bool has_5v = power_has_valid_5v();
+    // Confirmed dead battery on two ADC reads with no USB: shut the charger
+    // and attempt a raw power cut before any RTOS/FTL/RTC exists. If every
+    // attempt fails, restore IRQ/FIQ and continue boot in P1.
+    if (!has_5v && batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattBootCutoffMv) {
+        (void)Lradc::convCh(7, 4);
+        portDelayus(50);
+        batt_mv = Board::getBatteryVoltage_mv();
+        has_5v = power_has_valid_5v();
+        if (!has_5v && batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattBootCutoffMv) {
+            reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
+            g_chargeEnable = false;
+            const uint32_t saved = power_disable_irqs();
+            power_try_cut(false);
+            power_restore_irq_fiq(saved);
+        }
+    }
+    g_boot_ocv_mv = has_5v ? 0u : batt_mv;
+    g_boot_high_esr = false;
+    g_boot_battery_cap = PerfTier::P3_Turbo;
+    g_boot_complete = false;
+    g_system_first_frame = false;
     g_latest_batt_mv = batt_mv;
     const PerfTier init_tier = PerfTier::P1_Cruise;
     const uint16_t init_vddd_mv = target_vddd_for(init_tier, has_5v);
@@ -725,7 +964,11 @@ void Power::init() {
     reg::POWER_5VCTRL::B().ILIMIT_EQ_ZERO = 0;
     reg::POWER_5VCTRL::B().PWDN_5VBRNOUT = 0;
 
-    reg::POWER_5VCTRL::B().ENABLE_DCDC = has_5v ? 0 : 1;
+    if (has_5v) {
+        reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
+    } else {
+        reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
+    }
 
     portDelayus(100);
 
@@ -809,10 +1052,14 @@ void Power::getBrownoutCounts(uint32_t *vddd, uint32_t *vddio,
 }
 
 void Power::completeBoot() {
-    (void)Lradc::convCh(7, 4);
-    uint32_t batt_mv = Board::getBatteryVoltage_mv();
+    if (g_shutting_down) {
+        return;
+    }
+    // Fresh loaded sample: latch the boot sag/ESR battery cap before the
+    // governor steps up or the boot clock floor is released.
+    noteBootLoad();
+    uint32_t batt_mv = g_latest_batt_mv;
     bool has_5v = power_has_valid_5v();
-    g_latest_batt_mv = batt_mv;
     power_update_batt_brownout_pwdn(has_5v, batt_mv);
 
     bool bo_happened = (g_pwr_bo_seq != g_pwr_bo_seen_seq);
@@ -830,11 +1077,26 @@ void Power::completeBoot() {
     in.compute_refs = g_compute_refs;
     in.bo_occurred = bo_happened;
     in.bo_cooldown_active = (g_pwr_bo_cooldown_100ms > 0u);
+    in.boot_battery_cap = g_boot_battery_cap;
 
     auto dec = g_governor.step100ms(in);
-    (void)power_apply_tier_hw(dec.target_tier, dec.target_vddd_mv, dec.supply_mode, true);
+    const bool applied =
+        power_apply_tier_hw(dec.target_tier, dec.target_vddd_mv, dec.supply_mode, true);
+    if (!applied && !has_5v && dec.target_tier == PerfTier::P3_Turbo) {
+        // Boot starts at P1, so a desired P3 is a distinct-tier upgrade: a
+        // false return really means the transition aborted. Latch a P2 boot
+        // cap and retry once at the governor's safe fallback (upstream
+        // protection against a weak/stalling battery rail).
+        g_boot_battery_cap =
+            flint::power::min_tier(g_boot_battery_cap, PerfTier::P2_Interactive);
+        in.boot_battery_cap = g_boot_battery_cap;
+        const auto fallback = g_governor.evaluateFastBoost(in);
+        (void)power_apply_tier_hw(fallback.target_tier, fallback.target_vddd_mv,
+                                  fallback.supply_mode, true);
+    }
     Clk::setBootFloor(1u);
     power_arm_healthy_bo_irqs(has_5v, batt_mv);
+    g_boot_complete = true;
 }
 
 void Power::setMode(int mode) {
@@ -875,6 +1137,9 @@ bool Power::onPerfHintIsr(uint32_t op) {
 }
 
 bool Power::serviceBoostNow() {
+    if (g_shutting_down || !g_boot_complete) {
+        return false; // never let a pre-boot hint unlock Turbo indirectly
+    }
     uint32_t irq_state = power_irq_save();
     bool pulse = (g_interactive_pulse != 0u);
     uint32_t refs = g_compute_refs;
@@ -898,12 +1163,16 @@ bool Power::serviceBoostNow() {
     in.interactive_pulse = pulse;
     in.bo_occurred = false;
     in.bo_cooldown_active = (g_pwr_bo_cooldown_100ms > 0u);
+    in.boot_battery_cap = g_boot_battery_cap;
 
     auto dec = g_governor.evaluateFastBoost(in);
     return power_apply_tier_hw(dec.target_tier, dec.target_vddd_mv, dec.supply_mode, true);
 }
 
 bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
+    if (g_shutting_down) {
+        return false;
+    }
     bool changed = false;
     const uint8_t busy_clamped = (busy_pct > 100u) ? 100u : static_cast<uint8_t>(busy_pct);
     g_last_busy_pct = busy_clamped;
@@ -917,13 +1186,16 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
             g_pwr_bo_recent_events = 0u;
             g_pwr_crit_bo_streak = 0u;
             g_pwr_bo_cooldown_100ms = 0u;
+            g_boot_high_esr = false;
+            g_boot_battery_cap = PerfTier::P3_Turbo;
+            g_boot_ocv_mv = 0u;
             g_latest_batt_mv = Board::getBatteryVoltage_mv();
             power_update_batt_brownout_pwdn(true, g_latest_batt_mv);
             Clk::clearBrownoutFloor();
             power_arm_healthy_bo_irqs(true, g_latest_batt_mv);
         } else {
             reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
-            reg::POWER_5VCTRL::B().ENABLE_DCDC = 1;
+            reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
             (void)Lradc::convCh(7, 2);
             g_latest_batt_mv = Board::getBatteryVoltage_mv();
             power_update_batt_brownout_pwdn(false, g_latest_batt_mv);
@@ -949,28 +1221,39 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
         changed = true;
     }
 
-    if (g_pwr_bo_cooldown_100ms > 0u) {
-        if (!has_5v) {
-            (void)Lradc::convCh(7, 1);
-            uint32_t batt_mv = Board::getBatteryVoltage_mv();
-            g_latest_batt_mv = batt_mv;
-            bool crit_batt = (reg::POWER_STS::B().BATT_BO != 0u) ||
-                             (batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattCriticalMv) ||
-                             (g_pwr_bo_recent_events >= 3u &&
-                              batt_mv >= kPowerBattPresentMinMv &&
-                              batt_mv < kPowerBattBoShutdownMv);
-            if (crit_batt) {
-                g_pwr_crit_bo_streak++;
-                if (g_pwr_crit_bo_streak >= 3u) {
-                    Power::powerOff();
-                }
-            } else {
+    // Widened critical-battery watch: also monitor while throttled below
+    // Turbo, during boot ESR sag, or while BATT_BO is live — not only inside
+    // the post-brownout cooldown window.
+    const bool monitor_crit = !has_5v &&
+        (g_pwr_bo_cooldown_100ms > 0u ||
+         g_governor.active_tier() != PerfTier::P3_Turbo ||
+         g_boot_high_esr ||
+         (reg::POWER_STS::rd() & reg::POWER_STS_::BATT_BO::mask) != 0u);
+    if (monitor_crit) {
+        (void)Lradc::convCh(7, 1);
+        uint32_t batt_mv = Board::getBatteryVoltage_mv();
+        g_latest_batt_mv = batt_mv;
+        bool crit_batt = (reg::POWER_STS::B().BATT_BO != 0u) ||
+                         (batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattCriticalMv) ||
+                         (g_pwr_bo_recent_events >= 3u &&
+                          batt_mv >= kPowerBattPresentMinMv &&
+                          batt_mv < kPowerBattBoShutdownMv);
+        if (crit_batt) {
+            g_pwr_crit_bo_streak++;
+            if (g_pwr_crit_bo_streak >= 3u) {
+                // Reset at threshold: a vetoed emergency cut must not retry on
+                // the very next 100 ms sample, only after 3 fresh crit reads.
                 g_pwr_crit_bo_streak = 0u;
+                (void)Power::emergencyPowerOff();
             }
         } else {
             g_pwr_crit_bo_streak = 0u;
         }
+    } else {
+        g_pwr_crit_bo_streak = 0u;
+    }
 
+    if (g_pwr_bo_cooldown_100ms > 0u) {
         g_pwr_bo_cooldown_100ms--;
         if (g_pwr_bo_cooldown_100ms == 0u) {
             uint32_t sts = reg::POWER_STS::rd();
@@ -1008,6 +1291,7 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
     in.interactive_pulse = pulse;
     in.bo_occurred = bo_occurred;
     in.bo_cooldown_active = (g_pwr_bo_cooldown_100ms > 0u);
+    in.boot_battery_cap = g_boot_battery_cap;
 
     auto dec = g_governor.step100ms(in);
     changed |= power_apply_tier_hw(dec.target_tier, dec.target_vddd_mv, dec.supply_mode, true);
@@ -1015,6 +1299,9 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
 }
 
 bool Power::updateForBattery(uint32_t batt_mv) {
+    if (g_shutting_down || !g_boot_complete) {
+        return false;
+    }
     bool has_5v = power_has_valid_5v();
     g_latest_batt_mv = batt_mv;
     power_update_batt_brownout_pwdn(has_5v, batt_mv);
@@ -1033,6 +1320,7 @@ bool Power::updateForBattery(uint32_t batt_mv) {
     in.compute_refs = g_compute_refs;
     in.bo_occurred = false;
     in.bo_cooldown_active = (g_pwr_bo_cooldown_100ms > 0u);
+    in.boot_battery_cap = g_boot_battery_cap;
 
     const PerfTier cur = g_governor.active_tier();
     auto dec = g_governor.evaluateFastBoost(in);
@@ -1097,28 +1385,24 @@ extern "C" void portPowerIRQ(uint32_t nirq) {
     case HW_IRQ_VDD18_BRNOUT:
         power_handle_bo_irq(reg::POWER_CTRL_::VDDA_BO_IRQ::mask,
                             reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask,
-                            reg::POWER_STS_::VDDA_BO::mask,
                             &g_pwr_vdda_bo_irq_cnt);
         break;
 
     case HW_IRQ_VDDD_BRNOUT:
         power_handle_bo_irq(reg::POWER_CTRL_::VDDD_BO_IRQ::mask,
                             reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask,
-                            reg::POWER_STS_::VDDD_BO::mask,
                             &g_pwr_vddd_bo_irq_cnt);
         break;
 
     case HW_IRQ_VDDIO_BRNOUT:
         power_handle_bo_irq(reg::POWER_CTRL_::VDDIO_BO_IRQ::mask,
                             reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask,
-                            reg::POWER_STS_::VDDIO_BO::mask,
                             &g_pwr_vddio_bo_irq_cnt);
         break;
 
     case HW_IRQ_BATT_BRNOUT:
         power_handle_bo_irq(reg::POWER_CTRL_::BATT_BO_IRQ::mask,
                             reg::POWER_CTRL_::ENIRQBATT_BO::mask,
-                            reg::POWER_STS_::BATT_BO::mask,
                             &g_pwr_batt_bo_irq_cnt);
         break;
 
@@ -1154,25 +1438,21 @@ extern "C" void portPowerIRQ(uint32_t nirq) {
         if ((ctrl & reg::POWER_CTRL_::VDDA_BO_IRQ::mask) != 0u) {
             power_handle_bo_irq(reg::POWER_CTRL_::VDDA_BO_IRQ::mask,
                                 reg::POWER_CTRL_::ENIRQ_VDDA_BO::mask,
-                                reg::POWER_STS_::VDDA_BO::mask,
                                 &g_pwr_vdda_bo_irq_cnt);
         }
         if ((ctrl & reg::POWER_CTRL_::VDDD_BO_IRQ::mask) != 0u) {
             power_handle_bo_irq(reg::POWER_CTRL_::VDDD_BO_IRQ::mask,
                                 reg::POWER_CTRL_::ENIRQ_VDDD_BO::mask,
-                                reg::POWER_STS_::VDDD_BO::mask,
                                 &g_pwr_vddd_bo_irq_cnt);
         }
         if ((ctrl & reg::POWER_CTRL_::VDDIO_BO_IRQ::mask) != 0u) {
             power_handle_bo_irq(reg::POWER_CTRL_::VDDIO_BO_IRQ::mask,
                                 reg::POWER_CTRL_::ENIRQ_VDDIO_BO::mask,
-                                reg::POWER_STS_::VDDIO_BO::mask,
                                 &g_pwr_vddio_bo_irq_cnt);
         }
         if ((ctrl & reg::POWER_CTRL_::BATT_BO_IRQ::mask) != 0u) {
             power_handle_bo_irq(reg::POWER_CTRL_::BATT_BO_IRQ::mask,
                                 reg::POWER_CTRL_::ENIRQBATT_BO::mask,
-                                reg::POWER_STS_::BATT_BO::mask,
                                 &g_pwr_batt_bo_irq_cnt);
         }
         break;

@@ -15,6 +15,7 @@
 #include "debug.h"
 #include "display_up.hpp"
 #include "stmp_lcdif.hpp"
+#include "stmp_power.hpp"
 #include "font_ascii.h"
 
 namespace {
@@ -421,7 +422,13 @@ void Display::task() {
                 TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
                 if (buf != nullptr && x_end >= x_start && y_end >= y_start) {
+                    const auto errors = Lcdif::errorCount();
                     Lcdif::flushAreaBuf(x_start, y_start, x_end, y_end, buf);
+                    // Only a blocking (guest LLAPI) flush that completed with
+                    // no new LCD errors counts as the first real system frame.
+                    if (waiter != nullptr && errors == Lcdif::errorCount()) {
+                        Power::noteFirstSystemFrame();
+                    }
                 }
                 if (waiter != nullptr) {
                     xTaskNotifyGive(waiter);
@@ -437,7 +444,11 @@ void Display::task() {
                 TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[5]);
 
                 if (fb4bpp != nullptr && x_end >= x_start && y_end >= y_start) {
+                    const auto errors = Lcdif::errorCount();
                     Lcdif::flushAreaBuf4bpp(x_start, y_start, x_end, y_end, fb4bpp);
+                    if (waiter != nullptr && errors == Lcdif::errorCount()) {
+                        Power::noteFirstSystemFrame();
+                    }
                 }
                 if (waiter != nullptr) {
                     xTaskNotifyGive(waiter);

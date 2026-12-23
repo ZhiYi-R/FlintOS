@@ -111,7 +111,7 @@ size_t format_perf_detail(char *buf, size_t sz) {
     return 0U;
 }
 void reboot() { std::abort(); }
-void power_off() { std::abort(); }
+bool power_off() { std::abort(); }
 bool standby() { return true; }
 bool should_quit() { return false; }
 }  // namespace power
@@ -755,6 +755,39 @@ static void test_remote_calc_foreground() {
     assert(!rc::is_calc_active());
 }
 
+static void test_tick_service_and_session_clock() {
+    fake::reset();
+    config_init();
+    config_set_language(LANG_ENGLISH);
+    config_set_calc_natural(false);
+
+    CalcState st;
+    CalcViewport vp{};
+    st.init(vp);
+    assert(st.start_engine());
+
+    const uint32_t t0 = fake::g_ticks_ms;
+    // Frozen RTC + sub-second ticks -> auto-off service not due yet.
+    auto r = st.tick(t0 + 100U, 3600U);
+    assert(!r.check_auto_off);
+    r = st.tick(t0 + 999U, 3600U);
+    assert(!r.check_auto_off);
+    // 1 s of OS time elapsed -> service fires even though rtc_sec froze;
+    // engine idle -> caller may run the auto-off check.
+    r = st.tick(t0 + 1000U, 3600U);
+    assert(r.check_auto_off);
+
+    // Session-clock flag transition dirties the top bar exactly once.
+    st.dirty_mask = 0U;
+    r = st.tick(t0 + 2000U, 3600U, nullptr, true);
+    assert((st.dirty_mask & CALC_DIRTY_TOP) != 0U);
+    st.dirty_mask = 0U;
+    r = st.tick(t0 + 3000U, 3600U, nullptr, true);
+    assert((st.dirty_mask & CALC_DIRTY_TOP) == 0U);
+
+    st.stop_engine();
+}
+
 int main() {
     test_editor_eval_and_history();
     test_popups_and_modes();
@@ -762,6 +795,7 @@ int main() {
     test_headless_canvas_spy();
     test_prime_semantic_keys();
     test_remote_calc_foreground();
+    test_tick_service_and_session_clock();
     std::printf("test_calc_state: all assertions passed\n");
     return 0;
 }

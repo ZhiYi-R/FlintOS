@@ -589,8 +589,10 @@ void reboot() {
     ll_power_reset();
 }
 
-void power_off() {
-    ll_power_off();
+bool power_off() {
+    // LLAPI POWEROFF returns 0 on success (incl. standby wake); UINT32_MAX when
+    // the battery cut was vetoed or every PWD attempt failed.
+    return ll_power_off() == 0u;
 }
 
 bool standby() {

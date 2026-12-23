@@ -4,6 +4,7 @@
  */
 
 #include "SystemState.hpp"
+#include "UiClock.hpp"
 
 #include <ctype.h>
 #include <stdarg.h>
@@ -159,13 +160,18 @@ bool SystemState::check_auto_power_off(bool *woke_from_standby) {
         return false;
     } else {
         const auto batt = flint::pal::power::battery_status();
-        /* Low-battery protection: board-reported low_battery sustained for 15 s */
-        if (batt.low_battery) {
-            if (++low_batt_secs_ >= 15U) {
+        /* Low-battery protection: board-reported low_battery on battery for a
+           real 15 s of elapsed time (not a count of UI callbacks). */
+        if (batt.low_battery && !batt.external_power) {
+            const uint32_t now = flint::pal::os::ticks_ms();
+            if (!low_batt_tracking_) {
+                low_batt_tracking_ = true;
+                low_batt_since_ms_ = now;
+            } else if (now - low_batt_since_ms_ >= 15000U) {
                 return true;
             }
         } else {
-            low_batt_secs_ = 0U;
+            low_batt_tracking_ = false;
         }
 
         /* Idle timeout: full power-off on battery, display-off standby on external power */
@@ -183,7 +189,7 @@ bool SystemState::check_auto_power_off(bool *woke_from_standby) {
                         *woke_from_standby = true;
                     }
                     notify_user_activity();
-                    low_batt_secs_ = 0U;
+                    low_batt_tracking_ = false;
                 }
             }
         }
@@ -201,13 +207,19 @@ ShutdownStatus SystemState::try_sync_and_power_off(void (*before_power_off)()) {
     } else {
         flint::pal::os::sleep_ms(250);
     }
-    flint::pal::power::power_off();
+    if (!flint::pal::power::power_off()) {
+        // Failed cut: treat as user activity so auto-off does not immediately
+        // re-open the failure dialog on the next tick.
+        notify_user_activity();
+        low_batt_tracking_ = false;
+        return ShutdownStatus::PowerOffFailed;
+    }
     if (flint::pal::power::should_quit()) {
         return ShutdownStatus::Quit;
     }
     /* Returned after waking from external-power display-off standby. */
     notify_user_activity();
-    low_batt_secs_ = 0U;
+    low_batt_tracking_ = false;
     return ShutdownStatus::WokeFromStandby;
 }
 
@@ -218,22 +230,31 @@ void SystemState::execute_reboot() {
     flint::pal::power::reboot();
 }
 
-void SystemState::sync_1hz_baseline(uint32_t rtc_sec) {
-    last_hm_ = (rtc_sec / 60U) % 1440U;
+namespace {
+// Top-bar dirty key: displayed minute-of-day plus a session-clock marker so
+// entering/leaving RTC fallback also repaints the bar.
+uint32_t hm_dirty_key(uint32_t rtc_sec, bool session_clock) {
+    return ((rtc_sec / 60U) % 1440U) | (session_clock ? 0x80000000U : 0U);
+}
+}  // namespace
+
+void SystemState::sync_1hz_baseline(uint32_t rtc_sec, bool session_clock) {
+    last_hm_ = hm_dirty_key(rtc_sec, session_clock);
     last_batt_dv_ = current_batt_dv();
 }
 
-StepResult SystemState::tick_1hz(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby) {
+StepResult SystemState::tick_1hz(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby,
+                                 bool session_clock) {
     StepResult res{};
     if (check_auto_power_off(woke_from_standby)) {
         res.effect = SideEffect::RequestShutdown;
         return res;
     }
 
-    const uint32_t cur_hm = (rtc_sec / 60U) % 1440U;
+    const uint32_t cur_key = hm_dirty_key(rtc_sec, session_clock);
     const uint32_t cur_dv = current_batt_dv();
-    if (cur_hm != last_hm_ || cur_dv != last_batt_dv_) {
-        last_hm_ = cur_hm;
+    if (cur_key != last_hm_ || cur_dv != last_batt_dv_) {
+        last_hm_ = cur_key;
         last_batt_dv_ = cur_dv;
         res.dirty |= kDirtyTopBar;
     }
@@ -969,23 +990,29 @@ void SystemState::format_human_size(uint32_t bytes, char *out, size_t max_len) {
 }
 
 void SystemState::format_time_hms(char *out, size_t max_len) {
-    const uint32_t sec = flint::pal::power::rtc_get_sec();
-    snprintf(out, max_len, "%02lu:%02lu:%02lu",
+    const auto shown = sample_ui_clock();
+    const uint32_t sec = shown.seconds;
+    snprintf(out, max_len, "%s%02lu:%02lu:%02lu", shown.session ? "~" : "",
              static_cast<unsigned long>((sec / 3600U) % 24U),
              static_cast<unsigned long>((sec / 60U) % 60U),
              static_cast<unsigned long>(sec % 60U));
 }
 
 void SystemState::format_time_hm(char *out, size_t max_len) {
-    const uint32_t sec = flint::pal::power::rtc_get_sec();
-    snprintf(out, max_len, "%02lu:%02lu",
+    const auto shown = sample_ui_clock();
+    const uint32_t sec = shown.seconds;
+    snprintf(out, max_len, "%s%02lu:%02lu", shown.session ? "~" : "",
              static_cast<unsigned long>((sec / 3600U) % 24U),
              static_cast<unsigned long>((sec / 60U) % 60U));
 }
 
 void SystemState::adjust_clock_field(int field, int delta) {
-    const uint32_t sec = flint::pal::power::rtc_get_sec();
-    const uint32_t days = sec / 86400U;
+    // One sample for both display fields and the write decision: the session
+    // clock may be showing time the RTC cannot represent right now.
+    const uint32_t now = flint::pal::os::ticks_ms();
+    const uint32_t raw = flint::pal::power::rtc_get_sec();
+    const auto shown = ui_clock().sample(now, raw);
+    const uint32_t sec = shown.seconds;
     int hh = static_cast<int>((sec / 3600U) % 24U);
     int mm = static_cast<int>((sec / 60U) % 60U);
     int ss = static_cast<int>(sec % 60U);
@@ -998,9 +1025,24 @@ void SystemState::adjust_clock_field(int field, int delta) {
         ss = (ss + delta + 60) % 60;
     }
 
-    const uint32_t new_sec = days * 86400U + static_cast<uint32_t>(hh) * 3600U +
-                             static_cast<uint32_t>(mm) * 60U + static_cast<uint32_t>(ss);
-    flint::pal::power::rtc_set_sec(new_sec);
+    const uint32_t new_time_of_day = static_cast<uint32_t>(hh) * 3600U +
+                                     static_cast<uint32_t>(mm) * 60U +
+                                     static_cast<uint32_t>(ss);
+    if (shown.session) {
+        // RTC unavailable/stale: move only the session anchor, never write
+        // a bogus epoch back into the hardware clock.
+        ui_clock().set_session(now, new_time_of_day);
+        return;
+    }
+    if (raw == UINT32_MAX) {
+        return;
+    }
+    const uint64_t days64 = static_cast<uint64_t>(raw / 86400U);
+    const uint64_t new_sec64 = days64 * 86400U + new_time_of_day;
+    // UINT32_MAX is the RTC-invalid sentinel, never a writable value.
+    if (new_sec64 < UINT32_MAX) {
+        flint::pal::power::rtc_set_sec(static_cast<uint32_t>(new_sec64));
+    }
 }
 
 bool SystemState::swap_reboot_notice_active(uint32_t now_ms) const noexcept {
