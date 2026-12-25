@@ -70,20 +70,20 @@ static bool g_term_inited = false;
 static char g_term_in[80]{};
 static int g_term_in_len = 0;
 
-// Paper & Ink asymmetric launcher geometry (content y=22..211).
-constexpr int kCardX     = 8;
+// coss ui asymmetric launcher geometry (content y=22..211, aligned bottom y=183 + hint bar y=189..207).
+constexpr int kCardX     = 6;
 constexpr int kCardW     = 156;
-constexpr int kCardH     = 84;
-constexpr int kCard0Y    = 30;
-constexpr int kCard1Y    = 122;
-constexpr int kListX     = 172;
-constexpr int kListW     = 140;
-constexpr int kListH     = 32;
-constexpr int kListPitch = 36;
-constexpr int kListY0    = 30;
+constexpr int kCardH     = 75;
+constexpr int kCard0Y    = 28;
+constexpr int kCard1Y    = 109;
+constexpr int kListX     = 168;
+constexpr int kListW     = 146;
+constexpr int kListH     = 31;
+constexpr int kListPitch = 31;
+constexpr int kListY0    = 28;
 
-// Standardized row geometries for Files & Settings.
-constexpr int kListRowH    = 26;
+// Standardized row geometries for Files & Settings (leaves 14px clean footer hint bar).
+constexpr int kListRowH    = 24;
 constexpr int kFilesY0     = kContentY + 4;
 constexpr int kSettingsY0  = kContentY + 4;
 
@@ -239,7 +239,7 @@ flint::sys::TermOutput makeTermOut() {
 
 void drawTopBar() {
     g_disp.setClip(0, kTopY, kW - 1, kTopY + kTopH - 1);
-    g_disp.fillRect(0, kTopY, kW, kTopH - 1, kColPaper);
+    g_disp.fillRect(0, kTopY, kW, kTopH - 1, kColWhite);
     g_disp.drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
 
     // Right-to-left status cluster in crisp 12px font.
@@ -297,14 +297,12 @@ void drawTopBar() {
 
     if (g_mod.has_alpha()) {
         rx -= 26;
-        g_disp.drawPill(rx, kTopY + 3, 22, 16, kColAccentSoft, kColAccentBorder,
-                        kColAccent, 8U, g_mod.alpha() == AlphaMode::Upper ? "AZ" : "az", true);
+        g_disp.drawPill(rx, kTopY + 3, 22, 16, kColSurface, kColBorderStrong,
+                        kColInk, 8U, g_mod.alpha() == AlphaMode::Upper ? "AZ" : "az", true);
     }
     if (g_mod.has_shift()) {
         rx -= 26;
-        g_disp.drawPill(rx, kTopY + 3, 22, 16,
-                        config_get_grayscale() ? kColInk : kColShift,
-                        -1, kColWhite, 8U, "SH", true);
+        g_disp.drawPill(rx, kTopY + 3, 22, 16, kColInk, -1, kColWhite, 8U, "SH", true);
     }
 
     // Left title: crest + bold wordmark on Home, cobalt page chip + breadcrumb elsewhere.
@@ -395,47 +393,50 @@ void drawDesktopSoftkeys() {
 void drawFeatureCard(int idx, int y, bool surface) {
     const bool selected = (g_home_sel == idx);
     const bool pressed = (g_touch.pressed_item == kItemHomeBase + idx);
-    const uint16_t bg = selected ? (pressed ? kColAccentDark : kColAccent)
-                                 : (pressed ? kColPressed : kColWhite);
-    const uint16_t border = selected ? bg : kColBorder;
-    const uint16_t title_fg = selected ? kColWhite : kColInk;
-    const uint16_t sub_fg = selected ? kColAccentSoft : kColMuted;
-    const uint16_t art_fg = selected ? kColWhite : kColAccent;
-    const uint16_t axis_fg = selected ? kColAccentBorder : kColBorderStrong;
+    // Restrained coss ui solid hierarchy: crisp neutral tint + 1px ink focus border (no loud colored blocks).
+    const uint16_t bg = pressed ? kColPressed : (selected ? kColAccentSoft : kColWhite);
+    const uint16_t border = selected ? kColInk : kColBorder;
+    const uint16_t title_fg = kColInk;
+    const uint16_t sub_fg = selected ? kColInk : kColText;
+    const uint16_t art_fg = kColInk;
+    const uint16_t axis_fg = kColBorderStrong;
 
-    g_disp.drawRoundRectR(kCardX, y, kCardW, kCardH, 4, border, bg);
+    g_disp.drawRect(kCardX, y, kCardW, kCardH, border, bg);
 
-    const int cx = kCardX + 34;
+    const int cx = kCardX + 32;
     const int cy = y + kCardH / 2;
     if (surface) {
-        // Crisp isometric saddle wireframe.
+        // Minimal isometric saddle wireframe.
         for (int i = -2; i <= 2; ++i) {
             for (int j = -2; j <= 1; ++j) {
-                const int px = cx + 5 * (i - j);
-                const int ph = cy + 3 * (i + j);
+                const int px = cx + 4 * (i - j);
+                const int ph = cy + 2 * (i + j);
                 const int a = (i * i - j * j);
                 const int b = a - (2 * j + 1);
-                g_disp.drawLine(px, ph + a, px - 5, ph + 3 + b, art_fg);
-                g_disp.drawLine(2 * cx - px, ph - a, 2 * cx - px + 5, ph + 3 - b, art_fg);
+                g_disp.drawLine(px, ph + a, px - 4, ph + 2 + b, art_fg);
+                g_disp.drawLine(2 * cx - px, ph - a, 2 * cx - px + 4, ph + 2 - b, art_fg);
             }
         }
     } else {
-        static constexpr int8_t kWave[13] = {0, -9, -15, -18, -15, -9, 0, 9, 15, 18, 15, 9, 0};
-        g_disp.drawHLine(kCardX + 10, kCardX + 58, cy, axis_fg);
-        g_disp.drawVLine(cx, y + 18, y + kCardH - 18, axis_fg);
+        static constexpr int8_t kWave[13] = {0, -8, -13, -16, -13, -8, 0, 8, 13, 16, 13, 8, 0};
+        g_disp.drawHLine(kCardX + 8, kCardX + 56, cy, axis_fg);
+        g_disp.drawVLine(cx, y + 16, y + kCardH - 16, axis_fg);
         for (int i = 0; i < 12; ++i) {
-            g_disp.drawLineThick(kCardX + 10 + 4 * i, cy + kWave[i],
-                                 kCardX + 14 + 4 * i, cy + kWave[i + 1], art_fg);
+            g_disp.drawLineThick(kCardX + 8 + 4 * i, cy + kWave[i],
+                                 kCardX + 12 + 4 * i, cy + kWave[i + 1], art_fg);
         }
     }
 
     const char *title = surface ? ui_tr("3D Plot", "3D绘图") : ui_tr("Calculator", "计算器");
     const char *sub = surface
                           ? ui_tr("z = f(x, y)", "三维曲面")
-                          : (config_get_calc_approx() ? ui_tr("CAS / dec", "符号 / 近似")
-                                                      : ui_tr("CAS / exact", "符号 / 精确"));
-    g_disp.drawTextClippedBold(kCardX + 66, y + 24, kCardW - 72, 16U, title_fg, title);
-    g_disp.drawTextClipped(kCardX + 66, y + 46, kCardW - 72, 12U, sub_fg, -1, sub);
+                          : (config_get_calc_approx() ? ui_tr("CAS / DEC", "符号 / 近似")
+                                                      : ui_tr("CAS / EXACT", "符号 / 精确"));
+    g_disp.drawTextClippedBold(kCardX + 64, y + 20, kCardW - 70, 16U, title_fg, title);
+    g_disp.drawTextClipped(kCardX + 64, y + 42, kCardW - 70, 12U, sub_fg, -1, sub);
+    if (selected) {
+        g_disp.drawTextRight(kCardX + kCardW - 7, y + 6, 8U, kColMuted, -1, "OK");
+    }
 }
 
 void drawAppsContent() {
@@ -454,22 +455,42 @@ void drawAppsContent() {
         ui_tr("About", "关于"),
     };
 
+    // Unified coss ui grouped panel on the right (single outer border + internal 1px hairlines, zero indicator bars).
+    g_disp.drawRect(kListX, kListY0, kListW, 5 * kListH + 1, kColBorder, kColWhite);
     for (int i = 0; i < 5; ++i) {
         const int idx = 2 + i;
         const int ry = kListY0 + i * kListPitch;
         const bool focused = (g_home_sel == idx);
         const bool pressed = (g_touch.pressed_item == kItemHomeBase + idx);
         const uint16_t bg = pressed ? kColPressed : (focused ? kColAccentSoft : kColWhite);
-        const uint16_t border = focused ? kColAccentBorder : kColBorder;
-        g_disp.drawRoundRectR(kListX, ry, kListW, kListH, 4, border, bg);
-        if (focused) {
-            g_disp.fillRect(kListX, ry + 3, 3, kListH - 6, kColAccent);
+        g_disp.fillRect(kListX + 1, ry + 1, kListW - 2, kListH - 1, bg);
+        if (i > 0) {
+            g_disp.drawHLine(kListX + 1, kListX + kListW - 2, ry, kColGrid);
         }
-        g_disp.drawIcon16(kListX + 10, ry + 8, kIcons[i], focused ? kColAccent : kColInk);
-        g_disp.drawTextClippedBold(kListX + 32, ry + 8, kListW - 52, 16U, kColInk, labels[i]);
-        g_disp.drawIcon16(kListX + kListW - 20, ry + 8, IconId::ChevronRight,
-                          focused ? kColAccent : kColMuted);
+        g_disp.drawIcon16(kListX + 9, ry + 7, kIcons[i], focused ? kColInk : kColText);
+        if (focused) {
+            g_disp.drawTextClippedBold(kListX + 31, ry + 8, kListW - 50, 16U, kColInk, labels[i]);
+        } else {
+            g_disp.drawTextClipped(kListX + 31, ry + 8, kListW - 50, 16U, kColInk, -1, labels[i]);
+        }
+        g_disp.drawIcon16(kListX + kListW - 19, ry + 7, IconId::ChevronRight,
+                          focused ? kColInk : kColMuted);
     }
+
+    // Subtle bottom shortcut hint strip inside content area.
+    constexpr int hy = 190;
+    int hx = 6;
+    const char *d1 = ui_tr("Open", "打开");
+    const char *d2 = ui_tr("Calc", "计算器");
+    const char *d3 = ui_tr("Setup", "设置");
+    hx += g_disp.drawKeycap(hx, hy, "OK") + 4;
+    g_disp.drawTextRaw(hx, hy + 1, 12U, kColText, -1, d1);
+    hx += g_disp.measureTextPx(d1, 12U) + 12;
+    hx += g_disp.drawKeycap(hx, hy, "F2") + 4;
+    g_disp.drawTextRaw(hx, hy + 1, 12U, kColText, -1, d2);
+    hx += g_disp.measureTextPx(d2, 12U) + 12;
+    hx += g_disp.drawKeycap(hx, hy, "F6") + 4;
+    g_disp.drawTextRaw(hx, hy + 1, 12U, kColText, -1, d3);
 }
 
 void drawViewerContent() {
@@ -576,32 +597,33 @@ void drawFilesContent() {
 
     const bool has_sb = (count > vis);
     const int row_x = 6;
-    const int row_w = has_sb ? (kW - 18) : (kW - 12);
+    const int row_w = has_sb ? (kW - 16) : (kW - 12);
     const int y0 = (notice ? (kFilesY0 + 20) : kFilesY0);
     const uint32_t draw_vis = vis;
+    const uint32_t shown_rows = (count > scroll) ? ((count - scroll < draw_vis) ? (count - scroll) : draw_vis) : 0U;
 
-    for (uint32_t r = 0U; r < draw_vis; ++r) {
+    // Unified coss ui grouped list container (zero indicator bars).
+    g_disp.drawRect(row_x, y0, row_w, static_cast<int>(shown_rows) * kListRowH + 1, kColBorder, kColWhite);
+    for (uint32_t r = 0U; r < shown_rows; ++r) {
         const uint32_t idx = scroll + r;
-        if (idx >= count) break;
         const int ry = y0 + static_cast<int>(r) * kListRowH;
         const bool selected = (idx == sel);
         const bool pressed = (g_touch.pressed_item == kItemFileBase + static_cast<int>(r));
 
         const uint16_t bg = pressed ? kColPressed : (selected ? kColAccentSoft : kColWhite);
-        const uint16_t border = selected ? kColAccentBorder : kColBorder;
-        g_disp.drawRoundRectR(row_x, ry, row_w, kListRowH - 2, 3, border, bg);
-        if (selected) {
-            g_disp.fillRect(row_x, ry + 3, 3, kListRowH - 8, kColAccent);
+        g_disp.fillRect(row_x + 1, ry + 1, row_w - 2, kListRowH - 1, bg);
+        if (r > 0U) {
+            g_disp.drawHLine(row_x + 1, row_x + row_w - 2, ry, kColGrid);
         }
 
         const FmEntry &e = entries[idx];
         g_disp.drawIcon16(row_x + 8, ry + 4, e.is_dir ? IconId::Folder : IconId::File,
-                          e.is_dir ? kColAccent : kColMuted);
+                          e.is_dir ? kColInk : kColMuted);
 
         int name_right = row_x + row_w - 8;
         if (e.is_dir) {
             g_disp.drawIcon16(row_x + row_w - 20, ry + 4, IconId::ChevronRight,
-                              selected ? kColAccent : kColMuted);
+                              selected ? kColInk : kColBorderStrong);
             name_right -= 18;
         } else {
             char sz[16];
@@ -613,14 +635,21 @@ void drawFilesContent() {
         const int name_x = row_x + 30;
         if (name_right > name_x + 12 && e.name) {
             char escaped[64];
-            g_disp.drawTextClipped(name_x, ry + 6, name_right - name_x, 12U,
-                                   kColInk, -1, displayFilePath(e.name, escaped, sizeof(escaped)));
+            if (selected) {
+                g_disp.drawTextClippedBold(name_x, ry + 6, name_right - name_x, 12U,
+                                           kColInk, displayFilePath(e.name, escaped, sizeof(escaped)));
+            } else {
+                g_disp.drawTextClipped(name_x, ry + 6, name_right - name_x, 12U,
+                                       kColText, -1, displayFilePath(e.name, escaped, sizeof(escaped)));
+            }
         }
     }
     if (has_sb) {
-        g_disp.drawScrollbar(kW - 7, y0, static_cast<int>(draw_vis) * kListRowH - 2,
+        g_disp.drawScrollbar(kW - 7, y0, static_cast<int>(draw_vis) * kListRowH,
                              count, draw_vis, scroll);
     }
+    g_disp.drawTextClipped(8, kSoftY - 14, kW - 16, 12U, kColMuted, -1,
+                           ui_tr("Enter: Open | F2: Up | F3: Delete", "Enter 打开 | F2 上级 | F3 删除"));
 }
 
 void drawTermContent() {
@@ -802,24 +831,30 @@ void drawSetContent() {
     const int clock_field = g_sys.clock_edit_field();
 
     constexpr int row_x = 6;
-    constexpr int row_w = kW - 18;
+    constexpr int row_w = kW - 16;
     constexpr int rx_end = row_x + row_w - 8;
+    const int drawn = (scroll < kSetCount) ? ((kSetCount - scroll < vis) ? (kSetCount - scroll) : vis) : 0;
 
-    for (int r = 0; r < vis; ++r) {
+    // Unified coss ui grouped settings frame (zero left indicator bars).
+    g_disp.drawRect(row_x, kSettingsY0, row_w, drawn * kListRowH + 1, kColBorder, kColWhite);
+
+    for (int r = 0; r < drawn; ++r) {
         const int idx = scroll + r;
-        if (idx >= kSetCount) break;
         const int ry = kSettingsY0 + r * kListRowH;
         const bool focused = (idx == sel);
         const bool pressed = (g_touch.pressed_item == kItemSetBase + r);
 
         const uint16_t bg = pressed ? kColPressed : (focused ? kColAccentSoft : kColWhite);
-        const uint16_t border = focused ? kColAccentBorder : kColBorder;
-        g_disp.drawRoundRectR(row_x, ry, row_w, kListRowH - 2, 3, border, bg);
-        if (focused) {
-            g_disp.fillRect(row_x, ry + 3, 3, kListRowH - 8, kColAccent);
+        g_disp.fillRect(row_x + 1, ry + 1, row_w - 2, kListRowH - 1, bg);
+        if (r > 0) {
+            g_disp.drawHLine(row_x + 1, row_x + row_w - 2, ry, kColGrid);
         }
 
-        g_disp.drawTextClipped(row_x + 10, ry + 6, 136, 12U, kColInk, -1, row_labels[idx]);
+        if (focused) {
+            g_disp.drawTextClippedBold(row_x + 10, ry + 6, 136, 12U, kColInk, row_labels[idx]);
+        } else {
+            g_disp.drawTextClipped(row_x + 10, ry + 6, 136, 12U, kColText, -1, row_labels[idx]);
+        }
 
         switch (static_cast<SettingRow>(idx)) {
         case SettingRow::Language:
@@ -920,7 +955,10 @@ void drawSetContent() {
             break;
         }
     }
-    g_disp.drawScrollbar(kW - 7, kSettingsY0, vis * kListRowH - 2, kSetCount, vis, static_cast<uint32_t>(scroll));
+    g_disp.drawScrollbar(kW - 7, kSettingsY0, vis * kListRowH, kSetCount, vis, static_cast<uint32_t>(scroll));
+    g_disp.drawTextClipped(8, kSoftY - 14, kW - 16, 12U, kColMuted, -1,
+                           clock_edit ? ui_tr("F1/F2: -/+ | F3/F4: Field | F6: Done", "F1/F2 增减 | F3/F4 切换项 | F6 完成")
+                                      : ui_tr("L/R or Tap: Change | Up/Dn: Select", "左右或点击调整 | 上下选择"));
 }
 
 void drawInfoContent() {
@@ -937,7 +975,7 @@ void drawInfoContent() {
     g_disp.drawTextBold(66, 34, 16U, kColInk, "FlintOS");
     g_disp.drawTextClipped(130, 38, 174, 12U, kColMuted, -1, BUILD_STAMP);
     g_disp.drawTextClipped(66, 53, 142, 12U, kColMuted, -1, _TIMEZ_);
-    g_disp.drawTextRight(kW - 16, 53, 12U, kColAccent, -1, "GitHub: ZhiYi-R");
+    g_disp.drawTextRight(kW - 16, 53, 12U, kColMuted, -1, "GitHub: ZhiYi-R");
     g_disp.drawTextClipped(66, 68, 238, 12U, kColText, -1, proj);
 
     // Keycap shortcut card

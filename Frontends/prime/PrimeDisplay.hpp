@@ -30,41 +30,41 @@ inline constexpr uint16_t scaleRgb565(uint16_t c, uint32_t scale256) noexcept {
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
 
-// Paper & Ink Swiss palette calibrated directly onto RGB565 lattice (neutral ink, zero tint cast).
-inline constexpr uint16_t kColWhite        = rgb565_raw(31, 63, 31);  // #FFFFFF elevated card / modal / softkey
-inline constexpr uint16_t kColPaper        = rgb565_raw(30, 61, 29);  // #F7F7EF warm paper page background
-inline constexpr uint16_t kColAltRow       = rgb565_raw(29, 59, 28);  // #EFEFE6 subtle warm tint / zebra
-inline constexpr uint16_t kColSurface      = rgb565_raw(29, 59, 28);  // #EFEFE6 quiet surface / pill
-inline constexpr uint16_t kColPressed      = rgb565_raw(27, 55, 26);  // #DEDFD6 touch pressed fill
-inline constexpr uint16_t kColGrid         = rgb565_raw(28, 57, 27);  // #E6E7DE fine plot gridlines
-inline constexpr uint16_t kColPillBg       = rgb565_raw(28, 57, 27);  // #E6E7DE neutral chip fill
-inline constexpr uint16_t kColBorder       = rgb565_raw(26, 53, 25);  // #D6D7CE warm hairline rule
-inline constexpr uint16_t kColBorderStrong = rgb565_raw(20, 41, 19);  // #A5A69C input / modal border
-inline constexpr uint16_t kColMuted        = rgb565_raw(13, 26, 13);  // #6B696B secondary text
-inline constexpr uint16_t kColText         = rgb565_raw(4, 8, 4);     // #212021 body ink
-inline constexpr uint16_t kColInk          = rgb565_raw(3, 6, 3);     // #191819 heading / active ink
+// coss ui inspired sharp monochrome Zinc neutral palette (solid RGB565, zero transparency, zero tint cast).
+inline constexpr uint16_t kColWhite        = rgb565_raw(31, 63, 31);  // #FFFFFF primary elevated surface / card / modal / topbar
+inline constexpr uint16_t kColPaper        = rgb565(244, 244, 245);   // #F4F4F5 Zinc-100 quiet page canvas
+inline constexpr uint16_t kColAltRow       = rgb565(250, 250, 250);   // #FAFAFA ultra-subtle zebra tint
+inline constexpr uint16_t kColSurface      = rgb565(244, 244, 245);   // #F4F4F5 quiet inset / keycap / header fill
+inline constexpr uint16_t kColPressed      = rgb565(212, 212, 216);   // #D4D4D8 Zinc-300 solid tactile pressed fill
+inline constexpr uint16_t kColGrid         = rgb565(228, 228, 231);   // #E4E4E7 Zinc-200 fine divider / plot gridlines
+inline constexpr uint16_t kColPillBg       = rgb565(228, 228, 231);   // #E4E4E7 Zinc-200 neutral chip fill
+inline constexpr uint16_t kColBorder       = rgb565(212, 212, 216);   // #D4D4D8 Zinc-300 crisp 1px structural border
+inline constexpr uint16_t kColBorderStrong = rgb565(96, 96, 106);     // #60606A crisp strong border for real TFT LCD
+inline constexpr uint16_t kColMuted        = rgb565(82, 82, 91);      // #52525B Zinc-600 high-legibility secondary ink for 12px CJK on TFT
+inline constexpr uint16_t kColText         = rgb565(28, 28, 32);      // #1C1C20 deep body ink for crisp CJK readability
+inline constexpr uint16_t kColInk          = rgb565(16, 16, 20);      // #101014 near-black heading & coss ui monochrome primary
 inline constexpr uint16_t kColBlack        = rgb565_raw(0, 0, 0);     // #000000
 
-// Single Swiss accent: Cobalt Blue (#1F5FD6 family)
-inline constexpr uint16_t kColAccent       = rgb565(31, 95, 214);     // #195DD6 cobalt primary
-inline constexpr uint16_t kColAccentSoft   = rgb565(228, 238, 253);   // #E6EFFF light cobalt wash
-inline constexpr uint16_t kColAccentBorder = rgb565(138, 174, 236);   // #8CAEED soft cobalt border
-inline constexpr uint16_t kColAccentDark   = rgb565(22, 70, 168);     // #1045AD pressed cobalt
-inline constexpr uint16_t kColFocusBg      = kColAccentSoft;          // focused row wash
+// coss ui monochrome focus & active tokens (disciplined neutral hierarchy, no loud colored buttons)
+inline constexpr uint16_t kColAccent       = kColInk;                 // #18181B monochrome primary CTA / active ink
+inline constexpr uint16_t kColAccentSoft   = rgb565(228, 228, 231);   // #E4E4E7 Zinc-200 crisp solid selection wash
+inline constexpr uint16_t kColAccentBorder = kColInk;                 // #18181B crisp 1px focus outline
+inline constexpr uint16_t kColAccentDark   = rgb565(9, 9, 11);        // #09090B pressed monochrome primary
+inline constexpr uint16_t kColFocusBg      = kColAccentSoft;          // focused row solid fill
 
-// Semantic accents
-inline constexpr uint16_t kColDanger       = rgb565(212, 48, 42);     // #D63029 destructive / error / low batt
-inline constexpr uint16_t kColDangerSoft   = rgb565(252, 232, 230);   // #FFEAE6 soft danger wash
-inline constexpr uint16_t kColDangerDark   = rgb565(168, 32, 28);     // #AD2018 pressed danger
-inline constexpr uint16_t kColShift        = rgb565(220, 140, 20);    // #DE8C10 HP amber SH badge
-inline constexpr uint16_t kColSuccess      = rgb565(24, 138, 68);     // #188A44 healthy / active
+// Minimal semantic accents (strictly functional: destructive/error/low-batt & USB charge only)
+inline constexpr uint16_t kColDanger       = rgb565(220, 38, 38);     // #DC2626 destructive / error / low batt
+inline constexpr uint16_t kColDangerSoft   = rgb565(254, 226, 226);   // #FEE2E2 solid soft danger wash
+inline constexpr uint16_t kColDangerDark   = rgb565(185, 28, 28);     // #B91C1C pressed danger
+inline constexpr uint16_t kColShift        = rgb565(39, 39, 42);      // #27272A clean monochrome SH badge
+inline constexpr uint16_t kColSuccess      = rgb565(22, 163, 74);     // #16A34A external USB power icon fill
 
-// Scientific curves (matches Paper & Ink plot direction)
+// Scientific plot curves (kept distinct only for multi-curve mathematical plots)
 inline constexpr uint16_t kColCurve[4] = {
-    rgb565(31, 95, 214),   // f1: Cobalt Blue
-    rgb565(217, 74, 43),   // f2: Vermilion
-    rgb565(24, 133, 71),   // f3: Forest Emerald
-    rgb565(126, 63, 160),  // f4: Deep Plum
+    rgb565(37, 99, 235),   // f1: Cobalt Blue
+    rgb565(220, 38, 38),   // f2: Crimson Red
+    rgb565(22, 163, 74),   // f3: Emerald Green
+    rgb565(124, 58, 237),  // f4: Violet
 };
 
 inline constexpr int kW         = static_cast<int>(flint::pal::display::kWidth);

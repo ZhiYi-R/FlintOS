@@ -31,6 +31,14 @@ inline uint16_t blend565(uint16_t dst, uint16_t src, uint8_t alpha4) noexcept {
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
 
+inline uint8_t boostCjkAlpha(uint8_t a4) noexcept {
+    // Mild contrast lift for downsampled 12x12 CJK strokes on physical RGB565 TFT LCDs.
+    static constexpr uint8_t kLut[16] = {
+        0, 2, 4, 6, 8, 10, 11, 12, 13, 14, 15, 15, 15, 15, 15, 15
+    };
+    return kLut[a4 & 0x0FU];
+}
+
 inline int glyphHeight(uint8_t font_size) noexcept {
     if (font_size >= 16U) return 16;
     if (font_size >= 12U) return 12;
@@ -40,27 +48,6 @@ inline int glyphHeight(uint8_t font_size) noexcept {
 inline int asciiAdvance(uint8_t font_size) noexcept {
     if (font_size >= 16U) return 8;
     return 6;
-}
-
-const uint8_t *cornerInsets(int &radius) noexcept {
-    static constexpr uint8_t kR1[1] = {1};
-    static constexpr uint8_t kR2[2] = {1, 0};
-    static constexpr uint8_t kR3[3] = {2, 1, 0};
-    static constexpr uint8_t kR4[4] = {2, 1, 0, 0};
-    static constexpr uint8_t kR6[6] = {4, 2, 1, 1, 0, 0};
-    if (radius <= 0) {
-        radius = 0;
-        return nullptr;
-    }
-    if (radius == 1) return kR1;
-    if (radius == 2) return kR2;
-    if (radius == 3) return kR3;
-    if (radius <= 5) {
-        radius = 4;
-        return kR4;
-    }
-    radius = 6;
-    return kR6;
 }
 
 }  // namespace
@@ -144,28 +131,13 @@ void PrimeDisplay::fillRect(int x, int y, int w, int h, uint16_t color) noexcept
 }
 
 void PrimeDisplay::dimRect(int x, int y, int w, int h, uint16_t tint, uint8_t alpha4) noexcept {
-    uint16_t *fb = buf();
-    if (!fb || w <= 0 || h <= 0 || alpha4 == 0U) return;
-    if (alpha4 >= 15U) {
-        fillRect(x, y, w, h, tint);
-        return;
-    }
-    int x0 = x;
-    int y0 = y;
-    int x1 = x + w - 1;
-    int y1 = y + h - 1;
-    if (x0 < clip_x0_) x0 = clip_x0_;
-    if (y0 < clip_y0_) y0 = clip_y0_;
-    if (x1 > clip_x1_) x1 = clip_x1_;
-    if (y1 > clip_y1_) y1 = clip_y1_;
-    if (x0 > x1 || y0 > y1) return;
-    for (int py = y0; py <= y1; ++py) {
-        uint16_t *row = fb + py * kW;
-        for (int px = x0; px <= x1; ++px) {
-            row[px] = blend565(row[px], tint, alpha4);
-        }
-    }
-    markDirty(x0, y0, x1, y1);
+    // Solid-color coss ui design: avoid translucent screen dimming on 320x240 LCD.
+    (void)x;
+    (void)y;
+    (void)w;
+    (void)h;
+    (void)tint;
+    (void)alpha4;
 }
 
 void PrimeDisplay::drawPoint(int x, int y, uint16_t color) noexcept {
@@ -258,103 +230,27 @@ void PrimeDisplay::drawRect(int x, int y, int w, int h, int32_t border, int32_t 
 
 void PrimeDisplay::drawRoundRectR(int x, int y, int w, int h, int radius,
                                   int32_t border, int32_t fill) noexcept {
-    if (w <= 0 || h <= 0) return;
-    int max_r = ((w < h) ? w : h) / 2;
-    if (radius > max_r) radius = max_r;
-    const uint8_t *insets = cornerInsets(radius);
-    if (!insets || w <= 2 || h <= 2) {
-        drawRect(x, y, w, h, border, fill);
-        return;
-    }
-
-    if (fill >= 0) {
-        const uint16_t fc = static_cast<uint16_t>(fill);
-        for (int i = 0; i < radius; ++i) {
-            const int in = insets[i];
-            fillRect(x + in, y + i, w - 2 * in, 1, fc);
-            const int bot = y + h - 1 - i;
-            if (bot > y + i) {
-                fillRect(x + in, bot, w - 2 * in, 1, fc);
-            }
-        }
-        if (h > 2 * radius) {
-            fillRect(x, y + radius, w, h - 2 * radius, fc);
-        }
-    }
-
-    if (border >= 0) {
-        const uint16_t bc = static_cast<uint16_t>(border);
-        const int top_in = insets[0];
-        drawHLine(x + top_in, x + w - 1 - top_in, y, bc);
-        drawHLine(x + top_in, x + w - 1 - top_in, y + h - 1, bc);
-        for (int i = 1; i < radius; ++i) {
-            const int prev_in = insets[i - 1];
-            const int cur_in = insets[i];
-            const int span_end = (prev_in > cur_in) ? (prev_in - 1) : cur_in;
-            const int yt = y + i;
-            const int yb = y + h - 1 - i;
-            drawHLine(x + cur_in, x + span_end, yt, bc);
-            drawHLine(x + w - 1 - span_end, x + w - 1 - cur_in, yt, bc);
-            if (yb > yt) {
-                drawHLine(x + cur_in, x + span_end, yb, bc);
-                drawHLine(x + w - 1 - span_end, x + w - 1 - cur_in, yb, bc);
-            }
-        }
-        if (h > 2 * radius) {
-            drawVLine(x, y + radius, y + h - 1 - radius, bc);
-            drawVLine(x + w - 1, y + radius, y + h - 1 - radius, bc);
-        }
-    }
+    // Sharp 0px architectural corners for razor-clean 320x240 RGB565 rendering.
+    (void)radius;
+    drawRect(x, y, w, h, border, fill);
 }
 
 void PrimeDisplay::drawRoundRect(int x, int y, int w, int h, int32_t border, int32_t fill) noexcept {
-    drawRoundRectR(x, y, w, h, 4, border, fill);
+    drawRect(x, y, w, h, border, fill);
 }
 
 void PrimeDisplay::drawRoundRectThick(int x, int y, int w, int h, int radius,
                                       uint16_t border, int32_t fill) noexcept {
+    (void)radius;
     if (w <= 4 || h <= 4) {
-        drawRoundRectR(x, y, w, h, radius, border, fill);
+        drawRect(x, y, w, h, border, fill);
         return;
     }
     if (fill >= 0) {
-        drawRoundRectR(x, y, w, h, radius, -1, border);
-        const int inner_r = (radius > 1) ? (radius - 1) : 0;
-        drawRoundRectR(x + 2, y + 2, w - 4, h - 4, inner_r, -1, fill);
-    } else {
-        int max_r = ((w < h) ? w : h) / 2;
-        if (radius > max_r) radius = max_r;
-        const uint8_t *outer_in = cornerInsets(radius);
-        if (!outer_in || w <= 4 || h <= 4) {
-            drawRect(x, y, w, h, border, -1);
-            drawRect(x + 1, y + 1, w - 2, h - 2, border, -1);
-            return;
-        }
-        int inner_r = (radius > 2) ? (radius - 2) : 0;
-        const uint8_t *inner_in = cornerInsets(inner_r);
-        for (int i = 0; i < radius; ++i) {
-            const int o = outer_in[i];
-            const int yt = y + i;
-            const int yb = y + h - 1 - i;
-            if (i < 2) {
-                drawHLine(x + o, x + w - 1 - o, yt, border);
-                if (yb > yt) drawHLine(x + o, x + w - 1 - o, yb, border);
-            } else {
-                const int inn = (inner_in && (i - 2) < inner_r) ? (inner_in[i - 2] + 2) : 2;
-                const int span_end = (inn > o) ? (inn - 1) : o;
-                drawHLine(x + o, x + span_end, yt, border);
-                drawHLine(x + w - 1 - span_end, x + w - 1 - o, yt, border);
-                if (yb > yt) {
-                    drawHLine(x + o, x + span_end, yb, border);
-                    drawHLine(x + w - 1 - span_end, x + w - 1 - o, yb, border);
-                }
-            }
-        }
-        if (h > 2 * radius) {
-            fillRect(x, y + radius, 2, h - 2 * radius, border);
-            fillRect(x + w - 2, y + radius, 2, h - 2 * radius, border);
-        }
+        fillRect(x, y, w, h, static_cast<uint16_t>(fill));
     }
+    drawRect(x, y, w, h, border, -1);
+    drawRect(x + 1, y + 1, w - 2, h - 2, border, -1);
 }
 
 void PrimeDisplay::drawCharAscii(int x, int y, char ch, uint8_t font_size,
@@ -450,8 +346,8 @@ void PrimeDisplay::drawTextRaw(int x, int y, uint8_t font_size,
             for (int r = 0; r < 12; ++r) {
                 for (int c = 0; c < 12; c += 2) {
                     const uint8_t byte = g12[r * 6 + (c >> 1)];
-                    const uint8_t a0 = static_cast<uint8_t>(byte >> 4);
-                    const uint8_t a1 = static_cast<uint8_t>(byte & 0x0FU);
+                    const uint8_t a0 = boostCjkAlpha(static_cast<uint8_t>(byte >> 4));
+                    const uint8_t a1 = boostCjkAlpha(static_cast<uint8_t>(byte & 0x0FU));
                     if (a0) blendPixelRaw(fb, cx + c, y + oy + r, fg, a0);
                     if (a1) blendPixelRaw(fb, cx + c + 1, y + oy + r, fg, a1);
                 }
@@ -466,72 +362,8 @@ void PrimeDisplay::drawTextRaw(int x, int y, uint8_t font_size,
 }
 
 void PrimeDisplay::drawTextBold(int x, int y, uint8_t font_size, uint16_t fg, const char *s) noexcept {
-    uint16_t *fb = buf();
-    if (!fb || !s) return;
-    const int gh = glyphHeight(font_size);
-    const int aw = asciiAdvance(font_size);
-    const bool bold_ascii = (font_size < 16U);
-    const bool bold_cjk = (font_size >= 16U);
-    int cx = x;
-    const char *p = s;
-
-    while (*p != '\0') {
-        const unsigned char lead = static_cast<unsigned char>(*p);
-        if (lead == '\n') {
-            y += gh + 2;
-            cx = x;
-            ++p;
-            continue;
-        }
-        if (lead < 0x80U) {
-            if (cx > clip_x1_) break;
-            if (cx + aw > clip_x0_) {
-                drawCharAscii(cx, y, static_cast<char>(lead), font_size, fg, -1);
-                if (bold_ascii) drawCharAscii(cx + 1, y, static_cast<char>(lead), font_size, fg, -1);
-            }
-            cx += aw;
-            ++p;
-            continue;
-        }
-        const uint32_t cp = cjkfont::utf8_next(p);
-        if (cx > clip_x1_) break;
-        if (gh >= 16) {
-            const uint8_t *g16 = cjkfont::glyph(cp);
-            if (g16) {
-                for (int r = 0; r < 16; ++r) {
-                    const uint16_t row_bits = (static_cast<uint16_t>(g16[r * 2]) << 8) | g16[r * 2 + 1];
-                    for (int c = 0; c < 16; ++c) {
-                        if ((row_bits & (0x8000U >> c)) != 0U) {
-                            putPixelRaw(fb, cx + c, y + r, fg);
-                            if (bold_cjk) putPixelRaw(fb, cx + c + 1, y + r, fg);
-                        }
-                    }
-                }
-                markDirty(cx, y, cx + (bold_cjk ? 16 : 15), y + 15);
-                cx += 16;
-                continue;
-            }
-        }
-        const uint8_t *g12 = cjkfont::glyph12(cp);
-        if (g12) {
-            const int oy = (gh < 12) ? -1 : ((gh > 12) ? (gh - 12) / 2 : 0);
-            for (int r = 0; r < 12; ++r) {
-                for (int c = 0; c < 12; c += 2) {
-                    const uint8_t byte = g12[r * 6 + (c >> 1)];
-                    const uint8_t a0 = static_cast<uint8_t>(byte >> 4);
-                    const uint8_t a1 = static_cast<uint8_t>(byte & 0x0FU);
-                    if (a0) blendPixelRaw(fb, cx + c, y + oy + r, fg, a0);
-                    if (a1) blendPixelRaw(fb, cx + c + 1, y + oy + r, fg, a1);
-                }
-            }
-            markDirty(cx, y + oy, cx + 11, y + oy + 11);
-            cx += 12;
-        } else {
-            drawCharAscii(cx, y, '?', font_size, fg, -1);
-            if (bold_ascii) drawCharAscii(cx + 1, y, '?', font_size, fg, -1);
-            cx += aw;
-        }
-    }
+    // Avoid synthetic +1px double-strike on bitmap fonts, which glues 6x12 letters and smears 16x16 CJK.
+    drawTextRaw(x, y, font_size, fg, -1, s);
 }
 
 int PrimeDisplay::measureTextPx(const char *s, uint8_t font_size) const noexcept {
@@ -621,7 +453,7 @@ void PrimeDisplay::drawTextRight(int right_x, int y, uint8_t font_size,
 
 void PrimeDisplay::drawPill(int x, int y, int w, int h, uint16_t bg, int32_t border,
                             uint16_t fg, uint8_t font_size, const char *text, bool bold) noexcept {
-    drawRoundRectR(x, y, w, h, 4, border, bg);
+    drawRect(x, y, w, h, border, bg);
     if (text && text[0] != '\0') {
         const int gh = glyphHeight(font_size);
         const int ty = y + (h - gh) / 2 + ((gh == 12 && !hasNonAscii(text)) ? 1 : 0);
@@ -634,8 +466,8 @@ int PrimeDisplay::drawKeycap(int x, int y, const char *label) noexcept {
     if (!label || !label[0]) return 0;
     const int w = measureKeycapPx(label);
     constexpr int h = 14;
-    drawRoundRectR(x, y, w, h, 2, kColBorderStrong, kColWhite);
-    drawHLine(x + 2, x + w - 3, y + h - 2, kColSurface);
+    drawRect(x, y, w, h, kColBorder, kColSurface);
+    drawHLine(x, x + w - 1, y + h - 1, kColBorderStrong);
     drawTextCentered(x + 2, y + 3, w - 4, 8U, kColInk, -1, label);
     return w;
 }
@@ -644,11 +476,10 @@ void PrimeDisplay::drawBatteryIcon(int x, int y, uint32_t pct,
                                    bool external_power, bool low_battery) noexcept {
     if (pct > 100U) pct = 100U;
     const uint16_t outline = low_battery ? kColDanger : kColInk;
-    drawRoundRectR(x, y, 16, 10, 2, outline, kColWhite);
+    drawRect(x, y, 16, 10, outline, kColWhite);
     fillRect(x + 16, y + 3, 2, 4, outline);
     if (external_power) {
         fillRect(x + 2, y + 2, 12, 6, kColSuccess);
-        // Tiny white lightning notch for external USB power
         drawHLine(x + 7, x + 9, y + 3, kColWhite);
         drawHLine(x + 6, x + 9, y + 4, kColWhite);
         drawHLine(x + 7, x + 10, y + 5, kColWhite);
@@ -657,7 +488,7 @@ void PrimeDisplay::drawBatteryIcon(int x, int y, uint32_t pct,
         const uint32_t fill_pct = (pct < 8U && pct > 0U) ? 8U : pct;
         const int fw = static_cast<int>((12U * fill_pct + 50U) / 100U);
         if (fw > 0) {
-            const uint16_t col = low_battery ? kColDanger : (pct <= 20U ? kColShift : kColInk);
+            const uint16_t col = low_battery ? kColDanger : kColInk;
             fillRect(x + 2, y + 2, fw, 6, col);
         }
     }
@@ -747,30 +578,30 @@ void PrimeDisplay::drawIcon16(int x, int y, IconId id, uint16_t color) noexcept 
 void PrimeDisplay::drawButton(int x, int y, int w, int h, const char *label,
                               ButtonStyle style, bool pressed) noexcept {
     uint16_t fill = kColWhite;
-    uint16_t border = kColBorderStrong;
+    uint16_t border = kColBorder;
     uint16_t fg = kColInk;
     bool bold = false;
     switch (style) {
     case ButtonStyle::Primary:
-        fill = pressed ? kColAccentDark : kColAccent;
+        fill = pressed ? kColAccentDark : kColInk;
         border = fill;
         fg = kColWhite;
         bold = true;
         break;
     case ButtonStyle::Danger:
-        fill = pressed ? kColDangerDark : kColDanger;
-        border = fill;
-        fg = kColWhite;
+        fill = pressed ? kColDangerSoft : kColWhite;
+        border = kColDanger;
+        fg = kColDanger;
         bold = true;
         break;
     case ButtonStyle::Secondary:
     default:
-        fill = pressed ? kColPressed : kColSurface;
-        border = kColBorderStrong;
+        fill = pressed ? kColPressed : kColWhite;
+        border = kColBorder;
         fg = kColInk;
         break;
     }
-    drawRoundRectR(x, y, w, h, 4, border, fill);
+    drawRect(x, y, w, h, border, fill);
     if (label && label[0] != '\0') {
         const int ty = y + (h - 12) / 2 + (hasNonAscii(label) ? 0 : 1);
         if (bold) drawTextCenteredBold(x + 4, ty, w - 8, 12U, fg, label);
@@ -783,17 +614,20 @@ void PrimeDisplay::drawConfirmDialog(const char *title, const char *body, const 
                                      bool danger, int pressed_btn) noexcept {
     const ConfirmDialogLayout dl = ConfirmDialogLayout::make();
     resetClip();
-    dimRect(0, kContentY, kW, kContentH, kColInk, 5);
-    drawRoundRectR(dl.x, dl.y, dl.w, dl.h, 4, kColBorderStrong, kColWhite);
-    fillRect(dl.x + 2, dl.y + 1, dl.w - 4, 3, danger ? kColDanger : kColAccent);
-    drawTextClippedBold(dl.x + 14, dl.y + 11, dl.w - 28, 12U, kColInk, title ? title : "");
-    drawHLine(dl.x + 10, dl.x + dl.w - 11, dl.y + 29, kColBorder);
+    // Solid 2px hard architectural offset shadow (zero transparency)
+    fillRect(dl.x + 2, dl.y + dl.h, dl.w, 2, kColBorder);
+    fillRect(dl.x + dl.w, dl.y + 2, 2, dl.h, kColBorder);
+    // Crisp flat card with neutral header band, zero indicator strip
+    drawRect(dl.x, dl.y, dl.w, dl.h, danger ? kColDanger : kColInk, kColWhite);
+    fillRect(dl.x + 1, dl.y + 1, dl.w - 2, 26, kColSurface);
+    drawHLine(dl.x + 1, dl.x + dl.w - 2, dl.y + 27, kColBorder);
+    drawTextClippedBold(dl.x + 12, dl.y + 8, dl.w - 24, 12U, danger ? kColDanger : kColInk, title ? title : "");
 
     if (body && body[0] != '\0') {
-        drawTextCentered(dl.x + 12, dl.y + 40, dl.w - 24, 12U, kColInk, -1, body);
+        drawTextCentered(dl.x + 12, dl.y + 39, dl.w - 24, 12U, kColInk, -1, body);
     }
     if (sub && sub[0] != '\0') {
-        drawTextCentered(dl.x + 12, dl.y + 58, dl.w - 24, 12U, kColMuted, -1, sub);
+        drawTextCentered(dl.x + 12, dl.y + 57, dl.w - 24, 12U, kColMuted, -1, sub);
     }
 
     drawButton(dl.cancel_x, dl.cancel_y, dl.cancel_w, dl.cancel_h,
@@ -806,27 +640,26 @@ void PrimeDisplay::drawConfirmDialog(const char *title, const char *body, const 
 void PrimeDisplay::drawToast(const char *msg) noexcept {
     if (!msg || msg[0] == '\0') return;
     resetClip();
-    const int tw = measureTextPx(msg, 12U) + 28;
-    const int cw = (tw < 108) ? 108 : ((tw > 300) ? 300 : tw);
-    const int ch = 24;
+    const int tw = measureTextPx(msg, 12U) + 20;
+    const int cw = (tw < 96) ? 96 : ((tw > 304) ? 304 : tw);
+    const int ch = 22;
     const int cx = (kW - cw) / 2;
     const int cy = kContentY + 6;
-    drawRoundRectR(cx, cy, cw, ch, 6, kColInk, kColInk);
-    fillRect(cx + 10, cy + 9, 6, 6, kColAccent);
-    drawTextClipped(cx + 20, cy + 6, cw - 28, 12U, kColWhite, -1, msg);
+    drawRect(cx, cy, cw, ch, kColInk, kColInk);
+    drawTextCentered(cx + 6, cy + 5, cw - 12, 12U, kColWhite, -1, msg);
 }
 
 void PrimeDisplay::drawScrollbar(int x, int y, int h, uint32_t total, uint32_t vis,
                                  uint32_t pos) noexcept {
     if (h <= 4 || total <= vis || vis == 0U) return;
-    fillRect(x, y, 3, h, kColGrid);
+    fillRect(x, y, 2, h, kColGrid);
     uint32_t thumb = static_cast<uint32_t>(h) * vis / total;
     if (thumb < 12U) thumb = 12U;
     if (thumb > static_cast<uint32_t>(h)) thumb = static_cast<uint32_t>(h);
     const uint32_t max_pos = total - vis;
     if (pos > max_pos) pos = max_pos;
     const uint32_t off = (max_pos > 0U) ? (pos * (static_cast<uint32_t>(h) - thumb) / max_pos) : 0U;
-    fillRect(x, y + static_cast<int>(off), 3, static_cast<int>(thumb), kColMuted);
+    fillRect(x, y + static_cast<int>(off), 2, static_cast<int>(thumb), kColBorderStrong);
 }
 
 uint16_t PrimeDisplay::pixelAt(int x, int y) const noexcept {
@@ -836,30 +669,26 @@ uint16_t PrimeDisplay::pixelAt(int x, int y) const noexcept {
 }
 
 void PrimeDisplay::drawProgressBar(int x, int y, int w, int h, uint32_t pct) noexcept {
-    if (w < 6 || h < 6) return;
+    if (w < 6 || h < 4) return;
     if (pct > 100U) pct = 100U;
-    drawRoundRectR(x, y, w, h, 3, kColBorder, kColSurface);
+    drawRect(x, y, w, h, kColBorder, kColSurface);
     const int inner_w = w - 2;
     const int fill_w = static_cast<int>((static_cast<uint32_t>(inner_w) * pct + 50U) / 100U);
     if (fill_w > 0) {
-        const uint16_t col = (pct >= 85U) ? kColDanger : kColAccent;
-        if (fill_w >= 4 && h >= 6) {
-            drawRoundRectR(x + 1, y + 1, fill_w, h - 2, 2, -1, col);
-        } else {
-            fillRect(x + 1, y + 1, fill_w, h - 2, col);
-        }
+        const uint16_t col = (pct >= 85U) ? kColDanger : kColInk;
+        fillRect(x + 1, y + 1, fill_w, h - 2, col);
     }
 }
 
 void PrimeDisplay::drawToggle(int x, int y, bool on, bool focused) noexcept {
-    constexpr int w = 30;
-    constexpr int h = 16;
+    constexpr int w = 28;
+    constexpr int h = 14;
     if (on) {
-        drawRoundRectR(x, y, w, h, 6, focused ? kColAccentDark : kColAccent, kColAccent);
-        drawRoundRectR(x + w - 14, y + 2, 12, 12, 4, -1, kColWhite);
+        drawRect(x, y, w, h, kColInk, kColInk);
+        fillRect(x + w - 12, y + 2, 10, 10, kColWhite);
     } else {
-        drawRoundRectR(x, y, w, h, 6, focused ? kColInk : kColBorderStrong, kColSurface);
-        drawRoundRectR(x + 2, y + 2, 12, 12, 4, kColBorderStrong, kColWhite);
+        drawRect(x, y, w, h, focused ? kColInk : kColBorderStrong, kColPillBg);
+        drawRect(x + 2, y + 2, 10, 10, kColBorderStrong, kColWhite);
     }
 }
 
@@ -910,29 +739,30 @@ void PrimeDisplay::drawSoftkeyBar(const char *const labels[6], int active_idx,
         const int w = x1 - x0 + 1;
         const char *lbl = (labels && labels[i]) ? labels[i] : "";
         const bool is_empty = (lbl[0] == '\0');
-        const bool is_active = (i == active_idx);
+        const bool is_active = (!is_empty && i == active_idx);
         const bool is_pressed = (!is_empty && i == pressed_idx);
         const bool is_danger = (!is_empty && i == danger_idx);
 
+        // Clean solid flat cells, zero top indicator strip, coss ui monochrome active fill
         uint16_t bg = is_empty ? kColPaper : kColWhite;
-        if (is_pressed) {
-            bg = is_danger ? kColDangerSoft : kColPressed;
+        uint16_t fg = dim_others ? kColMuted : kColInk;
+        if (is_danger) {
+            bg = (is_pressed || is_active) ? kColDangerSoft : kColWhite;
+            fg = kColDanger;
+        } else if (is_active) {
+            bg = is_pressed ? kColAccentDark : kColInk;
+            fg = kColWhite;
+        } else if (is_pressed) {
+            bg = kColPressed;
+            fg = kColInk;
         }
         fillRect(x0, kSoftY + 1, w, kSoftH - 1, bg);
 
         if (i + 1 < kSoftCount) {
-            drawVLine(x1, kSoftY + 1, kH - 1, kColBorder);
-        }
-
-        if (is_active) {
-            fillRect(x0, kSoftY, w, 3, is_danger ? kColDanger : kColAccent);
+            drawVLine(x1, kSoftY + 1, kH - 1, kColGrid);
         }
 
         if (!is_empty) {
-            const uint16_t fg = is_danger ? kColDanger
-                              : is_active ? kColAccent
-                              : dim_others ? kColMuted
-                              : kColInk;
             const int ty = kSoftY + (kSoftH - 12) / 2 + (hasNonAscii(lbl) ? 0 : 1);
             if (is_active || is_danger) {
                 drawTextCenteredBold(x0 + 1, ty, w - 2, 12U, fg, lbl);
@@ -951,13 +781,14 @@ void PrimeDisplay::drawModalCard(const char *title, const char *body,
     const int cx = (kW - cw) / 2;
     const int cy = content_only ? (kContentY + (kContentH - ch) / 2) : ((kH - ch) / 2);
     resetClip();
-    if (content_only) dimRect(0, kContentY, kW, kContentH, kColInk, 5);
-    else dimRect(0, 0, kW, kH, kColInk, 5);
-    drawRoundRectR(cx, cy, cw, ch, 4, kColBorderStrong, kColWhite);
-    fillRect(cx + 2, cy + 1, cw - 4, 3, kColAccent);
-    drawTextCentered(cx + 12, cy + 11, cw - 24, 16U, kColInk, -1, title ? title : "");
-    drawHLine(cx + 12, cx + cw - 13, cy + 32, kColBorder);
-    drawTextCentered(cx + 12, cy + 46, cw - 24, 12U, kColText, -1, body ? body : "");
+    // Solid 2px hard offset shadow, zero transparency, zero top colored bar
+    fillRect(cx + 2, cy + ch, cw, 2, kColBorder);
+    fillRect(cx + cw, cy + 2, 2, ch, kColBorder);
+    drawRect(cx, cy, cw, ch, kColInk, kColWhite);
+    fillRect(cx + 1, cy + 1, cw - 2, 28, kColSurface);
+    drawHLine(cx + 1, cx + cw - 2, cy + 29, kColBorder);
+    drawTextCenteredBold(cx + 12, cy + 8, cw - 24, 16U, kColInk, title ? title : "");
+    drawTextCentered(cx + 12, cy + 44, cw - 24, 12U, kColText, -1, body ? body : "");
     if (hint && hint[0] != '\0') {
         drawHLine(cx + 12, cx + cw - 13, cy + ch - 28, kColGrid);
         drawTextCentered(cx + 10, cy + ch - 20, cw - 20, 12U, kColMuted, -1, hint);

@@ -48,11 +48,11 @@ constexpr int kItemTableBase = 3000;  // + visible row 0..6
 constexpr int kItemEditor    = 4000;
 
 // Standardized Symb & Table layout constants (content y=22..211).
-constexpr int kSymbX     = 8;
-constexpr int kSymbY0    = kContentY + 8;
-constexpr int kSymbW     = kW - 16;
-constexpr int kSymbH     = 40;
-constexpr int kSymbPitch = 44;
+constexpr int kSymbX     = 6;
+constexpr int kSymbY0    = kContentY + 6;
+constexpr int kSymbW     = kW - 12;
+constexpr int kSymbH     = 38;
+constexpr int kSymbPitch = 40;
 
 constexpr int kTableHdrH = 22;
 constexpr int kTableY0   = kContentY + kTableHdrH;
@@ -94,30 +94,32 @@ const char *modeLabel(CalcMode m) noexcept {
 void drawTopBar(PrimeDisplay *disp, const PrimeCalcView &view) {
     const CalcState &st = view.st;
     disp->setClip(0, kTopY, kW - 1, kTopY + kTopH - 1);
-    disp->fillRect(0, kTopY, kW, kTopH - 1, kColPaper);
+    disp->fillRect(0, kTopY, kW, kTopH - 1, kColWhite);
     disp->drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
 
-    // Left cobalt mode pill
-    disp->drawPill(6, kTopY + 3, 42, 16, kColAccent, -1, kColWhite, 12U, modeLabel(st.mode), true);
+    // Sharp monochrome mode tag
+    disp->drawPill(6, kTopY + 3, 40, 16, kColInk, -1, kColWhite, 12U, modeLabel(st.mode), true);
 
-    int lx = 54;
+    int lx = 52;
     const char *ang = st.deg_mode ? "DEG" : "RAD";
     disp->drawTextRaw(lx, kTopY + 5, 12U, kColInk, -1, ang);
     lx += disp->measureTextPx(ang, 12U) + 8;
 
     const char *fmt = st.approx_mode ? "DEC" : "EXACT";
-    disp->drawTextRaw(lx, kTopY + 5, 12U, st.approx_mode ? kColAccent : kColMuted, -1, fmt);
+    disp->drawTextRaw(lx, kTopY + 5, 12U, st.approx_mode ? kColInk : kColMuted, -1, fmt);
     lx += disp->measureTextPx(fmt, 12U) + 8;
 
     if (view.mod.has_shift()) {
-        disp->drawPill(lx, kTopY + 3, 22, 16,
-                       config_get_grayscale() ? kColInk : kColShift,
-                       -1, kColWhite, 8U, "SH", true);
+        disp->drawPill(lx, kTopY + 3, 22, 16, kColInk, -1, kColWhite, 8U, "SH", true);
         lx += 26;
     }
     if (view.mod.has_alpha()) {
-        disp->drawPill(lx, kTopY + 3, 22, 16, kColAccentSoft, kColAccentBorder,
-                       kColAccent, 8U, view.mod.alpha() == AlphaMode::Upper ? "AZ" : "az", true);
+        disp->drawPill(lx, kTopY + 3, 22, 16, kColSurface, kColBorderStrong,
+                       kColInk, 8U, view.mod.alpha() == AlphaMode::Upper ? "AZ" : "az", true);
+        lx += 26;
+    }
+    if (st.engine.isBusy()) {
+        disp->drawTextRaw(lx, kTopY + 5, 12U, kColMuted, -1, "...");
     }
 
     // Right status cluster
@@ -147,14 +149,6 @@ void drawTopBar(PrimeDisplay *disp, const PrimeCalcView &view) {
         rx -= 4;
         rx -= disp->measureTextPx(bbuf, 12U);
         disp->drawTextRaw(rx, kTopY + 5, 12U, batt.low_battery ? kColDanger : kColInk, -1, bbuf);
-    }
-
-    // Animated sliding cobalt bar when CAS is busy
-    if (st.engine.isBusy()) {
-        constexpr int bar_w = 56;
-        const int span = kW + bar_w;
-        const int bx = static_cast<int>((static_cast<uint32_t>(st.busy_anim) * 32U) % static_cast<uint32_t>(span)) - bar_w;
-        disp->fillRect(bx, kTopY + kTopH - 2, bar_w, 2, kColAccent);
     }
 
     disp->resetClip();
@@ -509,33 +503,26 @@ PrimeHistLayout measurePrimeHistCard(CalcState *st, const CalcHistEntry &e, int 
 }
 
 void drawCalcEditorBox(PrimeDisplay *disp, CalcState *st, int ed_y, int ed_h) {
-    // Active input editor box with 2px cobalt ring when focused.
+    // Crisp 1px coss ui sharp editor box (ink border when focused, hairline when unfocused).
     const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
+    const uint16_t border = ed_focus ? kColInk : kColBorder;
     if (calcUseNaturalEditor(st)) {
-        disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, -1, kColWhite);
+        disp->fillRect(4, ed_y, kW - 8, ed_h, kColWhite);
         disp->setClip(6, ed_y + 2, kW - 7, ed_y + ed_h - 3);
         flint::gfx::Canvas cv = make_canvas(disp);
         st->nat.render(&cv, 5, ed_y + 1, kW - 10, ed_h - 2,
                        ed_focus, st->cursor_visible && !st->engine.isBusy());
         disp->resetClip();
-        if (ed_focus) {
-            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, -1);
-        } else {
-            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, -1);
-        }
+        disp->drawRect(4, ed_y, kW - 8, ed_h, border, -1);
     } else {
-        if (ed_focus) {
-            disp->drawRoundRectThick(4, ed_y, kW - 8, ed_h, 4, kColAccent, kColWhite);
-        } else {
-            disp->drawRoundRectR(4, ed_y, kW - 8, ed_h, 4, kColBorderStrong, kColWhite);
-        }
+        disp->drawRect(4, ed_y, kW - 8, ed_h, border, kColWhite);
         const CalcEditor &ed = st->editor;
         const int off = (ed.scroll < 0) ? 0 : ed.scroll;
-        disp->drawTextClipped(12, ed_y + (ed_h - 12) / 2 + 1, kW - 24, 12U, kColInk, -1, ed.buf + off);
+        disp->drawTextClipped(10, ed_y + (ed_h - 12) / 2 + 1, kW - 20, 12U, kColInk, -1, ed.buf + off);
         if (ed_focus && st->cursor_visible) {
-            const int cx = 12 + (ed.cursor - off) * 6;
-            if (cx >= 10 && cx < kW - 12) {
-                disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColAccent);
+            const int cx = 10 + (ed.cursor - off) * 6;
+            if (cx >= 8 && cx < kW - 10) {
+                disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColInk);
             }
         }
     }
@@ -553,39 +540,37 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
     const int avail_h = hist_y1 - hist_y0;
 
     if (st->hist_count == 0) {
-        // Calm Swiss empty-state card
-        constexpr int cw = 280;
-        constexpr int ch = 112;
+        // Calm coss ui empty-state card with discoverable shortcut cues.
+        constexpr int cw = 296;
+        constexpr int ch = 118;
         const int cx = (kW - cw) / 2;
         const int cy = hist_y0 + (avail_h - ch) / 2;
-        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorder, kColWhite);
-        disp->drawTextCenteredBold(cx + 12, cy + 18, cw - 24, 16U, kColInk, "FlintOS CAS");
-        disp->drawTextCentered(cx + 12, cy + 42, cw - 24, 12U, kColMuted, -1,
-                               ui_tr("Type an expression or tap a key", "输入表达式或点击下方软键"));
-        disp->drawHLine(cx + 24, cx + cw - 25, cy + 64, kColGrid);
+        disp->drawRect(cx, cy, cw, ch, kColBorder, kColWhite);
+        disp->drawTextCenteredBold(cx + 12, cy + 12, cw - 24, 16U, kColInk, "FlintOS CAS");
+        disp->drawTextCentered(cx + 12, cy + 34, cw - 24, 12U, kColText, -1,
+                               ui_tr("Type an expression or pick a shortcut", "输入表达式，或使用下方快捷入口"));
+        disp->drawHLine(cx + 16, cx + cw - 17, cy + 54, kColGrid);
 
-        // 3 compact keycap hints
         const auto &lbl = flint::pal::keymap::labels();
-        const char *k1 = "Templ";
-        const char *d1 = ui_tr("2D", "模板");
-        const char *k2 = lbl.math;
-        const char *d2 = ui_tr("Cat", "目录");
-        const char *k3 = "Menu";
-        const char *d3 = ui_tr("More", "更多");
-        const int g1 = disp->measureKeycapPx(k1) + 4 + disp->measureTextPx(d1, 12U);
-        const int g2 = disp->measureKeycapPx(k2) + 4 + disp->measureTextPx(d2, 12U);
-        const int g3 = disp->measureKeycapPx(k3) + 4 + disp->measureTextPx(d3, 12U);
-        const int total_w = g1 + g2 + g3 + 20;
-        int hx = cx + (cw - total_w) / 2;
-        const int hy = cy + 78;
-        hx += disp->drawKeycap(hx, hy, k1) + 4;
-        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d1);
-        hx += disp->measureTextPx(d1, 12U) + 10;
-        hx += disp->drawKeycap(hx, hy, k2) + 4;
-        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d2);
-        hx += disp->measureTextPx(d2, 12U) + 10;
-        hx += disp->drawKeycap(hx, hy, k3) + 4;
-        disp->drawTextRaw(hx, hy + 1, 12U, kColMuted, -1, d3);
+        const auto drawRow = [&](int ry, const char *k1, const char *d1,
+                                 const char *k2, const char *d2,
+                                 const char *k3, const char *d3) {
+            const int g1 = disp->measureKeycapPx(k1) + 4 + disp->measureTextPx(d1, 12U);
+            const int g2 = disp->measureKeycapPx(k2) + 4 + disp->measureTextPx(d2, 12U);
+            const int g3 = disp->measureKeycapPx(k3) + 4 + disp->measureTextPx(d3, 12U);
+            const int total_w = g1 + g2 + g3 + 20;
+            int hx = cx + (cw - total_w) / 2;
+            hx += disp->drawKeycap(hx, ry, k1) + 4;
+            disp->drawTextRaw(hx, ry + 1, 12U, kColText, -1, d1);
+            hx += disp->measureTextPx(d1, 12U) + 10;
+            hx += disp->drawKeycap(hx, ry, k2) + 4;
+            disp->drawTextRaw(hx, ry + 1, 12U, kColText, -1, d2);
+            hx += disp->measureTextPx(d2, 12U) + 10;
+            hx += disp->drawKeycap(hx, ry, k3) + 4;
+            disp->drawTextRaw(hx, ry + 1, 12U, kColText, -1, d3);
+        };
+        drawRow(cy + 65, "Templ", ui_tr("2D", "模板"), lbl.math, ui_tr("Catalog", "目录"), "F5", ui_tr("Menu", "菜单"));
+        drawRow(cy + 89, "Vars", ui_tr("Vars", "变量"), "Views", ui_tr("Views", "视图"), "F6", ui_tr("Plot", "绘图"));
     } else {
         // Pack visible history entries using CalcState's top-anchored hist_scroll semantics.
         int vis_idx[8];
@@ -666,10 +651,7 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
             if (i == 0 && top_y > hist_y0) {
                 disp->drawHLine(0, card_right - 1, top_y, kColBorder);
             }
-            if (focused) {
-                disp->fillRect(0, top_y, 3, h, kColAccent);
-            }
-            disp->drawHLine(0, card_right - 1, bot_y - 1, kColBorder);
+            disp->drawHLine(0, card_right - 1, bot_y - 1, kColGrid);
 
             // Input expression: 2D natural math when pretty_mode is active, else 1D text
             const int in_x = 10;
@@ -717,7 +699,7 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
             const int res_y = in_y + lay.in_h + 3;
             const int res_x = 22;
             const int res_w = card_right - 32;
-            const uint16_t eq_col = e.displayError() ? kColDanger : kColAccent;
+            const uint16_t eq_col = e.displayError() ? kColDanger : kColMuted;
             const char eq_ch = e.visibleApprox() ? '~' : '=';
 
             if (lay.res_2d) {
@@ -817,46 +799,45 @@ void drawSymbMode(PrimeDisplay *disp, PrimeCalcView &view) {
         const bool en = st->plot_enabled[s];
 
         if (editing) {
-            disp->drawRoundRectThick(kSymbX, ry, kSymbW, kSymbH, 4, kColAccent, kColWhite);
+            disp->drawRect(kSymbX, ry, kSymbW, kSymbH, kColInk, kColWhite);
         } else {
             const uint16_t bg = pressed ? kColPressed : (sel ? kColAccentSoft : kColWhite);
-            const uint16_t border = sel ? kColAccentBorder : kColBorder;
-            disp->drawRoundRectR(kSymbX, ry, kSymbW, kSymbH, 4, border, bg);
-            if (sel) {
-                disp->fillRect(kSymbX, ry + 4, 3, kSymbH - 8, kColAccent);
-            }
+            const uint16_t border = sel ? kColInk : kColBorder;
+            disp->drawRect(kSymbX, ry, kSymbW, kSymbH, border, bg);
         }
 
-        // 16x16 rounded curve checkbox
-        disp->drawRoundRectR(kSymbX + 8, ry + 12, 16, 16, 3,
-                             kColCurve[s], en ? kColCurve[s] : kColWhite);
+        // Sharp 16x16 curve checkbox (uses curve color strictly for graph identity)
+        disp->drawRect(kSymbX + 8, ry + 11, 16, 16, kColCurve[s], en ? kColCurve[s] : kColWhite);
         if (en) {
-            disp->drawIcon16(kSymbX + 8, ry + 12, IconId::Check, kColWhite);
+            disp->drawIcon16(kSymbX + 8, ry + 11, IconId::Check, kColWhite);
         }
 
         char tag[16];
         snprintf(tag, sizeof(tag), "f%d(x)=", s + 1);
-        disp->drawTextBold(kSymbX + 32, ry + 15, 12U, kColCurve[s], tag);
+        disp->drawTextBold(kSymbX + 32, ry + 14, 12U, kColInk, tag);
 
         const char *txt = editing ? st->plot_edit.buf : st->plot_expr[s];
         const int expr_x = kSymbX + 76;
         const int expr_w = kSymbW - 86;
         if (editing) {
             const int off = (st->plot_edit.scroll < 0) ? 0 : st->plot_edit.scroll;
-            disp->drawTextClipped(expr_x, ry + 15, expr_w, 12U, kColInk, -1, txt + off);
+            disp->drawTextClipped(expr_x, ry + 14, expr_w, 12U, kColInk, -1, txt + off);
             if (st->cursor_visible) {
                 const int cx = expr_x + (st->plot_edit.cursor - off) * 6;
                 if (cx >= expr_x && cx < kSymbX + kSymbW - 10) {
-                    disp->fillRect(cx, ry + 11, 2, 18, kColAccent);
+                    disp->fillRect(cx, ry + 10, 2, 18, kColInk);
                 }
             }
         } else {
             const bool empty = (!txt || !txt[0]);
-            disp->drawTextClipped(expr_x, ry + 15, expr_w, 12U,
+            disp->drawTextClipped(expr_x, ry + 14, expr_w, 12U,
                                   empty ? kColMuted : kColInk, -1,
                                   empty ? ui_tr("(empty)", "(空)") : txt);
         }
     }
+    disp->drawTextClipped(kSymbX + 2, kSoftY - 15, kW - 16, 12U, kColMuted, -1,
+                          ui_tr("F1: Edit | F2: Toggle | F4: Window | F5: Plot",
+                                "F1 编辑 | F2 启用 | F4 窗口 | F5 绘图"));
 }
 
 void drawTableMode(PrimeDisplay *disp, PrimeCalcView &view) {
@@ -877,12 +858,12 @@ void drawTableMode(PrimeDisplay *disp, PrimeCalcView &view) {
         constexpr int cy = kContentY + 18;
         constexpr int cw = kW - 32;
         constexpr int ch = 152;
-        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorderStrong, kColWhite);
-        disp->fillRect(cx + 2, cy + 1, cw - 4, 3, (fn >= 0) ? kColCurve[fn] : kColAccent);
+        disp->drawRect(cx, cy, cw, ch, kColBorderStrong, kColWhite);
+        disp->fillRect(cx + 1, cy + 1, cw - 2, 32, kColSurface);
         char hdr[32];
         snprintf(hdr, sizeof(hdr), "f%d(x) Detail", fn >= 0 ? fn + 1 : 1);
-        disp->drawTextBold(cx + 14, cy + 12, 16U, kColInk, hdr);
-        disp->drawHLine(cx + 12, cx + cw - 13, cy + 34, kColBorder);
+        disp->drawTextBold(cx + 14, cy + 10, 16U, kColInk, hdr);
+        disp->drawHLine(cx + 1, cx + cw - 2, cy + 33, kColBorder);
         disp->drawTextRaw(cx + 18, cy + 54, 12U, kColMuted, -1, "x =");
         disp->drawTextClipped(cx + 50, cy + 51, cw - 68, 16U, kColInk, -1, xb);
         disp->drawHLine(cx + 18, cx + cw - 19, cy + 84, kColGrid);
@@ -920,10 +901,7 @@ void drawTableMode(PrimeDisplay *disp, PrimeCalcView &view) {
                           : focused ? kColAccentSoft
                           : (i & 1) ? kColAltRow : kColWhite;
         disp->fillRect(0, ry, kW, kTableRowH - 1, bg);
-        if (focused) {
-            disp->fillRect(0, ry, 3, kTableRowH - 1, kColAccent);
-        }
-        disp->drawHLine(0, kW - 1, ry + kTableRowH - 1, kColBorder);
+        disp->drawHLine(0, kW - 1, ry + kTableRowH - 1, kColGrid);
         disp->drawVLine(104, ry, ry + kTableRowH - 1, kColGrid);
         disp->drawVLine(212, ry, ry + kTableRowH - 1, kColGrid);
 

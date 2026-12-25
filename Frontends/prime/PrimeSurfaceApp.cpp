@@ -142,10 +142,10 @@ Point sectionPoint(int index, int height) noexcept {
 }
 
 void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, const flint::input::StickyModifier &mod) {
-    disp->fillRect(0, kTopY, kW, kTopH, kColPaper);
+    disp->fillRect(0, kTopY, kW, kTopH - 1, kColWhite);
     disp->drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
 
-    disp->drawPill(6, kTopY + 3, 28, 16, kColAccent, -1, kColWhite, 12U, "3D", false);
+    disp->drawPill(6, kTopY + 3, 28, 16, kColInk, -1, kColWhite, 12U, "3D", true);
 
     int rx = kW - 8;
     const uint32_t sec = flint::pal::power::rtc_get_sec();
@@ -171,14 +171,12 @@ void drawTopBar(PrimeDisplay *disp, const SurfaceState &st, const flint::input::
 
     if (mod.has_alpha()) {
         rx -= 26;
-        disp->drawPill(rx, kTopY + 3, 22, 16, kColAccentSoft, kColAccentBorder,
-                       kColAccent, 8U, mod.alpha() == flint::input::AlphaMode::Upper ? "AZ" : "az", true);
+        disp->drawPill(rx, kTopY + 3, 22, 16, kColSurface, kColBorderStrong,
+                       kColInk, 8U, mod.alpha() == flint::input::AlphaMode::Upper ? "AZ" : "az", true);
     }
     if (mod.has_shift()) {
         rx -= 26;
-        disp->drawPill(rx, kTopY + 3, 22, 16,
-                       config_get_grayscale() ? kColInk : kColShift,
-                       -1, kColWhite, 8U, "SH", false);
+        disp->drawPill(rx, kTopY + 3, 22, 16, kColInk, -1, kColWhite, 8U, "SH", true);
     }
 
     const int tx = 40;
@@ -239,13 +237,13 @@ void drawEdit(PrimeDisplay *disp, const SurfaceState &st, bool shifted, int pres
     disp->drawTextBold(12, kContentY + 26, 12, kColInk, "z =");
     const int bx = 42, by = kContentY + 18, bw = kW - 54, bh = 28;
     const bool replace = st.replace();
-    disp->drawRoundRectThick(bx, by, bw, bh, 4, kColAccent, replace ? kColAccentSoft : kColWhite);
-    disp->drawTextClipped(bx + 8, by + 8, bw - 16, 12, replace ? kColAccentDark : kColInk, -1, st.draft());
+    disp->drawRect(bx, by, bw, bh, kColInk, replace ? kColAccentSoft : kColWhite);
+    disp->drawTextClipped(bx + 8, by + 8, bw - 16, 12, kColInk, -1, st.draft());
     if (!replace) {
         const int cx = bx + 8 + st.caret() * 6;
         if (cx < bx + bw - 6) {
-            disp->drawVLine(cx, by + 5, by + bh - 6, kColAccent);
-            disp->drawVLine(cx + 1, by + 5, by + bh - 6, kColAccent);
+            disp->drawVLine(cx, by + 5, by + bh - 6, kColInk);
+            disp->drawVLine(cx + 1, by + 5, by + bh - 6, kColInk);
         }
     }
 
@@ -354,9 +352,10 @@ void drawSurface(PrimeDisplay *disp, const SurfaceState &st, const flint::input:
         const int cw = 256, ch = 104;
         const int cx = (kW - cw) / 2;
         const int cy = kContentY + (kContentH - ch) / 2;
-        disp->drawRoundRectR(cx, cy, cw, ch, 4, kColBorderStrong, kColWhite);
-        disp->fillRect(cx + 3, cy + 1, cw - 6, 2, kColAccent);
-        disp->drawTextCenteredBold(cx + 12, cy + 20, cw - 24, 12, kColInk,
+        disp->fillRect(cx + 2, cy + ch, cw, 2, kColBorder);
+        disp->fillRect(cx + cw, cy + 2, 2, ch, kColBorder);
+        disp->drawRect(cx, cy, cw, ch, kColInk, kColWhite);
+        disp->drawTextCenteredBold(cx + 12, cy + 18, cw - 24, 12, kColInk,
                                    ui_tr("Building 25 x 25 surface", "正在生成 25x25 曲面"));
         disp->drawProgressBar(cx + 24, cy + 48, cw - 48, 12,
                               static_cast<uint32_t>(100 * st.mesh().row / Side));
