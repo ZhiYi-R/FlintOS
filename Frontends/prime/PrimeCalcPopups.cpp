@@ -220,20 +220,15 @@ void drawListRowBg(PrimeDisplay *disp, int x, int y, int w, int h,
         disp->fillRect(x, y, w, h, kColPressed);
     } else if (sel) {
         disp->fillRect(x, y, w, h, kColAccentSoft);
-        disp->fillRect(x, y, 3, h, kColAccent);
     } else {
         disp->fillRect(x, y, w, h, alt ? kColAltRow : kColWhite);
     }
-    disp->drawHLine(x, x + w - 1, y + h - 1, kColBorder);
+    disp->drawHLine(x, x + w - 1, y + h - 1, kColGrid);
 }
 
 void drawInputBox(PrimeDisplay *disp, int x, int y, int w, int h,
                   const char *text, bool focused) {
-    if (focused) {
-        disp->drawRoundRectThick(x, y, w, h, 3, kColAccent, kColWhite);
-    } else {
-        disp->drawRoundRectR(x, y, w, h, 3, kColBorderStrong, kColWhite);
-    }
+    disp->drawRect(x, y, w, h, focused ? kColInk : kColBorder, kColWhite);
     const char *src = text ? text : "";
     const int max_px = w - 14;
     const int ty = y + (h - 12) / 2;
@@ -249,8 +244,8 @@ void drawInputBox(PrimeDisplay *disp, int x, int y, int w, int h,
     if (focused) {
         const int cx = x + 6 + disp->measureTextPx(show, 12) + 1;
         if (cx < x + w - 4) {
-            disp->drawVLine(cx, y + 4, y + h - 5, kColAccent);
-            disp->drawVLine(cx + 1, y + 4, y + h - 5, kColAccent);
+            disp->drawVLine(cx, y + 4, y + h - 5, kColInk);
+            disp->drawVLine(cx + 1, y + 4, y + h - 5, kColInk);
         }
     }
 }
@@ -372,9 +367,11 @@ void drawPopupFrame(PrimeDisplay *disp, int mx, int my, int mw, int mh,
                     const char *title, const char *right_hint,
                     bool has_close, bool danger, bool close_pressed) {
     disp->resetClip();
-    disp->dimRect(0, kContentY, kW, kContentH, kColInk, 5);
-    disp->drawRoundRectR(mx, my, mw, mh, 4, kColBorderStrong, kColWhite);
-    disp->fillRect(mx + 3, my + 1, mw - 6, 2, danger ? kColDanger : kColAccent);
+    // Solid 2px hard offset shadow, crisp 1px border, neutral header band, zero transparency or indicator bar.
+    disp->fillRect(mx + 2, my + mh, mw, 2, kColBorder);
+    disp->fillRect(mx + mw, my + 2, 2, mh, kColBorder);
+    disp->drawRect(mx, my, mw, mh, danger ? kColDanger : kColInk, kColWhite);
+    disp->fillRect(mx + 1, my + 1, mw - 2, kPopupHeaderH - 1, kColSurface);
     disp->drawHLine(mx + 1, mx + mw - 2, my + kPopupHeaderH, kColBorder);
 
     int right_edge = mx + mw - 8;
@@ -382,7 +379,7 @@ void drawPopupFrame(PrimeDisplay *disp, int mx, int my, int mw, int mh,
         const int bx = mx + mw - 24;
         const int by = my + 2;
         if (close_pressed) {
-            disp->drawRoundRectR(bx, by, 22, 21, 3, -1, kColPressed);
+            disp->fillRect(bx, by, 22, 21, kColPressed);
         }
         disp->drawIcon16(bx + 3, by + 3, IconId::CloseX, close_pressed ? kColInk : kColMuted);
         right_edge = bx - 4;
@@ -400,7 +397,7 @@ void drawPopupFrame(PrimeDisplay *disp, int mx, int my, int mw, int mh,
 
     const int max_tw = right_edge - (mx + 10);
     if (title && max_tw > 12) {
-        disp->drawTextClippedBold(mx + 10, my + 7, max_tw, 12, kColInk, title);
+        disp->drawTextClippedBold(mx + 10, my + 7, max_tw, 12, danger ? kColDanger : kColInk, title);
     }
 }
 
@@ -921,11 +918,11 @@ void drawPopupOverlay(PrimeDisplay *disp, PrimeCalcView &view) {
                 const bool sel = (r == m.r && c == m.c);
                 const bool prs = (view.popup_pressed_id == r * 8 + c);
                 if (sel) {
-                    disp->drawRoundRectThick(cx, cy, gm.cw, gm.ch, 3, kColAccent,
-                                             prs ? kColPressed : kColAccentSoft);
+                    disp->drawRect(cx, cy, gm.cw, gm.ch, kColInk,
+                                   prs ? kColPressed : kColAccentSoft);
                 } else {
-                    disp->drawRoundRectR(cx, cy, gm.cw, gm.ch, 3, kColBorder,
-                                         prs ? kColPressed : ((r & 1) ? kColAltRow : kColWhite));
+                    disp->drawRect(cx, cy, gm.cw, gm.ch, kColBorder,
+                                   prs ? kColPressed : ((r & 1) ? kColAltRow : kColWhite));
                 }
                 const char *val = m.data.cells[5 * r + c][0] ? m.data.cells[5 * r + c] : "0";
                 disp->drawTextClipped(cx + 4, cy + 5, gm.cw - 8, 12,
