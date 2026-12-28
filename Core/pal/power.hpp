@@ -74,7 +74,8 @@ private:
 };
 
 void reboot();
-void power_off();
+// Returns false when the hardware refused/failed to cut power (caller may retry).
+bool power_off();
 bool standby();
 bool should_quit();
 

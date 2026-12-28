@@ -176,7 +176,7 @@ typedef struct
     __IO uint32_t ENDPTFLUSH;     ///< Endpoint Flush
     __I uint32_t ENDPTSTAT;       ///< Endpoint Status
     __IO uint32_t ENDPTCOMPLETE;  ///< Endpoint Complete
-    __IO uint32_t ENDPTCTRL[5];   ///< Endpoint Control 0 - 5
+    __IO uint32_t ENDPTCTRL[5];   ///< Endpoint Control 0 - 4
 } dcd_registers_t;
 
 
@@ -257,9 +257,9 @@ typedef struct
     const uint8_t ep_count; // Max bi-directional Endpoints
 } dcd_controller_t;
 
-// Each endpoint with direction (IN/OUT) occupies a queue head
-// Therefore QHD_MAX is 2 x max endpoint count
-#define QHD_MAX (4 * 2)
+static constexpr uint8_t kEndpointCount = sizeof(dcd_registers_t::ENDPTCTRL) / sizeof(uint32_t);
+static_assert(kEndpointCount == TUP_DCD_ENDPOINT_MAX);
+static constexpr uint8_t QHD_MAX = kEndpointCount * 2u; // One queue head per direction.
 
 // USB controller register block base (REGS_BASE 0x80000000 + 0x80000); this
 // MMIO overlay lives outside the typed reg model (accessed via dcd_registers_t).
@@ -267,7 +267,7 @@ static constexpr uintptr_t REGS_USBCTRL_BASE = 0x80080000u;
 
 static const dcd_controller_t _dcd_controller[] =
 {
-    {.regs = (dcd_registers_t *)REGS_USBCTRL_BASE, .irqnum = VECTOR_IRQ_USB_CTRL, .ep_count = 4}
+    {.regs = (dcd_registers_t *)REGS_USBCTRL_BASE, .irqnum = VECTOR_IRQ_USB_CTRL, .ep_count = kEndpointCount}
 };
 
 #define QTD_NEXT_INVALID 0x01
@@ -702,4 +702,3 @@ void dcd_edpt_clear_stall (uint8_t rhport, uint8_t ep_addr)
     dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] | (ENDPTCTRL_TOGGLE_RESET << (dir ? 16 : 0));
     dcd_reg->ENDPTCTRL[epnum] = dcd_reg->ENDPTCTRL[epnum] & ~(ENDPTCTRL_STALL << (dir ? 16 : 0));
 }
-

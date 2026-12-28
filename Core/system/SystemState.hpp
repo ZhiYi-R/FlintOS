@@ -82,6 +82,7 @@ enum class ShutdownStatus : uint8_t {
     Quit = 0,
     WokeFromStandby,
     SyncFailed,
+    PowerOffFailed,
 };
 
 struct ViewportMetrics {
@@ -193,8 +194,9 @@ public:
     ShutdownStatus try_sync_and_power_off(void (*before_power_off)() = nullptr);
     void execute_reboot();
 
-    void sync_1hz_baseline(uint32_t rtc_sec);
-    StepResult tick_1hz(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby = nullptr);
+    void sync_1hz_baseline(uint32_t rtc_sec, bool session_clock = false);
+    StepResult tick_1hz(uint32_t now_ms, uint32_t rtc_sec, bool *woke_from_standby = nullptr,
+                        bool session_clock = false);
     uint8_t on_force_refresh();
 
     InputContext input_context() const noexcept;
@@ -283,7 +285,8 @@ private:
     uint32_t swap_reboot_notice_until_ = 0U;
 
     uint32_t last_activity_ms_ = 0U;
-    uint8_t low_batt_secs_ = 0U;
+    bool low_batt_tracking_ = false;
+    uint32_t low_batt_since_ms_ = 0U;
     uint32_t last_hm_ = 0U;
     uint32_t last_batt_dv_ = 0U;
 

@@ -12,6 +12,7 @@
 #include "reg_values.hpp"
 #include "FTL_up.hpp"
 #include "stmp_board.hpp"
+#include "stmp_rtc.hpp"
 
 extern bool g_chargeEnable;
 
@@ -70,11 +71,16 @@ uint32_t Board::getTime_s()  { return reg::RTC_SECONDS::rd(); }
 uint32_t Board::getTick()    { return getTime_ms() - boardTick; }
 void     Board::resetTick()  { boardTick = getTime_ms(); }
 
-void Board::reset() {
+void Board::reset(bool user) {
     reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
     g_chargeEnable = false;
 
     board_safe_ftl_sync();
+    if (user) {
+        // Guest-initiated reboot only: finish RTC wake-policy cleanup after
+        // the FTL sync and before IRQs are masked for the reset.
+        Rtc::preparePowerOff(true);
+    }
     board_disable_irqs();
 
     reg::CLKCTRL_RESET::wr(reg::CLKCTRL_RESET_::CHIP::mask);
@@ -305,9 +311,10 @@ void portDelayus(uint32_t us) {
 }
 
 void portDelayms(uint32_t ms) {
-    uint32_t start = reg::RTC_MILLISECONDS::rd();
-    while (static_cast<uint32_t>(reg::RTC_MILLISECONDS::rd() - start) < ms) {
-        ;
+    // DIGCTL-based: RTC_MILLISECONDS stops with a dead 32 kHz crystal, which
+    // would hang early LCD timed resets exactly when the RTC is being fixed.
+    while (ms-- != 0u) {
+        portDelayus(1000u);
     }
 }
 

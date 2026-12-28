@@ -24,9 +24,11 @@ constexpr uint32_t kCpuFracMin = 18u;
 constexpr uint32_t kCpuFracMax = 35u;
 
 uint32_t g_slowdown_depth = 0u;
-volatile uint32_t g_boot_div_floor = 2u;
-volatile uint32_t g_power_div_floor = 1u;
-volatile uint32_t g_brownout_div_floor = 1u;
+volatile uint8_t g_boot_div_floor = 2u;
+volatile uint8_t g_power_div_floor = 1u;
+volatile uint8_t g_brownout_div_floor = 1u;
+volatile uint8_t g_shutdown_div_floor = 1u;
+volatile uint8_t g_display_div_floor = 1u;
 uint32_t g_target_cpu_div = CPU_DIVIDE_NORMAL;
 
 uint32_t __attribute__((target("arm"), noinline)) clkctrl_irq_save() {
@@ -62,12 +64,24 @@ uint32_t clkctrl_min_div_locked() {
     uint32_t b = g_boot_div_floor;
     uint32_t p = g_power_div_floor;
     uint32_t bo = g_brownout_div_floor;
+    uint32_t sd = g_shutdown_div_floor;
+    uint32_t dp = g_display_div_floor;
 
     if (b > floor) floor = b;
     if (p > floor) floor = p;
     if (bo > floor) floor = bo;
+    if (sd > floor) floor = sd;
+    if (dp > floor) floor = dp;
     if (floor > kCpuDivMax) floor = kCpuDivMax;
     return floor;
+}
+
+bool clkctrl_cpu_ref_ready(uint32_t mask, uint32_t timeout_iters) {
+    uint32_t timeout = timeout_iters;
+    while (((reg::CLKCTRL_CPU::rd() & mask) != 0u) && (--timeout > 0u)) {
+        ;
+    }
+    return (reg::CLKCTRL_CPU::rd() & mask) == 0u;
 }
 
 void setCPUDivider_hw(uint32_t div, uint32_t timeout_iters, bool abort_if_busy) {
@@ -261,14 +275,14 @@ void Clk::setCPUDivider(uint32_t div) {
     clkctrl_irq_restore(irq_state);
 }
 
-static void clkctrl_update_floor(volatile uint32_t *slot, uint32_t min_div, uint8_t min_frac_sd) {
+static void clkctrl_update_floor(volatile uint8_t *slot, uint32_t min_div, uint8_t min_frac_sd) {
     if (min_div < kCpuDivMin) {
         min_div = kCpuDivMin;
-    } else if (min_div > kCpuDivMax) {
-        min_div = kCpuDivMax;
+    } else if (min_div > 255u) {
+        min_div = 255u;
     }
     uint32_t irq_state = clkctrl_irq_save();
-    *slot = min_div;
+    *slot = static_cast<uint8_t>(min_div);
     clkctrl_reapply_div_locked(min_frac_sd);
     clkctrl_irq_restore(irq_state);
 }
@@ -279,6 +293,14 @@ void Clk::setBootFloor(uint32_t min_div) {
 
 void Clk::setPowerFloor(uint32_t min_div) {
     clkctrl_update_floor(&g_power_div_floor, min_div, min_cpu_frac_sd);
+}
+
+void Clk::setShutdownFloor(uint32_t min_div) {
+    clkctrl_update_floor(&g_shutdown_div_floor, min_div, min_cpu_frac_sd);
+}
+
+void Clk::setDisplayFloor(uint32_t min_div) {
+    clkctrl_update_floor(&g_display_div_floor, min_div, min_cpu_frac_sd);
 }
 
 void Clk::setBrownoutFloorIsr(uint32_t min_div) {
@@ -296,7 +318,7 @@ void Clk::setBrownoutFloorIsr(uint32_t min_div) {
 
 void Clk::brownoutThrottleIsr() {
     uint32_t cur = g_brownout_div_floor;
-    uint32_t next = (cur < 2u) ? 2u : ((cur == 2u) ? 3u : 4u);
+    uint32_t next = (cur < 3u) ? 3u : 4u;
     g_brownout_div_floor = next;
     uint32_t floor = clkctrl_min_div_locked();
     setCPUDivider_isr_fast(floor);
@@ -313,48 +335,70 @@ uint32_t Clk::getEffectiveFloor() {
     return clkctrl_min_div_locked();
 }
 
-void Clk::setCPUFracDivider(uint32_t div) {
+bool Clk::setCPUFracDivider(uint32_t div) {
     if (div < kCpuFracMin || div > kCpuFracMax) {
-        return;
+        return false;
     }
 
     uint32_t irq_state = clkctrl_irq_save();
+    bool ok = false;
 
-    if ((reg::CLKCTRL_FRAC::B().CPUFRAC == div) && (reg::CLKCTRL_FRAC::B().CLKGATECPU == 0u)) {
-        clkctrl_irq_restore(irq_state);
-        return;
+    volatile uint8_t *const cpu_frac_reg =
+        reinterpret_cast<volatile uint8_t *>(reg::CLKCTRL_FRAC::address);
+    const uint8_t cur = *cpu_frac_reg;
+    const bool bypass = (reg::CLKCTRL_CLKSEQ::B().BYPASS_CPU != 0u);
+
+    if (!clkctrl_cpu_ref_ready(reg::CLKCTRL_CPU_::BUSY_REF_XTAL::mask |
+                                   reg::CLKCTRL_CPU_::BUSY_REF_CPU::mask,
+                               kClkBusyTimeoutIters)) {
+        goto out;
     }
 
-    bool bypass = (reg::CLKCTRL_CLKSEQ::B().BYPASS_CPU != 0u);
-    uint32_t prev_stable = reg::CLKCTRL_FRAC::B().CPU_STABLE;
-
-    reg::CLKCTRL_CLKSEQ::set(reg::CLKCTRL_CLKSEQ_::BYPASS_CPU::mask);
-    uint32_t timeout = kClkBusyTimeoutIters;
-    while (reg::CLKCTRL_CPU::B().BUSY_REF_XTAL && (--timeout > 0u)) {
-        ;
+    // Fast path: PLL frac already matches and CPU clock is not gated. A CPU left
+    // on XTAL bypass still goes through staging so it lands back on the PLL.
+    if (!bypass && (cur & 0x3Fu) == div && (cur & 0x80u) == 0u) {
+        ok = true;
+        goto out;
     }
 
-    // Update CPUFRAC in a single 32-bit write so it never passes through an invalid divider.
-    uint32_t frac_reg = reg::CLKCTRL_FRAC::rd();
-    frac_reg &= ~(reg::CLKCTRL_FRAC_::CPUFRAC::mask | reg::CLKCTRL_FRAC_::CLKGATECPU::mask);
-    frac_reg |= reg::CLKCTRL_FRAC_::CPUFRAC::val(div);
-    reg::CLKCTRL_FRAC::wr(frac_reg);
+    {
+        reg::CLKCTRL_CLKSEQ::set(reg::CLKCTRL_CLKSEQ_::BYPASS_CPU::mask);
+        if (!clkctrl_cpu_ref_ready(reg::CLKCTRL_CPU_::BUSY_REF_XTAL::mask,
+                                   kClkBusyTimeoutIters)) {
+            goto out;
+        }
 
-    // CPU_STABLE toggles once the fractional phase divider output stabilizes.
-    timeout = kClkBusyTimeoutIters;
-    while ((reg::CLKCTRL_FRAC::B().CPU_STABLE == prev_stable) && (--timeout > 0u)) {
-        ;
-    }
+        const uint8_t prev = *cpu_frac_reg;
+        // Byte write hits only CPUFRAC[5:0] and clears CLKGATECPU; it never
+        // passes through an invalid divider or disturbs IO/PIX frac fields.
+        *cpu_frac_reg = static_cast<uint8_t>(div & 0x3Fu);
 
-    if (!bypass) {
+        // CPU_STABLE toggles once the fractional phase divider output stabilizes.
+        uint32_t polls = kClkBusyTimeoutIters;
+        while (((*cpu_frac_reg ^ prev) & 0x40u) == 0u) {
+            if (--polls == 0u) {
+                goto out; // Stay on XTAL, never select an unverified PLL clock.
+            }
+        }
+        if ((*cpu_frac_reg & 0x3Fu) != div) {
+            goto out;
+        }
+
+        if (reg::CLKCTRL_PLLCTRL1::B().LOCK == 0u) {
+            goto out; // PLL not locked: stay on the XTAL bypass.
+        }
         reg::CLKCTRL_CLKSEQ::clr(reg::CLKCTRL_CLKSEQ_::BYPASS_CPU::mask);
-        timeout = kClkBusyTimeoutIters;
-        while (reg::CLKCTRL_CPU::B().BUSY_REF_CPU && (--timeout > 0u)) {
-            ;
+        ok = clkctrl_cpu_ref_ready(reg::CLKCTRL_CPU_::BUSY_REF_CPU::mask,
+                                   kClkBusyTimeoutIters);
+        if (!ok) {
+            // Failed switch: put the CPU back on the XTAL bypass explicitly.
+            reg::CLKCTRL_CLKSEQ::set(reg::CLKCTRL_CLKSEQ_::BYPASS_CPU::mask);
         }
     }
 
+out:
     clkctrl_irq_restore(irq_state);
+    return ok;
 }
 
 void Clk::setCPU_HFreqDomain(bool enable) {
@@ -390,10 +434,13 @@ void Clk::init() {
     g_boot_div_floor = 2u;
     g_power_div_floor = 2u;
     g_brownout_div_floor = 1u;
+    g_shutdown_div_floor = 1u;
+    g_display_div_floor = 1u;
     g_target_cpu_div = CPU_DIVIDE_NORMAL;
 
     PLLEnable(true);
-    reg::CLKCTRL_FRAC::clr(reg::CLKCTRL_FRAC_::CLKGATECPU::mask);
+    // Byte write to CLKCTRL_FRAC_CLR low byte clears only CLKGATECPU (bit 7).
+    *reinterpret_cast<volatile uint8_t *>(reg::CLKCTRL_FRAC_CLR::address) = 0x80u;
 
     setCPUDivider(5u);
     setHCLKDivider(4u);

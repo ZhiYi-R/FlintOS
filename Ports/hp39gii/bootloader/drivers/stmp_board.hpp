@@ -22,7 +22,7 @@ public:
     static uint32_t getTime_s();
     static uint32_t getTick();
     static void     resetTick();
-    static void     reset();
+    static void     reset(bool user = false);
     static uint32_t getBatteryVoltage_mv();
     static uint32_t getBatteryMode();
 

@@ -756,7 +756,9 @@ int RunSurfaceApp(UI_Display *display) {
     ClassicSurfaceApp *app = new (raw) ClassicSurfaceApp();
     app->st.init();
     flint::input::KeyRepeater<flint::pal::Key, flint::pal::Key::None> repeater(260U, 75U);
-    uint32_t sec = flint::pal::power::rtc_get_sec();
+    // Auto-off polls on OS time, not raw RTC changes, so a stalled RTC cannot
+    // keep the 3D app alive past the idle limit.
+    uint32_t last_1hz_ms = flint::pal::os::ticks_ms();
     flint::surface::SurfaceExit exit_state = flint::surface::SurfaceExit::Running;
 
     while (exit_state == flint::surface::SurfaceExit::Running) {
@@ -813,9 +815,9 @@ int RunSurfaceApp(UI_Display *display) {
         if (app->ui_redraw || app->st.dirty() != flint::surface::kDirtyNone) {
             app->draw(display);
         }
-        const uint32_t current = flint::pal::power::rtc_get_sec();
-        if (current != sec) {
-            sec = current;
+        const uint32_t now_ms = flint::pal::os::ticks_ms();
+        if (static_cast<uint32_t>(now_ms - last_1hz_ms) >= 1000U) {
+            last_1hz_ms = now_ms;
             if (SystemCheckAutoPowerOff()) { exit_state = flint::surface::SurfaceExit::Shutdown; break; }
         }
         if (app->st.mesh().busy) flint::pal::os::yield_tick();

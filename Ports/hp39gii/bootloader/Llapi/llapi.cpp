@@ -729,8 +729,7 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
                 break;
 
             case LL_SWI_PWR_POWEROFF:
-                Power::powerOff();
-                *currentCall.pRet = 0u;
+                *currentCall.pRet = Power::powerOff() ? 0u : UINT32_MAX;
                 break;
 
             case LL_SWI_PWR_HIBERNATE:
@@ -739,7 +738,10 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
                 break;
 
             case LL_SWI_PWR_RESET:
-                portBoardReset();
+                // Guest-initiated reboot: FTL sync, RTC wake-policy cleanup,
+                // then IRQs masked for the reset (fault/early resets keep the
+                // default user=false path via portBoardReset).
+                Board::reset(true);
                 break;
 
             case LL_SWI_PWR_RESET_BL:

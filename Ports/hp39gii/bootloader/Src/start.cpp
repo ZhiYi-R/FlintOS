@@ -967,10 +967,13 @@ static void __attribute__((target("thumb"))) battery_mon_step(bool verbose_log) 
 
     bool has_5v = (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) &&
                   (reg::POWER_STS::B().VDD5V_FAULT == 0u);
-    if (!has_5v && (batt_voltage >= 400u) && (batt_voltage < 880u)) {
+    if (!Power::isShuttingDown() && !has_5v && (batt_voltage >= 400u) && (batt_voltage < 880u)) {
         low_batt_shutdown_streak++;
         if (low_batt_shutdown_streak >= 3u) {
-            Power::powerOff();
+            // Reset at threshold so a vetoed emergency cut does not retry on
+            // every subsequent single sample.
+            low_batt_shutdown_streak = 0u;
+            (void)Power::emergencyPowerOff();
         }
     } else {
         low_batt_shutdown_streak = 0u;
@@ -980,7 +983,7 @@ static void __attribute__((target("thumb"))) battery_mon_step(bool verbose_log) 
 #if CONFIG_ENABLE_USB_CHARGING
     if (g_chargeEnable) {
         if (batt_voltage >= 1420u) {
-            reg::POWER_5VCTRL::B().ENABLE_DCDC = 0;
+            reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
             if (batt_voltage >= 1500u) {
                 Power::chargeEnable(false);
             }
@@ -1029,6 +1032,7 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
 
     // Hold boot clock floor (DIV_CPU >= 2) while FTL finishes NAND resume.
     for (uint32_t wait_ms = 0u; !Ftl::isInited() && (wait_ms < 5000u); wait_ms += 20u) {
+        Rtc::service();
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 
@@ -1039,7 +1043,13 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
 
     (void)Lradc::convCh(7, 2);
 
-    vTaskDelay(pdMS_TO_TICKS(1000));
+    // Sample the loaded rail, then wait (bounded ~1 s) for the guest's first
+    // real frame plus a healthy rail before completeBoot() may unlock Turbo.
+    Power::noteBootLoad();
+    for (uint32_t wait = 0u; wait < 1000u && !Power::canUnlockBoot(); wait += 20u) {
+        Rtc::service();
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
 
     // Keep charger disabled via safe HAL helper without disturbing battery-only DC-DC power rails.
     // Release boot clock floor only after LCD charge pump + FTL + System init have settled.
@@ -1096,6 +1106,7 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
 
         tick100++;
 
+        Rtc::service();
         if (Power::service100ms(busy_pct, g_core_temp)) {
             update_cpu_freq();
         }

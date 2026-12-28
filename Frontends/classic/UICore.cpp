@@ -16,6 +16,7 @@
 #include "input/InputHelpers.hpp"
 #include "system/SystemState.hpp"
 #include "services/RemoteCalc.hpp"
+#include "system/UiClock.hpp"
 #include "UICore.h"
 #include "UI_Config.h"
 #include "UI_Language.h"
@@ -1224,9 +1225,12 @@ static void drawPageSet(void) {
             break;
         }
         case SettingRow::Clock: {
-            uint32_t sec = flint::pal::power::rtc_get_sec();
+            // One sample for all three fields; "~" marks the session fallback.
+            const auto shown = flint::sys::sample_ui_clock();
+            const uint32_t sec = shown.seconds;
             char hh[4], mm[4], ss[4];
-            snprintf(hh, sizeof(hh), "%02lu", static_cast<unsigned long>((sec / 3600U) % 24U));
+            snprintf(hh, sizeof(hh), "%s%02lu", shown.session ? "~" : "",
+                     static_cast<unsigned long>((sec / 3600U) % 24U));
             snprintf(mm, sizeof(mm), "%02lu", static_cast<unsigned long>((sec / 60U) % 60U));
             snprintf(ss, sizeof(ss), "%02lu", static_cast<unsigned long>(sec % 60U));
 
@@ -1455,10 +1459,32 @@ static void clearDesktopModifiers(void) {
 // Shutdown Flow with Flash Sync Retry/Error Handling
 
 static void performShutdown(void) {
+    /* On battery + 4bpp panels (39GII) drop to Eco before the first card draw
+       so the shutdown screen cannot brown-out the rail. Restored before any
+       retry dialog/cancel/standby return; re-applied on each retry. */
+    constexpr bool kThrottleShutdown =
+        flint::pal::caps().has_battery &&
+        flint::pal::display::kFormat == flint::pal::PixelFormat::Gray4bpp;
+    [[maybe_unused]] flint::pal::power::PowerPolicy saved_policy =
+        flint::pal::power::PowerPolicy::Max;
+    if constexpr (kThrottleShutdown) {
+        saved_policy =
+            flint::pal::power::policy_from_config_char(config_get_power_save());
+    }
+
     for (;;) {
+        if constexpr (kThrottleShutdown) {
+            flint::pal::power::set_power_policy(flint::pal::power::PowerPolicy::Eco);
+        }
         if (uidisp != NULL && uidisp->hasBuffer()) {
             uidisp->beginFrame();
-            uidisp->clear(UI_COL_WHITE);
+            // Only the centered card is drawn: skipping the full-screen clear
+            // keeps the flush small while the rails are being cut. Non-39GII
+            // targets keep the original white background.
+            uidisp->resetClip();
+            if constexpr (!kThrottleShutdown) {
+                uidisp->clear(UI_COL_WHITE);
+            }
             const int cw = kCompact ? (LCD_PIX_W - 16) : 176;
             const int ch = kCompact ? (LCD_PIX_H - 16) : 78;
             const int cx = (LCD_PIX_W - cw) / 2;
@@ -1476,6 +1502,9 @@ static void performShutdown(void) {
 
         printf("Trig Power Off\n");
         const ShutdownStatus status = g_sys.try_sync_and_power_off();
+        if constexpr (kThrottleShutdown) {
+            flint::pal::power::set_power_policy(saved_policy);
+        }
         if (status == ShutdownStatus::Quit) {
             return;
         }
@@ -1489,7 +1518,10 @@ static void performShutdown(void) {
         char retry_hint[48];
         snprintf(retry_hint, sizeof(retry_hint), UI_RETRY_CANCEL,
                  flint::pal::keymap::labels().enter, flint::pal::keymap::labels().views);
-        UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, UI_SYNC_FAIL_MSG, retry_hint);
+        const char *fail_msg = (status == ShutdownStatus::PowerOffFailed)
+                                   ? ui_tr("Could not power off.", "关机未完成。")
+                                   : UI_SYNC_FAIL_MSG;
+        UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, fail_msg, retry_hint);
         if (waitModalKey() != KEY_ENTER) {
             clearDesktopModifiers();
             renderFullUI();
@@ -1912,8 +1944,11 @@ void UI_Task(void *arg) {
 static void UI_keyScanner(void *arg) {
     (void)arg;
     flint::input::KeyRepeater<flint::pal::Key, flint::pal::Key::None> repeater(260U, 55U);
-    uint32_t last_sec = flint::pal::power::rtc_get_sec();
-    g_sys.sync_1hz_baseline(last_sec);
+    // 1 Hz service runs on OS time with the RTC-independent UiClock sample, so
+    // auto-off/clock/battery keep working while the RTC is being repaired.
+    const auto boot_clock = flint::sys::sample_ui_clock();
+    g_sys.sync_1hz_baseline(boot_clock.seconds, boot_clock.session);
+    uint32_t last_1hz_ms = flint::pal::os::ticks_ms();
     uint32_t last_blink_ms = flint::pal::os::ticks_ms();
 
     for (;;) {
@@ -1968,11 +2003,12 @@ static void UI_keyScanner(void *arg) {
             console->toggleCursor();
         }
 
-        uint32_t cur_sec = flint::pal::power::rtc_get_sec();
-        if (cur_sec != last_sec) {
-            last_sec = cur_sec;
+        if (static_cast<uint32_t>(now_ms - last_1hz_ms) >= 1000U) {
+            last_1hz_ms = now_ms;
+            const auto shown = flint::sys::sample_ui_clock();
             bool woke = false;
-            const StepResult tick_res = g_sys.tick_1hz(now_ms, cur_sec, &woke);
+            const StepResult tick_res = g_sys.tick_1hz(now_ms, shown.seconds, &woke,
+                                                      shown.session);
             if (woke) {
                 flint::pal::input::drain();
             }

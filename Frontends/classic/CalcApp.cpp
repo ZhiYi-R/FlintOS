@@ -10,6 +10,8 @@
 #include "input/InputHelpers.hpp"
 #include "pal/compiler.hpp"
 #include "pal/pal.hpp"
+#include "system/SystemState.hpp"
+#include "system/UiClock.hpp"
 
 extern "C" {
 void SystemNotifyUserActivity(void);
@@ -517,13 +519,10 @@ static void drawTopBar(UI_Display *disp, CalcState *st, double *trace_y = NULL) 
     const int ty8 = kCompact ? UI_TOPBAR_Y : 3;
 
     if (st->mode == MODE_CALC) {
-        /* Right cluster: HH:MM + battery/USB */
+        /* Right cluster: HH:MM (+"~" session marker) + battery/USB */
         int rx = LCD_PIX_W - (kCompact ? 2 : 5);
-        uint32_t sec = flint::pal::power::rtc_get_sec();
         char hm[8];
-        snprintf(hm, sizeof(hm), "%02lu:%02lu",
-                 (unsigned long)((sec / 3600U) % 24U),
-                 (unsigned long)((sec / 60U) % 60U));
+        flint::sys::SystemState::format_time_hm(hm, sizeof(hm));
         int hm_w = disp->measure_text_px(hm, 8);
         rx -= hm_w;
         disp->draw_text_raw(rx, ty8, 8, UI_COL_WHITE, -1, hm);
@@ -4245,8 +4244,9 @@ extern "C" int RunNativeCalc(UI_Display *disp) {
             continue;
         }
 
+        const auto shown = flint::sys::sample_ui_clock();
         const CalcStepResult tres = st->tick(flint::pal::os::ticks_ms(),
-                                             flint::pal::power::rtc_get_sec());
+                                             shown.seconds, nullptr, shown.session);
         applyStepResult(*view, tres);
         if (!st->running) break;
 

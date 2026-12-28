@@ -17,6 +17,7 @@
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
 #include "system/SystemState.hpp"
+#include "system/UiClock.hpp"
 
 // Controllable in-memory fake PAL for headless SystemState verification.
 namespace fake {
@@ -57,6 +58,7 @@ int g_dvfs_pulses = 0;
 bool g_standby_result = true;
 int g_standby_calls = 0;
 int g_power_off_calls = 0;
+bool g_power_off_result = true;
 int g_reboot_calls = 0;
 bool g_should_quit = true;
 
@@ -105,6 +107,7 @@ void reset() {
     g_standby_result = true;
     g_standby_calls = 0;
     g_power_off_calls = 0;
+    g_power_off_result = true;
     g_reboot_calls = 0;
     g_should_quit = true;
     g_mem = {64U * 1024U, 256U * 1024U, 16U * 1024U, 128U * 1024U, 2.5f, false, false};
@@ -332,7 +335,10 @@ size_t format_perf_detail(char *buf, size_t buf_size) {
     return 0U;
 }
 void reboot() { ++fake::g_reboot_calls; }
-void power_off() { ++fake::g_power_off_calls; }
+bool power_off() {
+    ++fake::g_power_off_calls;
+    return fake::g_power_off_result;
+}
 bool standby() {
     ++fake::g_standby_calls;
     return fake::g_standby_result;
@@ -705,11 +711,12 @@ static void test_power_and_standby() {
     r = sys.tick_1hz(fake::g_ticks_ms + 2000U, fake::g_rtc_sec + 60U);
     assert((r.dirty & kDirtyTopBar) != 0U);
 
-    // 15s sustained low battery -> shutdown request
+    // 15 s of elapsed OS time with sustained low battery -> shutdown request
     fake::g_batt = {2100U, false, true};
-    for (int i = 0; i < 14; ++i) {
-        assert(!sys.check_auto_power_off());
-    }
+    assert(!sys.check_auto_power_off());
+    fake::g_ticks_ms += 14999U;
+    assert(!sys.check_auto_power_off());
+    ++fake::g_ticks_ms;
     assert(sys.check_auto_power_off());
     fake::g_batt.low_battery = false;
     assert(!sys.check_auto_power_off());
@@ -725,19 +732,43 @@ static void test_power_and_standby() {
     assert(!sys.check_auto_power_off(&woke));
     assert(woke && fake::g_standby_calls == 1);
 
-    // try_sync_and_power_off: SyncFailed, WokeFromStandby, Quit
+    // try_sync_and_power_off: SyncFailed, PowerOffFailed, WokeFromStandby, Quit
     fake::g_sync_status = flint::pal::fs::Status::IoError;
     assert(sys.try_sync_and_power_off() == ShutdownStatus::SyncFailed);
     fake::g_sync_status = flint::pal::fs::Status::Ok;
     fake::g_should_quit = false;
-    assert(sys.try_sync_and_power_off() == ShutdownStatus::WokeFromStandby);
+    // Failed cut counts as activity: with the fake clock pushed past the idle
+    // threshold, auto-off must NOT immediately re-request shutdown.
+    fake::g_batt = {1150U, false, false};
+    fake::g_ticks_ms += 10U * 60000U;
+    fake::g_power_off_result = false;
+    assert(sys.try_sync_and_power_off() == ShutdownStatus::PowerOffFailed);
     assert(fake::g_power_off_calls == 1);
+    assert(!sys.check_auto_power_off());
+    fake::g_power_off_result = true;
+    assert(sys.try_sync_and_power_off() == ShutdownStatus::WokeFromStandby);
+    assert(fake::g_power_off_calls == 2);
     fake::g_should_quit = true;
     assert(sys.try_sync_and_power_off() == ShutdownStatus::Quit);
-    assert(fake::g_power_off_calls == 2);
+    assert(fake::g_power_off_calls == 3);
 
     sys.execute_reboot();
     assert(fake::g_reboot_calls == 1);
+}
+
+static void test_ui_clock() {
+    UiClock clk;
+    auto r = clk.sample(UINT32_MAX - 2000u, 86399u);
+    assert(!r.session && r.seconds == 86399u);
+    // RTC frozen >3.5 s -> session fallback advances from the last anchor.
+    r = clk.sample(1599u, 86399u);
+    assert(r.session && r.seconds == 2u);
+    clk.set_session(1599u, 3600u);
+    r = clk.sample(2599u, UINT32_MAX);
+    assert(r.session && r.seconds == 3601u);
+    // A fresh valid RTC read re-locks the display clock immediately.
+    r = clk.sample(2699u, 42u);
+    assert(!r.session && r.seconds == 42u);
 }
 
 int main() {
@@ -747,5 +778,6 @@ int main() {
     test_file_manager_and_viewer();
     test_terminal_and_history();
     test_power_and_standby();
+    test_ui_clock();
     return 0;
 }
