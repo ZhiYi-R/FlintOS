@@ -4,6 +4,7 @@
  */
 
 #include "CalcState.hpp"
+#include "CalcDms.hpp"
 
 #include <ctype.h>
 #include <float.h>
@@ -23,6 +24,7 @@
 #include "services/RemoteCalc.hpp"
 
 using K = flint::input::CalcEventKind;
+namespace dms = flint::calc::dms;
 
 const CalcStoragePaths CALC_HIST_FILES = {
     "/calc_history.txt", "/calc_history.bak", "/calc_history.tmp"
@@ -34,6 +36,25 @@ const CalcCharItem kCharsItems[CHARS_COUNT] = {
     { "|_",  "|_" },     { "+-",  "+-" },     { "th",  "theta" },  { "al",  "alpha" },  { "be",  "beta" },   { "ga",  "gamma" },
     { "de",  "delta" },  { "De",  "Delta" },  { "la",  "lambda" }, { "mu",  "mu" },     { "si",  "sigma" },  { "om",  "omega" }
 };
+
+std::span<const CalcCharItem> calcCharItems(CalcCharPalette palette) {
+    static constexpr CalcCharItem relations[] = {
+        {"<", "<"}, {"<=", "<="}, {">", ">"}, {">=", ">="}, {"==", "=="}, {"!=", "!="},
+    };
+    static constexpr CalcCharItem symbols[] = {
+        {"!", "!"}, {"->", "->"}, {"oo", "oo"},
+        {dms::text(dms::Mark::Degree), dms::text(dms::Mark::Degree)},
+        {dms::text(dms::Mark::Minute), dms::text(dms::Mark::Minute)},
+        {dms::text(dms::Mark::Second), dms::text(dms::Mark::Second)},
+        {"al", "alpha"}, {"be", "beta"}, {"ga", "gamma"}, {"De", "Delta"}, {"de", "delta"}, {"th", "theta"},
+        {"la", "lambda"}, {"mu", "mu"}, {"si", "sigma"}, {"om", "omega"}, {"+-", "+-"}, {"|_", "|_"},
+    };
+    switch (palette) {
+    case CalcCharPalette::Relations: return relations;
+    case CalcCharPalette::Symbols: return symbols;
+    default: return kCharsItems;
+    }
+}
 
 const char *const kMatOpNames[MAT_OP_COUNT] = {
     "Raw", "rref", "det", "inv", "tran", "eig"
@@ -232,6 +253,7 @@ static void editorUpdateScroll(CalcEditor *ed, int vis_chars) {
     if (ed->scroll > max_scroll) {
         ed->scroll = max_scroll;
     }
+    while (ed->scroll < ed->cursor && dms::continuation(ed->buf[ed->scroll])) ++ed->scroll;
 }
 
 // Preserve the editable inside edge: (|abc) <-> (abc|). An empty pair
@@ -408,10 +430,11 @@ static bool insertEditorResult(CalcState *st, const char *text) {
 
 static bool editorBackspace(CalcEditor *ed, int vis_chars) {
     if (ed == NULL || ed->cursor <= 0 || ed->len <= 0) return false;
-    const int at=ed->cursor-1;
+    int at=ed->cursor-1;
+    while (at>0 && dms::continuation(ed->buf[at])) --at;
     const bool pair=ed->generated.has(ed->cursor) &&
         editorClose(ed->buf[at])==ed->buf[ed->cursor] && !editorInString(ed->buf,at);
-    const int count=pair ? 2 : 1;
+    const int count=pair ? 2 : ed->cursor-at;
     ed->changed(at);
     ed->generated.erase(at,ed->len,count);
     memmove(ed->buf+at,ed->buf+at+count,ed->len-at-count+1);
@@ -427,6 +450,7 @@ static void editorMoveCursor(CalcEditor *ed, int delta, int vis_chars) {
     ed->cursor += delta;
     if (ed->cursor < 0) ed->cursor = 0;
     if (ed->cursor > ed->len) ed->cursor = ed->len;
+    while (ed->cursor > 0 && ed->cursor < ed->len && dms::continuation(ed->buf[ed->cursor])) ed->cursor += delta < 0 ? -1 : 1;
     editorUpdateScroll(ed, vis_chars);
 }
 
@@ -544,7 +568,7 @@ static bool parseHistoryLine(CalcState *st, char *line) {
     char norm_res[CALC_HIST_RES_MAX];
     char norm_alt[CALC_CONVERSION_MAX];
     bool truncated = false;
-    calcNormalizeMathUtf8(expr, norm_expr, sizeof(norm_expr), &truncated);
+    calcNormalizeMathUtf8(expr, norm_expr, sizeof(norm_expr), &truncated, true);
     if (truncated || !norm_expr[0]) return false;
     calcNormalizeMathUtf8(res, norm_res, sizeof(norm_res), &truncated);
     if (truncated || !norm_res[0]) return false;
@@ -2083,10 +2107,11 @@ static void openGrid(CalcState *st, bool matrix) {
     st->toast_until_ms = 0;
 }
 
-static void openCharsPopup(CalcState *st) {
+static void openCharsPopup(CalcState *st, CalcCharPalette palette = CalcCharPalette::Standard) {
     if (st == NULL) return;
     closePopup(st);
     noteClearShift();
+    st->char_palette = palette;
     st->popup = POPUP_CHARS;
     st->popup_sel = 0;
     st->dirty_mask = CALC_DIRTY_FULL;
@@ -2236,6 +2261,7 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap,
         case CalcMathAction::ConstE:     ins = "e"; break;
         case CalcMathAction::Sqrt:       ins = "sqrt("; break;
         case CalcMathAction::ConstImagI: ins = "i"; break;
+        case CalcMathAction::RParen:     ins = ")"; break;
         default:                         break;
         }
         if (ins != NULL) noteClearShift();
@@ -2380,8 +2406,11 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
     bool auto_ans = false;
 
     if (shifted) {
-        if (act == CalcAction::OpenChars) {
-            openCharsPopup(st);
+        if (act == CalcAction::OpenChars || act == CalcAction::OpenRelations ||
+            act == CalcAction::OpenSymbols) {
+            openCharsPopup(st, act == CalcAction::OpenRelations ? CalcCharPalette::Relations :
+                               act == CalcAction::OpenSymbols ? CalcCharPalette::Symbols :
+                               CalcCharPalette::Standard);
             return true;
         }
         if (act == CalcAction::OpenCas) {
@@ -2464,6 +2493,21 @@ static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
         case CalcAction::Pow10:      ins = "10^()";       back = 1; break;
         case CalcAction::ConstE:     ins = "e";           break;
         case CalcAction::DegToRad:   ins = "*pi/180";     break;
+        case CalcAction::DmsMark: {
+            int pos = ed->cursor;
+            const auto mark = dms::next_mark([&]() -> int {
+                if (pos <= 0) return 0;
+                --pos;
+                while (pos > 0 && dms::continuation(ed->buf[pos])) --pos;
+                const auto token = dms::read(ed->buf + pos);
+                return token != dms::Mark::None ? static_cast<int>(token)
+                                              : static_cast<unsigned char>(ed->buf[pos]);
+            });
+            if (mark == dms::Mark::None) { noteClearShift(); return true; }
+            ins = dms::text(mark);
+            break;
+        }
+        case CalcAction::RParen:     ins = ")";           break;
         case CalcAction::Abs:        ins = "abs()";       back = 1; break;
         case CalcAction::Equal:      ins = "=";           break;
         case CalcAction::Sum:        ins = kFuncTemplates[6].text; back = kFuncTemplates[6].cursor_back; break;
@@ -2611,7 +2655,13 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
     const CalcAction act = ev.math;
 
     if (shifted) {
-        if (act == CalcAction::OpenChars) { openCharsPopup(st); return true; }
+        if (act == CalcAction::OpenChars || act == CalcAction::OpenRelations ||
+            act == CalcAction::OpenSymbols) {
+            openCharsPopup(st, act == CalcAction::OpenRelations ? CalcCharPalette::Relations :
+                               act == CalcAction::OpenSymbols ? CalcCharPalette::Symbols :
+                               CalcCharPalette::Standard);
+            return true;
+        }
         if (act == CalcAction::OpenCas) {
             noteClearShift();
             st->popup = POPUP_CAS;
@@ -2687,6 +2737,8 @@ static bool handleNaturalKey(CalcState *st, const flint::input::CalcEvent &ev, b
         case CalcAction::ConstE:     ok = nat.insertChar('e'); break;
         case CalcAction::DegToRad:   ok = nat.insertChar('*') && nat.insertSym(NAT_SYM_PI) &&
                                           nat.insertFraction(true) && nat.insertText("180"); break;
+        case CalcAction::DmsMark:    ok = nat.insertDmsMark(); break;
+        case CalcAction::RParen:     ok = nat.closeParen(0) || nat.insertChar(')'); break;
         case CalcAction::Abs:        ok = nat.insertAbs(); break;
         case CalcAction::Equal:      ok = nat.insertChar('='); break;
         case CalcAction::Sum:        ok = nat.insertSum(true); break;
@@ -3596,21 +3648,23 @@ static void handlePopupKey(CalcState *st, const flint::input::CalcEvent &ev) {
     }
 
     if (st->popup == POPUP_CHARS) {
+        const auto choices = calcCharItems(st->char_palette);
+        const int count = static_cast<int>(choices.size());
         const int cols = 6;
         if (ev.kind == K::NavLeft) {
-            st->popup_sel = (st->popup_sel + CHARS_COUNT - 1) % CHARS_COUNT;
+            st->popup_sel = (st->popup_sel + count - 1) % count;
             st->dirty_mask = CALC_DIRTY_FULL;
         } else if (ev.kind == K::NavRight) {
-            st->popup_sel = (st->popup_sel + 1) % CHARS_COUNT;
+            st->popup_sel = (st->popup_sel + 1) % count;
             st->dirty_mask = CALC_DIRTY_FULL;
         } else if (ev.kind == K::NavUp) {
-            st->popup_sel = (st->popup_sel + CHARS_COUNT - cols) % CHARS_COUNT;
+            st->popup_sel = (st->popup_sel + count - cols) % count;
             st->dirty_mask = CALC_DIRTY_FULL;
         } else if (ev.kind == K::NavDown) {
-            st->popup_sel = (st->popup_sel + cols) % CHARS_COUNT;
+            st->popup_sel = (st->popup_sel + cols) % count;
             st->dirty_mask = CALC_DIRTY_FULL;
         } else if (ev.kind == K::Confirm || (ev.kind == K::SoftAction && ev.arg == 4U)) {
-            const char *tok = kCharsItems[st->popup_sel % CHARS_COUNT].token;
+            const char *tok = choices[st->popup_sel % count].token;
             int vis_chars = st->vp.ed_vis_chars;
             CalcEditor *ed = calcActiveEditor(st, &vis_chars);
             closePopup(st);
@@ -5349,6 +5403,7 @@ CalcState::CalcState()
       mode(MODE_CALC),
       popup(POPUP_NONE),
       popup_sel(0),
+      char_palette(CalcCharPalette::Standard),
       deg_mode(false),
       approx_mode(false),
       pretty_mode(true),

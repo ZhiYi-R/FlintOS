@@ -970,11 +970,20 @@ void drawPopupOverlay(PrimeDisplay *disp, PrimeCalcView &view) {
         const GridGeom g = charsGeom();
         view.last_popup_x = g.mx; view.last_popup_y = g.my;
         view.last_popup_w = g.mw; view.last_popup_h = g.mh;
-        snprintf(st->scratch, sizeof(st->scratch), "%s", ui_tr("Symbols", "特殊符号"));
+        const auto choices = calcCharItems(st->char_palette);
+        const char *subtitle = flint::pal::keymap::labels().chars_combo;
+        if (st->char_palette == CalcCharPalette::Relations) {
+            snprintf(st->scratch, sizeof(st->scratch), "%s", ui_tr("Relations", "比较运算"));
+            subtitle = "SH+6";
+        } else {
+            snprintf(st->scratch, sizeof(st->scratch), "%s", ui_tr("Symbols", "特殊符号"));
+            if (st->char_palette == CalcCharPalette::Symbols) subtitle = "SH+9";
+        }
         drawPopupFrame(disp, g.mx, g.my, g.mw, g.mh, st->scratch,
-                       flint::pal::keymap::labels().chars_combo, true, false, close_p);
+                       subtitle, true, false, close_p);
+        // The generated font includes °, ′ and ″ for the symbol palette and editor.
         constexpr int cols = 6;
-        for (int i = 0; i < CHARS_COUNT; ++i) {
+        for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
             const int r = i / cols, c = i % cols;
             const int cx = g.gx0 + c * (g.cw + g.gap_x);
             const int cy = g.gy0 + r * (g.ch + g.gap_y);
@@ -984,14 +993,14 @@ void drawPopupOverlay(PrimeDisplay *disp, PrimeCalcView &view) {
                                  sel ? kColAccent : kColBorder,
                                  prs ? kColPressed : (sel ? kColAccentSoft : kColWhite));
             const uint16_t fg = sel ? kColAccentDark : kColInk;
-            const MathGlyphEntry *mg = findCharGlyph(kCharsItems[i].label);
+            const MathGlyphEntry *mg = findCharGlyph(choices[i].label);
             if (mg) {
                 const int gx = cx + (g.cw - mg->w) / 2;
                 const int gy = cy + (g.ch - 10) / 2;
                 disp->drawMathGlyph(gx, gy, mg->bits, mg->w, 10, fg);
             } else {
                 disp->drawTextCentered(cx + 1, cy + (g.ch - 12) / 2, g.cw - 2, 12, fg, -1,
-                                       kCharsItems[i].label);
+                                       choices[i].label);
             }
         }
         return;
@@ -1258,8 +1267,9 @@ int hitTestPopupItem(const PrimeCalcView &view, int tx, int ty) noexcept {
     }
     if (st->popup == POPUP_CHARS) {
         const GridGeom g = charsGeom();
+        const auto choices = calcCharItems(st->char_palette);
         constexpr int cols = 6;
-        for (int i = 0; i < CHARS_COUNT; ++i) {
+        for (int i = 0; i < static_cast<int>(choices.size()); ++i) {
             const int r = i / cols, c = i % cols;
             const int cx = g.gx0 + c * (g.cw + g.gap_x);
             const int cy = g.gy0 + r * (g.ch + g.gap_y);

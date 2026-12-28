@@ -8,6 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <span>
 
 #include "CalcCatalog.h"
 #include "CalcDecimal.h"
@@ -169,6 +170,8 @@ struct CalcCharItem {
     const char *token;
 };
 
+enum class CalcCharPalette : uint8_t { Standard, Relations, Symbols };
+
 struct CalcTemplateItem {
     const char *label;
     const char *text;
@@ -186,6 +189,7 @@ static constexpr int TABLE_STEP_COUNT     = 6;
 static constexpr int DISPLAY_DIGITS_COUNT = 5;
 
 extern const CalcCharItem kCharsItems[CHARS_COUNT];
+std::span<const CalcCharItem> calcCharItems(CalcCharPalette palette);
 extern const char *const kMatOpNames[MAT_OP_COUNT];
 extern const char *const kMatOpPrefix[MAT_OP_COUNT];
 extern const char *const kListOpNames[LIST_OP_COUNT];
@@ -328,6 +332,7 @@ struct CalcState {
     CalcMode mode;
     CalcPopup popup;
     int popup_sel;
+    CalcCharPalette char_palette;
 
     bool deg_mode;
     bool approx_mode;

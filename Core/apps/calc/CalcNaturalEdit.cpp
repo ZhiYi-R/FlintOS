@@ -1,8 +1,11 @@
 #include "CalcNaturalEdit.h"
+#include "CalcDms.hpp"
 
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+
+namespace dms = flint::calc::dms;
 
 namespace {
 
@@ -32,7 +35,10 @@ static const SymInfo kNatSyms[NAT_SYM_COUNT] = {
     /* NAT_SYM_PM */     { "+-",       6, { 0x00, 0x20, 0x20, 0xF8, 0x20, 0x20, 0x00, 0xF8, 0x00, 0x00 } },
     /* NAT_SYM_ARROW */  { "->",       6, { 0x00, 0x00, 0x10, 0x08, 0xFC, 0x08, 0x10, 0x00, 0x00, 0x00 } },
     /* NAT_SYM_ASSIGN */ { ":=",      10, { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
-    /* NAT_SYM_ANGLE */  { "|_",       6, { 0x00, 0x00, 0x08, 0x10, 0x20, 0x40, 0x80, 0xFC, 0x00, 0x00 } }
+    /* NAT_SYM_ANGLE */  { "|_",       6, { 0x00, 0x00, 0x08, 0x10, 0x20, 0x40, 0x80, 0xFC, 0x00, 0x00 } },
+    /* NAT_SYM_DEGREE */ { dms::text(dms::Mark::Degree), 5, { 0, 0x60, 0x90, 0x90, 0x60, 0, 0, 0, 0, 0 } },
+    /* NAT_SYM_MINUTE */ { dms::text(dms::Mark::Minute), 4, { 0, 0x40, 0x40, 0x80, 0, 0, 0, 0, 0, 0 } },
+    /* NAT_SYM_SECOND */ { dms::text(dms::Mark::Second), 6, { 0, 0x50, 0x50, 0xA0, 0, 0, 0, 0, 0, 0 } }
 };
 
 static const uint8_t kSmallBeta[8] = { 0x70, 0x88, 0x88, 0xF0, 0x88, 0x88, 0xF0, 0x80 };
@@ -43,6 +49,17 @@ static bool isSymOperator(NatSym sym) {
            sym == NAT_SYM_PM || sym == NAT_SYM_ARROW || sym == NAT_SYM_ASSIGN ||
            sym == NAT_SYM_ANGLE;
 }
+
+static NatSym dmsNatSym(dms::Mark mark) {
+    switch (mark) {
+    case dms::Mark::Degree: return NAT_SYM_DEGREE;
+    case dms::Mark::Minute: return NAT_SYM_MINUTE;
+    case dms::Mark::Second: return NAT_SYM_SECOND;
+    default: return NAT_SYM_COUNT;
+    }
+}
+
+static bool isDmsSym(uint8_t sym) { return sym >= NAT_SYM_DEGREE && sym <= NAT_SYM_SECOND; }
 
 static bool isCharStopOp(char c) {
     return c == '+' || c == '-' || c == '*' || c == '/' || c == '=' ||
@@ -346,6 +363,20 @@ bool CalcNaturalEditor::insertSym(NatSym sym) {
     linkItemAfter(cur_row, cur_after, it);
     cur_after = it;
     return true;
+}
+
+bool CalcNaturalEditor::insertDmsMark() {
+    int16_t it = cur_after;
+    const auto mark = dms::next_mark([&]() -> int {
+        if (it < 0) return 0;
+        const NatItem &item = items[it];
+        it = item.prev;
+        if (item.kind == NAT_CHAR) return item.data;
+        if (item.kind == NAT_SYM && isDmsSym(item.data))
+            return static_cast<int>(dms::kMarks[item.data - NAT_SYM_DEGREE]);
+        return 0;
+    });
+    return mark == dms::Mark::None || insertSym(dmsNatSym(mark));
 }
 
 /* Grabs one contiguous left operand (e.g. 12, x, 2x^2, (a+b), sin(x)) into dst_row. */
@@ -1267,7 +1298,7 @@ bool CalcNaturalEditor::serializeRow(int16_t row_id, char *out, size_t cap, size
             prev_is_ident_char = isalpha((unsigned char)pc) || pc == '_';
             prev_is_atom = isalnum((unsigned char)pc) || pc == '_' || pc == '!';
         } else if (prev_kind == NAT_SYM) {
-            prev_is_atom = !isSymOperator((NatSym)prev_data);
+            prev_is_atom = !isSymOperator((NatSym)prev_data) && !isDmsSym(prev_data);
         } else if (prev_kind != NAT_FREE) {
             prev_is_atom = true;
         }
@@ -1278,7 +1309,7 @@ bool CalcNaturalEditor::serializeRow(int16_t row_id, char *out, size_t cap, size
             char cc = (char)it.data;
             cur_starts_atom = isalnum((unsigned char)cc) || cc == '_' || cc == '.';
         } else if (k == NAT_SYM) {
-            cur_starts_atom = !isSymOperator((NatSym)it.data);
+            cur_starts_atom = !isSymOperator((NatSym)it.data) && !isDmsSym(it.data);
         } else if (k != NAT_SUP && k != NAT_FREE) {
             cur_starts_atom = true;
         }
@@ -2537,6 +2568,11 @@ struct NatParser {
         skipWs();
         char c = *p;
         if (c == '\0') return false;
+        const auto mark = dms::read(p);
+        if (mark != dms::Mark::None) {
+            p += dms::bytes(mark);
+            return ed->insertSym(dmsNatSym(mark));
+        }
 
         /* Multi-char operators */
         if (c == ':' && p[1] == '=') { p += 2; return ed->insertSym(NAT_SYM_ASSIGN); }

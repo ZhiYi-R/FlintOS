@@ -65,6 +65,9 @@ enum NatSym : uint8_t {
     NAT_SYM_ARROW,
     NAT_SYM_ASSIGN,
     NAT_SYM_ANGLE,
+    NAT_SYM_DEGREE,
+    NAT_SYM_MINUTE,
+    NAT_SYM_SECOND,
     NAT_SYM_COUNT
 };
 
@@ -139,6 +142,7 @@ struct CalcNaturalEditor {
     bool insertChar(char ch);
     bool insertText(const char *s);
     bool insertSym(NatSym sym);
+    bool insertDmsMark();
     bool insertFraction(bool grab_left);
     bool insertSuperscript(const char *prefill = NULL);
     bool insertSqrt();

@@ -51,6 +51,7 @@ def is_cjk_codepoint(cp: int) -> bool:
         (0x4E00 <= cp <= 0x9FFF)      # CJK Unified Ideographs
         or (0x3000 <= cp <= 0x303F)   # CJK Symbols and Punctuation
         or (0xFF01 <= cp <= 0xFF5E)   # Fullwidth ASCII variants
+        or cp in (0x00B0, 0x2032, 0x2033)  # DMS marks
     )
 
 

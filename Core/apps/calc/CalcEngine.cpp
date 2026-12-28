@@ -39,6 +39,7 @@ static_assert(sizeof(mpz_t) == sizeof(mp_int), "FlintOS Giac LibTomMath ABI");
 #include "usual.h"
 #include "CalcPlotRange.h"
 #include "CalcRadical.h"
+#include "CalcDms.hpp"
 
 extern giac::context *contextptr;
 
@@ -147,7 +148,8 @@ struct PlotVarGuard {
 
 } // namespace
 
-void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap, bool *truncated_out) {
+void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap,
+                           bool *truncated_out, bool preserve_dms) {
     if (truncated_out != NULL) *truncated_out = false;
     if (dst == NULL || cap == 0U) return;
     if (src == NULL) {
@@ -180,6 +182,22 @@ void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap, bool *truncat
             if (b0 == '\n' || b0 == '\t') b0 = ' ';
             emitChar((char)b0);
             continue;
+        }
+
+        if (preserve_dms) {
+            namespace dms = flint::calc::dms;
+            const size_t n = dms::bytes(dms::read(reinterpret_cast<const char *>(p)));
+            if (n != 0U) {
+                if (n < cap - out) {
+                    memcpy(dst + out, p, n);
+                    out += n;
+                } else {
+                    truncated = true;
+                    break;
+                }
+                p += n;
+                continue;
+            }
         }
 
         unsigned char b1 = p[1];
@@ -250,10 +268,13 @@ void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap, bool *truncat
     }
 
     if (truncated && cap >= 4U) {
-        dst[cap - 4U] = '.';
-        dst[cap - 3U] = '.';
-        dst[cap - 2U] = '.';
-        out = cap - 1U;
+        size_t at = cap - 4U;
+        if (preserve_dms) {
+            if (at > out) at = out;
+            while (at > 0U && at < out && flint::calc::dms::continuation(dst[at])) --at;
+        }
+        memcpy(dst + at, "...", 3U);
+        out = at + 3U;
     }
     if (truncated_out != NULL) *truncated_out = truncated;
     dst[out] = '\0';
@@ -1425,9 +1446,30 @@ CalcGridError CalcEngine::saveVarsToDisk(bool grid_commit) {
     return error;
 }
 
-static std::string expandBareAns(const char *expr) {
-    std::string input;
+static bool prepareCasInput(const char *expr, std::string &input) {
+    const char *start_expr = expr;
     while (*expr != '\0') {
+        if (expr[0] == '/' && expr[1] == '/') {
+            const char *start = expr;
+            while (*expr != '\0' && *expr != '\n') ++expr;
+            input.append(start, expr - start);
+            continue;
+        }
+        if (expr[0] == '/' && expr[1] == '*') {
+            const char *start = expr;
+            expr += 2;
+            while (*expr != '\0' && !(expr[0] == '*' && expr[1] == '/')) ++expr;
+            if (*expr != '\0') expr += 2;
+            input.append(start, expr - start);
+            continue;
+        }
+        if (expr == start_expr || (!isalnum(static_cast<unsigned char>(expr[-1])) &&
+                                   expr[-1] != '_' && expr[-1] != '.')) {
+            const auto literal = flint::calc::dms::append_literal(expr, input);
+            if (literal == flint::calc::dms::Literal::Converted) continue;
+            if (literal == flint::calc::dms::Literal::Invalid) return false;
+        }
+        if (flint::calc::dms::read(expr) != flint::calc::dms::Mark::None) return false;
         if (*expr == '"') {
             const char *start = expr++;
             while (*expr != '\0' && *expr != '"') {
@@ -1449,7 +1491,7 @@ static std::string expandBareAns(const char *expr) {
             input += *expr++;
         }
     }
-    return input;
+    return true;
 }
 
 /* Preview only small scalar numeric expressions built from known pure
@@ -1764,7 +1806,13 @@ void CalcEngine::runEvalJob() {
 
     uint32_t t0 = flint::pal::os::ticks_ms();
 
-    giac::gen g(expandBareAns(m_req_expr), ctx);
+    std::string input;
+    if (!prepareCasInput(m_req_expr, input)) {
+        m_eval_res.status = CALC_ERR_SYNTAX;
+        strncpy(m_eval_res.output, "Invalid DMS literal", CALC_OUT_MAX - 1U);
+        return;
+    }
+    giac::gen g(input, ctx);
     bool syntax_err = giac::first_error_line(ctx) != 0;
 
     if (m_aborted || giac::ctrl_c || giac::interrupted) {
@@ -2169,7 +2217,12 @@ void CalcEngine::runPlotJob(giac::gen &expression) {
 
     PlotVarGuard guard_x(ctx->tabptr, "x"), guard_y(ctx->tabptr, "y");
 
-    giac::gen g(expandBareAns(work_expr), ctx);
+    std::string input;
+    if (!prepareCasInput(work_expr, input)) {
+        strncpy(m_plot_res.err_msg, "Invalid DMS literal", sizeof(m_plot_res.err_msg) - 1U);
+        return;
+    }
+    giac::gen g(input, ctx);
     bool syntax_err = giac::first_error_line(ctx) != 0;
 
     if (syntax_err) {

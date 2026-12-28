@@ -430,7 +430,7 @@ SurfaceCommand translateEditKey(flint::pal::Key key, bool shifted, flint::input:
     case K::Negative:  return SurfaceCommand::insert(shifted ? "abs(" : "-");
     case K::Xy:        return SurfaceCommand::insert("^");
     case K::X2:        return SurfaceCommand::insert(shifted ? "sqrt(" : "^2");
-    case K::LeftBracket: return SurfaceCommand::insert("(");
+    case K::LeftBracket: return SurfaceCommand::insert(shifted ? ")" : "(");
     case K::RightBracket: return SurfaceCommand::insert(")");
     case K::Dot:       return SurfaceCommand::insert(".");
     case K::Sin:       return SurfaceCommand::insert(shifted ? "asin(" : "sin(");

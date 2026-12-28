@@ -27,6 +27,7 @@ enum class CalcMathAction : uint8_t {
     Abs, Sum, DegToRad, Ans,
     OpenChars, OpenCas, OpenFunc, OpenMatrixGrid, OpenListGrid, OpenHelp,
     Copy, Paste, ShowMem,
+    DmsMark, OpenRelations, OpenSymbols,
 };
 
 enum class CalcEventKind : uint8_t {

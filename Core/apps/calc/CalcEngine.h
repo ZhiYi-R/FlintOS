@@ -229,7 +229,8 @@ struct CalcVarList {
 
 /* Normalizes Giac UTF-8 math output (π, θ, ∞, ∠, 𝐢, ±, −, √, ≤, ≥, ≠, ×, ·, →, ², ³)
  * into clean canonical ASCII safe for ASCII UI rendering, CopyR, CalcPretty, and disk. */
-void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap, bool *truncated_out = NULL);
+void calcNormalizeMathUtf8(const char *src, char *dst, size_t cap,
+                           bool *truncated_out = NULL, bool preserve_dms = false);
 bool calcEvalSimpleNumeric(const char *expr, bool deg_mode, double *out_val);
 // Pure evaluator shared with the independent surface app. No Giac session.
 bool calcEvalRpnXY(const uint8_t *ops, const uint8_t *args, const double *constants, int len,

@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 
+#include "CalcDms.hpp"
 #include "CalcState.hpp"
 #include "SystemConfig.h"
 #include "gfx/Canvas.hpp"
@@ -219,7 +220,7 @@ bool calcEvalSimpleNumeric(const char *expr, bool, double *out) {
     return true;
 }
 
-void calcNormalizeMathUtf8(const char *in, char *out, size_t cap, bool *changed) {
+void calcNormalizeMathUtf8(const char *in, char *out, size_t cap, bool *changed, bool) {
     if (changed) *changed = false;
     if (!out || cap == 0U) return;
     if (!in) { out[0] = '\0'; return; }
@@ -624,9 +625,12 @@ static void test_prime_semantic_keys() {
         // Natural editor: ParenPair, SciExp, BracketPair, BracePair, Underscore
         config_set_calc_natural(true);
         st.natural_mode = true;
+        assert(st.dispatch(CalcEvent::action(A::RParen, true)).clear_shift);
+        assert(std::string(st.editor.buf) == ")");
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
         st.dispatch(CalcEvent::action(A::ParenPair));
         st.dispatch(CalcEvent::action(A::Digit1));
-        st.dispatch(CalcEvent::simple(K::NavRight));
+        assert(st.dispatch(CalcEvent::action(A::RParen, true)).clear_shift);
         st.dispatch(CalcEvent::action(A::Add));
         st.dispatch(CalcEvent::action(A::Digit2));
         assert(std::string(st.editor.buf) == "(1)+2");
@@ -655,13 +659,35 @@ static void test_prime_semantic_keys() {
         st.dispatch(CalcEvent::action(A::Digit1));
         assert(std::string(st.editor.buf) == "x_1");
 
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::Digit3));
+        st.dispatch(CalcEvent::action(A::Digit6));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Digit4));
+        st.dispatch(CalcEvent::action(A::Digit0));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Digit2));
+        st.dispatch(CalcEvent::action(A::Digit0));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3");
+        st.dispatch(CalcEvent::simple(K::Backspace));
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20");
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Add));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3" "+1\xC2\xB0");
+
         // Linear editor: ParenPair, SciExp, BracketPair, BracePair, Underscore
         config_set_calc_natural(false);
         st.natural_mode = false;
         st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        assert(st.dispatch(CalcEvent::action(A::RParen, true)).clear_shift);
+        assert(std::string(st.editor.buf) == ")");
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
         st.dispatch(CalcEvent::action(A::ParenPair));
         st.dispatch(CalcEvent::action(A::Digit4));
-        st.dispatch(CalcEvent::simple(K::NavRight));
+        assert(st.dispatch(CalcEvent::action(A::RParen, true)).clear_shift);
         st.dispatch(CalcEvent::action(A::Add));
         st.dispatch(CalcEvent::action(A::Digit5));
         assert(std::string(st.editor.buf) == "(4)+5");
@@ -690,8 +716,79 @@ static void test_prime_semantic_keys() {
         st.dispatch(CalcEvent::action(A::Digit2));
         assert(std::string(st.editor.buf) == "x_2");
 
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        st.dispatch(CalcEvent::action(A::Digit3));
+        st.dispatch(CalcEvent::action(A::Digit6));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Digit4));
+        st.dispatch(CalcEvent::action(A::Digit0));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Digit2));
+        st.dispatch(CalcEvent::action(A::Digit0));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3");
+        st.dispatch(CalcEvent::simple(K::Backspace));
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20");
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        st.dispatch(CalcEvent::action(A::Add));
+        st.dispatch(CalcEvent::action(A::Digit1));
+        assert(st.dispatch(CalcEvent::action(A::DmsMark, true)).clear_shift);
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3" "+1\xC2\xB0");
+        st.dispatch(CalcEvent::simple(K::NavLeft));
+        assert(st.editor.cursor == st.editor.len - 2);
+        assert(static_cast<unsigned char>(st.editor.buf[st.editor.cursor]) == 0xC2);
+        assert(static_cast<unsigned char>(st.editor.buf[st.editor.cursor + 1]) == 0xB0);
+        st.dispatch(CalcEvent::simple(K::NavRight));
+        assert(st.editor.cursor == st.editor.len);
+        st.dispatch(CalcEvent::simple(K::Backspace));
+        assert(std::string(st.editor.buf) == "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3" "+1");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        assert(st.dispatch(CalcEvent::action(A::OpenRelations, true)).clear_shift);
+        assert(st.popup == POPUP_CHARS);
+        assert(st.char_palette == CalcCharPalette::Relations);
+        st.dispatch(CalcEvent::simple(K::NavRight));
+        st.dispatch(CalcEvent::simple(K::Confirm));
+        assert(std::string(st.editor.buf) == "<=");
+
+        st.dispatch(CalcEvent::simple(K::ClearInput, true));
+        assert(st.dispatch(CalcEvent::action(A::OpenSymbols, true)).clear_shift);
+        assert(st.popup == POPUP_CHARS);
+        assert(st.char_palette == CalcCharPalette::Symbols);
+        for (int i = 0; i < 4; ++i) st.dispatch(CalcEvent::simple(K::NavRight));
+        st.dispatch(CalcEvent::simple(K::Confirm));
+        assert(std::string(st.editor.buf) == "\xE2\x80\xB2");
+
         st.stop_engine();
     }
+}
+
+static void test_dms_literal_rewrite() {
+    namespace dms = flint::calc::dms;
+    std::string out;
+
+    const char *minus = "-";
+    const char *p = minus;
+    assert(dms::append_literal(p, out) == dms::Literal::NoMatch);
+    assert(p == minus && out.empty());
+
+    p = "36\xC2\xB0" "40\xE2\x80\xB2" "20\xE2\x80\xB3" "^2";
+    assert(dms::append_literal(p, out) == dms::Literal::Converted);
+    assert(out == "(36+40/60+20/3600)");
+    assert(std::string(p) == "^2");
+
+    out.clear();
+    p = "1\xC2\xB0" "08\xE2\x80\xB2";
+    assert(dms::append_literal(p, out) == dms::Literal::Converted);
+    assert(out == "(1+8/60)");
+    assert(*p == '\0');
+
+    p = "1\xC2\xB0" "2";
+    assert(dms::append_literal(p, out) == dms::Literal::Invalid);
+    p = "1\xC2\xB0" "2\xE2\x80\xB3";
+    assert(dms::append_literal(p, out) == dms::Literal::Invalid);
+    p = "123";
+    assert(dms::append_literal(p, out) == dms::Literal::NoMatch);
 }
 
 static void test_remote_calc_foreground() {
@@ -761,6 +858,7 @@ int main() {
     test_plot_viewports_256_and_320();
     test_headless_canvas_spy();
     test_prime_semantic_keys();
+    test_dms_literal_rewrite();
     test_remote_calc_foreground();
     std::printf("test_calc_state: all assertions passed\n");
     return 0;

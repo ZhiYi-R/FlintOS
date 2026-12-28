@@ -508,6 +508,16 @@ PrimeHistLayout measurePrimeHistCard(CalcState *st, const CalcHistEntry &e, int 
     return lay;
 }
 
+int editorCursorAdvance(const CalcEditor &ed, int off) {
+    int px = 0;
+    for (int i = off; i < ed.cursor; ++i) {
+        const unsigned char c = static_cast<unsigned char>(ed.buf[i]);
+        if ((c & 0xC0U) == 0x80U) continue;
+        px += c < 0x80U ? 6 : 12;
+    }
+    return px;
+}
+
 void drawCalcEditorBox(PrimeDisplay *disp, CalcState *st, int ed_y, int ed_h) {
     // Active input editor box with 2px cobalt ring when focused.
     const bool ed_focus = (st->hist_focus < 0 && st->popup == POPUP_NONE);
@@ -533,7 +543,7 @@ void drawCalcEditorBox(PrimeDisplay *disp, CalcState *st, int ed_y, int ed_h) {
         const int off = (ed.scroll < 0) ? 0 : ed.scroll;
         disp->drawTextClipped(12, ed_y + (ed_h - 12) / 2 + 1, kW - 24, 12U, kColInk, -1, ed.buf + off);
         if (ed_focus && st->cursor_visible) {
-            const int cx = 12 + (ed.cursor - off) * 6;
+            const int cx = 12 + editorCursorAdvance(ed, off);
             if (cx >= 10 && cx < kW - 12) {
                 disp->fillRect(cx, ed_y + 6, 2, ed_h - 12, kColAccent);
             }
@@ -845,7 +855,7 @@ void drawSymbMode(PrimeDisplay *disp, PrimeCalcView &view) {
             const int off = (st->plot_edit.scroll < 0) ? 0 : st->plot_edit.scroll;
             disp->drawTextClipped(expr_x, ry + 15, expr_w, 12U, kColInk, -1, txt + off);
             if (st->cursor_visible) {
-                const int cx = expr_x + (st->plot_edit.cursor - off) * 6;
+                const int cx = expr_x + editorCursorAdvance(st->plot_edit, off);
                 if (cx >= expr_x && cx < kSymbX + kSymbW - 10) {
                     disp->fillRect(cx, ry + 11, 2, 18, kColAccent);
                 }
