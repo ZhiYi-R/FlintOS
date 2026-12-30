@@ -200,6 +200,8 @@ bool SystemState::check_auto_power_off(bool *woke_from_standby) {
 ShutdownStatus SystemState::try_sync_and_power_off(void (*before_power_off)()) {
     config_flush_if_dirty();
     if (flint::pal::fs::sync_storage() != flint::pal::fs::Status::Ok) {
+        notify_user_activity();
+        low_batt_tracking_ = false;
         return ShutdownStatus::SyncFailed;
     }
     if (before_power_off != nullptr) {

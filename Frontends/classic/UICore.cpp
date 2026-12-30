@@ -114,10 +114,7 @@ static uint32_t waitModalKey(bool allow_auto_off = true) {
         }
         if (allow_auto_off && SystemCheckAutoPowerOff()) {
             performShutdown();
-            if (flint::pal::power::should_quit()) {
-                return KEY_VIEWS;
-            }
-            drainKeyFifo();
+            return KEY_VIEWS;
         }
         flint::pal::os::check_ui_suspend_point();
         flint::pal::KeyEvent ev{};
