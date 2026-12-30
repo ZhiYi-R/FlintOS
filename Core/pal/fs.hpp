@@ -68,6 +68,7 @@ bool exists(const char *path);
 Status remove(const char *path);
 Status remove_recursive(const char *path);
 Status mkdir(const char *path);
+Status rename(const char *from, const char *to);
 
 Status opendir(Dir &d, const char *path);
 Status readdir(Dir &d, Entry &out, bool *has_entry);

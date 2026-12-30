@@ -784,6 +784,15 @@ Status mkdir(const char *path) {
     return (::mkdir(abs.c_str(), 0755) == 0) ? Status::Ok : map_errno(errno);
 }
 
+Status rename(const char *from, const char *to) {
+    std::string abs_from;
+    std::string abs_to;
+    if (!resolve_vfs_path(from, abs_from) || !resolve_vfs_path(to, abs_to)) return Status::Invalid;
+    struct stat st{};
+    if (::lstat(abs_to.c_str(), &st) == 0) return Status::Denied;
+    return (::rename(abs_from.c_str(), abs_to.c_str()) == 0) ? Status::Ok : map_errno(errno);
+}
+
 Status opendir(Dir &d, const char *path) {
     d.handle = nullptr;
     std::string abs;

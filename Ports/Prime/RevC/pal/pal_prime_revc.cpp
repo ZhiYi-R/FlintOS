@@ -465,6 +465,16 @@ Status mkdir(const char *path) {
     return Status::Ok;
 }
 
+Status rename(const char *from, const char *to) {
+    if (!from || !to) return Status::Invalid;
+    if (s_fat_mounted) return map_fresult(f_rename(from, to));
+    const int src = ram_find(from);
+    if (src < 0 || ram_find(to) >= 0) return src < 0 ? Status::NoFile : Status::Denied;
+    strncpy(s_files[src].path, to, sizeof(s_files[src].path) - 1U);
+    s_files[src].path[sizeof(s_files[src].path) - 1U] = '\0';
+    return Status::Ok;
+}
+
 Status opendir(Dir &d, const char *path) {
     d.handle = nullptr;
     if (!path) return Status::Invalid;

@@ -428,6 +428,13 @@ Status mkdir(const char *path) {
     return map_fresult(f_mkdir(path));
 }
 
+Status rename(const char *from, const char *to) {
+    if (from == nullptr || to == nullptr) {
+        return Status::Invalid;
+    }
+    return map_fresult(f_rename(from, to));
+}
+
 Status opendir(Dir &d, const char *path) {
     d.handle = nullptr;
     if (path == nullptr) {

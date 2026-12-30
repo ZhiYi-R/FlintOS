@@ -60,6 +60,7 @@ bool exists(const char *) { return false; }
 Status remove(const char *) { return Status::NoFilesystem; }
 Status remove_recursive(const char *) { return Status::NoFilesystem; }
 Status mkdir(const char *) { return Status::NoFilesystem; }
+Status rename(const char *, const char *) { return Status::NoFilesystem; }
 Status opendir(Dir &, const char *) { return Status::NoFilesystem; }
 Status readdir(Dir &, Entry &, bool *has_entry) { if (has_entry) *has_entry = false; return Status::NoFilesystem; }
 Status closedir(Dir &d) { d.handle = nullptr; return Status::Ok; }
