@@ -7,12 +7,12 @@ Supports:
        rec-probe                         Read-only probe & unlock verification
        rec-flash <bootloader.rom>        Safe 1 MiB write to 0x00000000..0x000FFFFF
        rec-restore <zip_or_PRIME_OS.ROM> Verify MD5/preamble and restore stock OS ROM
-     Safety invariants:
-       - Detaches usb-storage via USBDEVFS_DISCONNECT to eliminate the ~7s reset loop.
-       - Never writes beyond 1 MiB (0x100000) so PRIME_MASTER.DAT / PRIME_APP.DAT stay intact.
-       - Explicitly forbids BXCBOOT0 bootloader update opcodes.
+     Recovery mode constraints:
+       - Detaches usb-storage via USBDEVFS_DISCONNECT to avoid the ~7s reset loop.
+       - Caps writes at 1 MiB (0x100000), leaving PRIME_MASTER.DAT and PRIME_APP.DAT untouched.
+       - Rejects BXCBOOT0 bootloader update opcodes.
 
-  2. FlintOS HID (FHID v1 over Linux hidraw: cafe:4004 OS, cafe:4005 Loader, cafe:4007 HP 39GII):
+  2. FlintOS HID (FHID v2 over Linux hidraw: cafe:4008 HP 39GII, cafe:4009 Prime OS, cafe:400a Prime Loader):
        info                              Query clocks, memory limits, NAND BFX, FAT16, battery
        calc <expr>                       Evaluate expression on foreground CalcApp over HID
        bootloader (bl)                   Reboot running FlintOS into Stage-2 HID Loader
@@ -21,8 +21,8 @@ Supports:
        dump-nand <out> --offset X --size Y  Read virtual NAND via Stage-2 BFX (read-only)
        nand-test                         Run non-destructive RW/ECC self-test on last virtual NAND block
        format-fat                        Format HP Prime FAT16 volume (0x00502000+) via Stage-2 Loader
-       reboot                            Reboot Stage-2 Loader
-       poweroff                          Power off Stage-2 Loader
+       reboot                            Reboot device
+       poweroff                          Power off device
   3. Stock-compatible firmware bundler:
        bundle --stock <zip_or_dir>       Build unpacked stock-format dir (+ optional zip)
                                          with Stage-2 FlintOS-prime-revc-bootloader.rom and FAT16 FLINTOS.ROM/STOCK_OS.ROM
@@ -89,36 +89,53 @@ PRIME_HID_PID = 0x1541
 PRIME_G2_PID = 0x2441
 
 FHID_VID = 0xCAFE
-FHID_PID_PRIME_OS = 0x4004
-FHID_PID_PRIME_BL = 0x4005
-FHID_PID_39GII = 0x4007
+FHID_PID_39GII = 0x4008
+FHID_PID_PRIME_OS = 0x4009
+FHID_PID_PRIME_BL = 0x400A
 
 FHID_REPORT_SIZE = 64
-FHID_MAX_PAYLOAD = 56
-FHID_OTA_DATA_MAX = 52
-FHID_OTA_WINDOW_PACKETS = 64
+FHID_HEADER_SIZE = 10
+FHID_PAYLOAD_SIZE = 54
+FHID_MESSAGE_MAX = 2060
+FHID_CHUNK_MAX = 2048
 
 FHID_MAGIC = b"FH"
-FHID_VERSION = 1
-FHID_RESP_BIT = 0x80
-FHID_FLAG_FIRST = 0x01
-FHID_FLAG_LAST = 0x02
-FHID_FLAG_ERROR = 0x04
+FHID_VERSION = 2
+FHID_PROTO_VER = 0x0200
+FHID_KIND_REQ = 0
+FHID_KIND_RESP = 1
+FHID_KIND_ACK = 2
+FHID_LAST_BIT = 0x80
 
-FHID_CMD_PING = 0x01
-FHID_CMD_GET_INFO = 0x02
-FHID_CMD_CALC_EVAL = 0x10
-FHID_CMD_CALC_STATUS = 0x11
-FHID_CMD_CALC_ABORT = 0x12
-FHID_CMD_OTA_BEGIN = 0x20
-FHID_CMD_OTA_DATA = 0x21
-FHID_CMD_OTA_COMMIT = 0x22
-FHID_CMD_NAND_READ = 0x23
-FHID_CMD_FORMAT_FAT = 0x24
-FHID_CMD_NAND_SELFTEST = 0x25
-FHID_CMD_REBOOT = 0x30
-FHID_CMD_POWEROFF = 0x31
-FHID_CMD_REBOOT_BL = 0x32
+FHID_CMD_HELLO = 0x01
+FHID_CMD_INFO = 0x02
+FHID_CMD_POWER = 0x03
+FHID_CMD_CALC_START = 0x10
+FHID_CMD_CALC_POLL = 0x11
+FHID_CMD_CALC_CANCEL = 0x12
+FHID_CMD_DISK_INFO = 0x20
+FHID_CMD_DISK_FORMAT = 0x21
+FHID_CMD_DISK_SELFTEST = 0x22
+FHID_CMD_FILE_LIST = 0x30
+FHID_CMD_FILE_MUTATE = 0x31
+FHID_CMD_STREAM_OPEN = 0x40
+FHID_CMD_STREAM_READ = 0x41
+FHID_CMD_STREAM_WRITE = 0x42
+FHID_CMD_STREAM_CLOSE = 0x43
+
+FHID_POWER_REBOOT = 1
+FHID_POWER_BOOTLOADER = 2
+FHID_POWER_OFF = 3
+
+FHID_RES_FILE = 1
+FHID_RES_NAND = 2
+FHID_RES_SYSTEM_IMAGE = 3
+FHID_RES_LOADER_IMAGE = 4
+FHID_RES_RAM_IMAGE = 5
+
+FHID_CLOSE_ABORT = 0
+FHID_CLOSE_FINISH = 1
+FHID_CLOSE_FINISH_AND_BOOT = 2
 
 FHID_CAP_INFO = 1 << 0
 FHID_CAP_REMOTE_CALC = 1 << 1
@@ -129,13 +146,13 @@ FHID_CAP_FAT_MOUNTED = 1 << 11
 FHID_CAP_USB_HS = 1 << 14
 
 FHID_FORMAT_MAGIC = 0x464D5431  # "FMT1"
-FHID_NAND_CHUNK_MAX = 4096
 
 FHID_MODELS = {0: "Unknown", 1: "HP 39GII", 2: "HP Prime Rev.C"}
 FHID_STAGES = {1: "Bootloader", 2: "OS"}
 FHID_STATUS_NAMES = {
     0: "OK", 1: "BAD_CMD", 2: "BAD_ARG", 3: "BUSY",
-    4: "TIMEOUT", 5: "CRC_ERR", 6: "IO_ERR", 7: "UNSUPPORTED", 8: "PREAMBLE_ERR",
+    4: "TIMEOUT", 5: "CRC_ERR", 6: "IO_ERR", 7: "UNSUPPORTED",
+    8: "INVALID_IMAGE", 9: "NOT_FOUND", 10: "DENIED",
 }
 
 BOT_EP_OUT = 0x02
@@ -161,7 +178,7 @@ CMD_REBOOT_REC = 0x0000BEC1
 FORBIDDEN_OPCODES = frozenset((0x0000BEC6, 0x0000BEC7))
 
 # ---------------------------------------------------------------------------
-# FlintOS Unified HID (FHID v1) client via Linux /dev/hidraw*
+# FlintOS Unified HID (FHID v2 / FlintHidWire) client via Linux /dev/hidraw*
 # ---------------------------------------------------------------------------
 
 
@@ -647,7 +664,7 @@ def cmd_rec_restore(args: argparse.Namespace) -> int:
 
 
 # ---------------------------------------------------------------------------
-# FHID v1 Client over Linux /dev/hidraw*
+# FHID v2 (FlintHidWire) Client over Linux /dev/hidraw*
 # ---------------------------------------------------------------------------
 def find_hidraw_devices(target_pids: tuple[int, ...]) -> list[tuple[str, int, int]]:
     """Return list of (/dev/hidrawN, vid, pid) matching FHID_VID and target_pids."""
@@ -686,6 +703,7 @@ class FhidClient:
         self.vid = vid
         self.pid = pid
         self.fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
+        self.xid = 1
 
     def close(self) -> None:
         if self.fd >= 0:
@@ -698,93 +716,106 @@ class FhidClient:
     def __exit__(self, *_: object) -> None:
         self.close()
 
-    def write_packet(self, cmd: int, seq: int = 0, flags: int = FHID_FLAG_FIRST | FHID_FLAG_LAST, payload: bytes = b"") -> None:
-        if len(payload) > FHID_MAX_PAYLOAD:
-            raise ValueError(f"FHID payload too large: {len(payload)}")
-        hdr = struct.pack("<2sBBBBH", FHID_MAGIC, FHID_VERSION, cmd, seq & 0xFF, flags, len(payload))
+    def _next_xid(self) -> int:
+        xid = self.xid
+        self.xid = (self.xid + 1) & 0xFFFF
+        if self.xid == 0:
+            self.xid = 1
+        return xid
+
+    def _write_frame(self, kind: int, last: bool, cmd: int, xid: int, frag: int, payload: bytes = b"") -> None:
+        if len(payload) > FHID_PAYLOAD_SIZE:
+            raise ValueError(f"FHID v2 payload too large: {len(payload)}")
+        kind_byte = (kind & 0x7F) | (FHID_LAST_BIT if last else 0)
+        hdr = struct.pack("<2sBBBBHH", FHID_MAGIC, FHID_VERSION, kind_byte, cmd, len(payload), xid, frag)
         report = (hdr + payload).ljust(FHID_REPORT_SIZE, b"\x00")
         # The FlintOS report descriptor has no Report ID (64-byte report).
-        # hidraw therefore expects exactly the report bytes; adding a leading
-        # zero makes Linux reject the output report with EPROTO.
-        wire = report
-        n = os.write(self.fd, wire)
-        if n != len(wire):
-            raise RuntimeError(f"Short hidraw write: {n}/{len(wire)}")
+        # hidraw expects exactly the 64 wire bytes without a leading report ID byte.
+        n = os.write(self.fd, report)
+        if n != len(report):
+            raise RuntimeError(f"Short hidraw write: {n}/{len(report)}")
 
-    def read_packet(self, timeout_s: float = 5.0) -> tuple[int, int, int, bytes]:
+    def _read_frame(self, timeout_s: float = 5.0) -> tuple[int, bool, int, int, int, bytes]:
         deadline = time.monotonic() + timeout_s
         while True:
             rem = deadline - time.monotonic()
             if rem <= 0:
-                raise TimeoutError(f"Timed out waiting for FHID response on {self.path}")
+                raise TimeoutError(f"Timed out waiting for FHID v2 response on {self.path}")
             r, _, _ = select.select([self.fd], [], [], rem)
             if not r:
-                raise TimeoutError(f"Timed out waiting for FHID response on {self.path}")
+                raise TimeoutError(f"Timed out waiting for FHID v2 response on {self.path}")
             raw = os.read(self.fd, 65)
             if len(raw) == 65 and raw[0] == 0:
                 raw = raw[1:]
-            if len(raw) < 8:
-                continue
-            magic, ver, cmd, seq, flags, plen = struct.unpack_from("<2sBBBBH", raw, 0)
-            if magic != FHID_MAGIC or ver != FHID_VERSION or plen > FHID_MAX_PAYLOAD:
-                continue
-            return cmd, seq, flags, raw[8 : 8 + plen]
+            if len(raw) != FHID_REPORT_SIZE:
+                raise RuntimeError(f"Malformed FHID v2 report size: {len(raw)}")
+            magic, ver, kind_byte, cmd, plen, xid, frag = struct.unpack_from("<2sBBBBHH", raw, 0)
+            kind = kind_byte & 0x7F
+            last = (kind_byte & FHID_LAST_BIT) != 0
+            if magic != FHID_MAGIC or ver != FHID_VERSION or kind > FHID_KIND_ACK or plen > FHID_PAYLOAD_SIZE or cmd == 0 or xid == 0:
+                raise RuntimeError(f"Malformed FHID v2 frame header on {self.path}")
+            return kind, last, cmd, xid, frag, raw[FHID_HEADER_SIZE : FHID_HEADER_SIZE + plen]
 
-    def send_message(self, cmd: int, data: bytes = b"") -> None:
-        if not data:
-            self.write_packet(cmd, 0, FHID_FLAG_FIRST | FHID_FLAG_LAST, b"")
-            return
-        off = 0
-        seq = 0
-        while off < len(data):
-            chunk = data[off : off + FHID_MAX_PAYLOAD]
-            flags = 0
-            if off == 0:
-                flags |= FHID_FLAG_FIRST
-            if off + len(chunk) >= len(data):
-                flags |= FHID_FLAG_LAST
-            self.write_packet(cmd, seq, flags, chunk)
-            off += len(chunk)
-            seq = (seq + 1) & 0xFF
+    def call(self, cmd: int, request: bytes = b"", timeout_s: float = 15.0) -> tuple[int, bytes]:
+        if len(request) > FHID_MESSAGE_MAX:
+            raise ValueError(f"FHID v2 request exceeds {FHID_MESSAGE_MAX} bytes")
+        xid = self._next_xid()
+        if not request:
+            self._write_frame(FHID_KIND_REQ, True, cmd, xid, 0, b"")
+        else:
+            off = 0
+            frag = 0
+            while off < len(request):
+                chunk = request[off : off + FHID_PAYLOAD_SIZE]
+                last = (off + len(chunk)) == len(request)
+                self._write_frame(FHID_KIND_REQ, last, cmd, xid, frag, chunk)
+                if not last and (frag % 2) == 1:
+                    kind, ack_last, ack_cmd, ack_xid, ack_frag, ack_payload = self._read_frame(timeout_s=timeout_s)
+                    if (kind != FHID_KIND_ACK or not ack_last or ack_payload or
+                            ack_cmd != cmd or ack_xid != xid or ack_frag != frag):
+                        raise RuntimeError(
+                            f"Mismatched FHID v2 ACK: kind={kind} cmd=0x{ack_cmd:02X} xid={ack_xid} frag={ack_frag}"
+                        )
+                off += len(chunk)
+                frag += 1
 
-    def recv_message(self, expected_cmd: int, timeout_s: float = 5.0) -> tuple[int, bytes]:
-        want = expected_cmd | FHID_RESP_BIT
         buf = bytearray()
-        started = False
+        expected_frag = 0
         while True:
-            cmd, _, flags, payload = self.read_packet(timeout_s=timeout_s)
-            if cmd != want:
-                continue
-            if flags & FHID_FLAG_FIRST:
-                buf.clear()
-                started = True
-            elif not started:
-                continue
+            kind, last, rcmd, rxid, rfrag, payload = self._read_frame(timeout_s=timeout_s)
+            if kind != FHID_KIND_RESP or rcmd != cmd or rxid != xid or rfrag != expected_frag:
+                raise RuntimeError(
+                    f"Mismatched FHID v2 response: kind={kind} cmd=0x{rcmd:02X} xid={rxid} frag={rfrag}"
+                )
             buf.extend(payload)
-            if flags & FHID_FLAG_LAST:
-                if not buf:
-                    raise RuntimeError(f"Empty FHID response for cmd 0x{expected_cmd:02X}")
-                return buf[0], bytes(buf[1:])
+            if len(buf) > FHID_MESSAGE_MAX:
+                raise RuntimeError("FHID v2 response exceeds message limit")
+            expected_frag += 1
+            if last:
+                break
+        if not buf:
+            raise RuntimeError(f"Empty FHID v2 response for cmd 0x{cmd:02X}")
+        return buf[0], bytes(buf[1:])
 
-    def req_status(self, cmd: int, payload: bytes = b"", timeout_s: float = 5.0) -> tuple[int, int, int]:
-        self.send_message(cmd, payload)
-        st, body = self.recv_message(cmd, timeout_s=timeout_s)
-        v0, v1 = (struct.unpack_from("<II", body, 0) if len(body) >= 8 else (0, 0))
-        return st, v0, v1
+    def rpc(self, cmd: int, request: bytes = b"", timeout_s: float = 15.0) -> bytes:
+        st, body = self.call(cmd, request, timeout_s=timeout_s)
+        if st != 0:
+            raise RuntimeError(f"FHID cmd 0x{cmd:02X} failed: {FHID_STATUS_NAMES.get(st, st)}")
+        return body
 
-    def ping(self, timeout_s: float = 3.0) -> tuple[int, int, int, int]:
-        self.write_packet(FHID_CMD_PING)
-        cmd, _, _, payload = self.read_packet(timeout_s=timeout_s)
-        if cmd != (FHID_CMD_PING | FHID_RESP_BIT) or len(payload) < 12:
-            raise RuntimeError(f"Invalid PING response: cmd=0x{cmd:02X} len={len(payload)}")
-        st, model, stage, _, proto_ver, _, caps = struct.unpack_from("<BBBBHHI", payload, 0)
-        return st, model, stage, caps
+    def hello(self, timeout_s: float = 3.0) -> tuple[int, int, int, int]:
+        body = self.rpc(FHID_CMD_HELLO, b"", timeout_s=timeout_s)
+        if len(body) != 8:
+            raise RuntimeError(f"Invalid Hello body length: {len(body)}")
+        model, stage, proto_ver, caps = struct.unpack_from("<BBHI", body, 0)
+        if proto_ver != FHID_PROTO_VER:
+            raise RuntimeError(f"Unexpected FHID protocol version 0x{proto_ver:04X}")
+        return model, stage, proto_ver, caps
 
     def get_info(self, timeout_s: float = 5.0) -> dict[str, object]:
-        self.write_packet(FHID_CMD_GET_INFO)
-        st, body = self.recv_message(FHID_CMD_GET_INFO, timeout_s=timeout_s)
-        if st != 0 or len(body) < 128:
-            raise RuntimeError(f"GET_INFO failed: status={FHID_STATUS_NAMES.get(st, st)} len={len(body)}")
+        body = self.rpc(FHID_CMD_INFO, b"", timeout_s=timeout_s)
+        if len(body) != 128:
+            raise RuntimeError(f"Info body was {len(body)} bytes, expected 128")
         (
             proto_ver, model_id, stage, caps,
             cpu_hz, hclk_hz, pclk_hz, batt_mv,
@@ -818,6 +849,103 @@ class FhidClient:
             "platform_name": plat,
         }
 
+    def power(self, action: int, timeout_s: float = 5.0) -> None:
+        self.rpc(FHID_CMD_POWER, struct.pack("<B", action), timeout_s=timeout_s)
+
+    def stream_upload(
+        self,
+        resource: int,
+        base: int,
+        data: bytes,
+        boot: bool = False,
+        close_timeout_s: float = 120.0,
+    ) -> int:
+        total = len(data)
+        expected_crc = zlib.crc32(data) & 0xFFFFFFFF
+        open_req = struct.pack("<BBHIII", resource, 1, 0, base, total, expected_crc)
+        open_resp = self.rpc(FHID_CMD_STREAM_OPEN, open_req, timeout_s=15.0)
+        if len(open_resp) != 10:
+            raise RuntimeError(f"Invalid StreamOpen response length: {len(open_resp)}")
+        stream_id, actual_size, max_chunk = struct.unpack_from("<IIH", open_resp, 0)
+        if stream_id == 0 or actual_size != total or max_chunk == 0 or max_chunk > FHID_CHUNK_MAX:
+            raise RuntimeError(f"Invalid StreamOpen response: id={stream_id} size={actual_size}/{total} chunk={max_chunk}")
+
+        t0 = time.monotonic()
+        off = 0
+        crc = 0
+        try:
+            while off < total:
+                chunk = data[off : off + max_chunk]
+                crc = zlib.crc32(chunk, crc) & 0xFFFFFFFF
+                wreq = struct.pack("<III", stream_id, off, crc) + chunk
+                wresp = self.rpc(FHID_CMD_STREAM_WRITE, wreq, timeout_s=15.0)
+                if len(wresp) != 4 or struct.unpack_from("<I", wresp, 0)[0] != off + len(chunk):
+                    raise RuntimeError(f"StreamWrite returned invalid next offset at {off}")
+                off += len(chunk)
+                elapsed = max(1e-6, time.monotonic() - t0)
+                rate = (off / 1024.0) / elapsed
+                pct = (off * 100) // total if total else 100
+                print(f"\rLoading : {off:>7d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
+            print()
+
+            close_action = FHID_CLOSE_FINISH_AND_BOOT if boot else FHID_CLOSE_FINISH
+            cresp = self.rpc(
+                FHID_CMD_STREAM_CLOSE,
+                struct.pack("<IB", stream_id, close_action),
+                timeout_s=close_timeout_s,
+            )
+            if len(cresp) != 4 or struct.unpack_from("<I", cresp, 0)[0] != crc:
+                raise RuntimeError("StreamClose cumulative CRC mismatch")
+            return crc
+        except Exception:
+            try:
+                self.call(FHID_CMD_STREAM_CLOSE, struct.pack("<IB", stream_id, FHID_CLOSE_ABORT), timeout_s=2.0)
+            except Exception:
+                pass
+            raise
+
+    def stream_download(self, resource: int, base: int, total: int, out_file) -> int:
+        open_req = struct.pack("<BBHIII", resource, 0, 0, base, total, 0)
+        open_resp = self.rpc(FHID_CMD_STREAM_OPEN, open_req, timeout_s=15.0)
+        if len(open_resp) != 10:
+            raise RuntimeError(f"Invalid StreamOpen read response length: {len(open_resp)}")
+        stream_id, actual_size, max_chunk = struct.unpack_from("<IIH", open_resp, 0)
+        if stream_id == 0 or actual_size != total or max_chunk == 0 or max_chunk > FHID_CHUNK_MAX:
+            raise RuntimeError(f"Invalid StreamOpen read response: id={stream_id} size={actual_size}/{total} chunk={max_chunk}")
+
+        t0 = time.monotonic()
+        off = 0
+        crc = 0
+        try:
+            while off < total:
+                take = min(max_chunk, total - off)
+                rresp = self.rpc(FHID_CMD_STREAM_READ, struct.pack("<IIH", stream_id, off, take), timeout_s=15.0)
+                if len(rresp) != 8 + take:
+                    raise RuntimeError(f"StreamRead returned {len(rresp)} bytes for {take}-byte chunk")
+                dev_crc, _flags = struct.unpack_from("<II", rresp, 0)
+                chunk = rresp[8 : 8 + take]
+                crc = zlib.crc32(chunk, crc) & 0xFFFFFFFF
+                if crc != dev_crc:
+                    raise RuntimeError(f"StreamRead cumulative CRC mismatch at 0x{base + off:08X}")
+                out_file.write(chunk)
+                off += take
+                elapsed = max(1e-6, time.monotonic() - t0)
+                rate = (off / 1024.0) / elapsed
+                pct = (off * 100) // total if total else 100
+                print(f"\rDumping : {off:>8d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
+            print()
+
+            cresp = self.rpc(FHID_CMD_STREAM_CLOSE, struct.pack("<IB", stream_id, FHID_CLOSE_FINISH), timeout_s=15.0)
+            if len(cresp) != 4 or struct.unpack_from("<I", cresp, 0)[0] != crc:
+                raise RuntimeError("StreamClose read cumulative CRC mismatch")
+            return crc
+        except Exception:
+            try:
+                self.call(FHID_CMD_STREAM_CLOSE, struct.pack("<IB", stream_id, FHID_CLOSE_ABORT), timeout_s=2.0)
+            except Exception:
+                pass
+            raise
+
 
 def try_open_fhid(pids: tuple[int, ...]) -> FhidClient | None:
     for path, vid, pid in find_hidraw_devices(pids):
@@ -832,8 +960,8 @@ def open_fhid_any() -> FhidClient:
     cli = try_open_fhid((FHID_PID_PRIME_BL, FHID_PID_PRIME_OS, FHID_PID_39GII))
     if cli is None:
         raise RuntimeError(
-            f"No FlintOS HID device ({FHID_VID:04x}:{FHID_PID_PRIME_OS:04x}/"
-            f"{FHID_PID_PRIME_BL:04x}/{FHID_PID_39GII:04x}) found. Check udev rules."
+            f"No FlintOS FHID v2 device ({FHID_VID:04x}:{FHID_PID_39GII:04x}/"
+            f"{FHID_PID_PRIME_OS:04x}/{FHID_PID_PRIME_BL:04x}) found. Check udev rules."
         )
     return cli
 
@@ -845,14 +973,14 @@ def ensure_prime_stage2(timeout_s: float = 20.0) -> FhidClient:
     os_cli = try_open_fhid((FHID_PID_PRIME_OS,))
     if os_cli is None:
         raise RuntimeError(
-            f"No HP Prime Rev.C FlintOS HID device ({FHID_VID:04x}:{FHID_PID_PRIME_OS:04x} or "
+            f"No HP Prime Rev.C FHID v2 device ({FHID_VID:04x}:{FHID_PID_PRIME_OS:04x} or "
             f"{FHID_VID:04x}:{FHID_PID_PRIME_BL:04x}) found."
         )
-    print("Rebooting running FlintOS into Stage-2 Loader (HID)...")
+    print("Rebooting running FlintOS into Stage-2 Loader (FHID v2)...")
     with os_cli:
         try:
-            os_cli.req_status(FHID_CMD_REBOOT_BL, timeout_s=3.0)
-        except (OSError, TimeoutError):
+            os_cli.power(FHID_POWER_BOOTLOADER, timeout_s=3.0)
+        except (OSError, RuntimeError, TimeoutError):
             pass
     time.sleep(0.4)
     deadline = time.monotonic() + timeout_s
@@ -861,60 +989,14 @@ def ensure_prime_stage2(timeout_s: float = 20.0) -> FhidClient:
         if cli is not None:
             time.sleep(0.25)
             try:
-                st, _, stage, _ = cli.ping(timeout_s=2.0)
-                if st == 0 and stage == 1:
+                model, stage, _, _ = cli.hello(timeout_s=2.0)
+                if model == 2 and stage == 1:
                     return cli
             except (OSError, RuntimeError, TimeoutError):
                 pass
             cli.close()
         time.sleep(0.2)
     raise RuntimeError(f"Timed out waiting for Stage-2 HID Loader ({FHID_VID:04x}:{FHID_PID_PRIME_BL:04x}) after {timeout_s:.0f}s.")
-
-
-def _stream_image_hid(cli: FhidClient, data: bytes, load_addr: int, target: int) -> int:
-    host_crc = zlib.crc32(data) & 0xFFFFFFFF
-    req = struct.pack("<B3sIII", target, b"\x00\x00\x00", load_addr, len(data), host_crc)
-    st, _, _ = cli.req_status(FHID_CMD_OTA_BEGIN, req, timeout_s=5.0)
-    if st != 0:
-        raise RuntimeError(f"OTA_BEGIN rejected: {FHID_STATUS_NAMES.get(st, st)}")
-
-    t0 = time.monotonic()
-    sent = 0
-    seq = 0
-    pkt_in_win = 0
-    total = len(data)
-    while sent < total:
-        chunk = data[sent : sent + FHID_OTA_DATA_MAX]
-        is_last = (sent + len(chunk) >= total) or (pkt_in_win + 1 >= FHID_OTA_WINDOW_PACKETS)
-        flags = 0
-        if pkt_in_win == 0:
-            flags |= FHID_FLAG_FIRST
-        if is_last:
-            flags |= FHID_FLAG_LAST
-        payload = struct.pack("<I", sent) + chunk
-        cli.write_packet(FHID_CMD_OTA_DATA, seq, flags, payload)
-        sent += len(chunk)
-        seq = (seq + 1) & 0xFF
-        pkt_in_win += 1
-
-        if is_last:
-            pkt_in_win = 0
-            cmd, _, _, ack = cli.read_packet(timeout_s=10.0)
-            if cmd != (FHID_CMD_OTA_DATA | FHID_RESP_BIT) or len(ack) < 12:
-                raise RuntimeError(f"Bad OTA_DATA ACK: cmd=0x{cmd:02X} len={len(ack)}")
-            ast, next_off, run_crc = struct.unpack_from("<B3sII", ack, 0)[0], *struct.unpack_from("<II", ack, 4)
-            if ast != 0 or next_off != sent:
-                raise RuntimeError(
-                    f"OTA_DATA failed: status={FHID_STATUS_NAMES.get(ast, ast)} next={next_off} sent={sent}"
-                )
-            elapsed = max(1e-6, time.monotonic() - t0)
-            rate = (sent / 1024.0) / elapsed
-            pct = (sent * 100) // total
-            print(f"\rLoading : {sent:>7d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
-    print()
-    if run_crc != host_crc:
-        raise RuntimeError(f"CRC mismatch after upload: device=0x{run_crc:08X} host=0x{host_crc:08X}")
-    return host_crc
 
 
 def cmd_bootloader(_: argparse.Namespace) -> int:
@@ -945,6 +1027,8 @@ def cmd_info(_: argparse.Namespace) -> int:
 
 def cmd_calc(args: argparse.Namespace) -> int:
     expr_bytes = args.expr.encode("utf-8")
+    if not (1 <= len(expr_bytes) <= 191) or b"\x00" in expr_bytes:
+        raise RuntimeError("Expression must be 1..191 UTF-8 bytes without NUL")
     flags = 0
     if args.approx:
         flags |= 1 << 0
@@ -954,18 +1038,32 @@ def cmd_calc(args: argparse.Namespace) -> int:
         flags |= 1 << 1
     payload = struct.pack("<BBH", flags, 0, len(expr_bytes)) + expr_bytes
     with open_fhid_any() as cli:
-        cli.send_message(FHID_CMD_CALC_EVAL, payload)
-        st, body = cli.recv_message(FHID_CMD_CALC_EVAL, timeout_s=65.0)
-        if st != 0 or len(body) < 12:
-            raise RuntimeError(f"CALC_EVAL failed: status={FHID_STATUS_NAMES.get(st, st)}")
-        calc_st, is_approx, out_len, alt_len, _, elapsed_ms = struct.unpack_from("<BBHHHI", body, 0)
-        out = body[12 : 12 + out_len].decode("utf-8", errors="replace")
-        alt = body[12 + out_len : 12 + out_len + alt_len].decode("utf-8", errors="replace")
-        print(f"Result : {out}")
-        if alt:
-            print(f"Alt    : {alt}")
-        print(f"Status : {calc_st}  Approx={bool(is_approx)}  Elapsed={elapsed_ms} ms")
-    return 0
+        cli.rpc(FHID_CMD_CALC_START, payload, timeout_s=5.0)
+        deadline = time.monotonic() + 65.0
+        try:
+            while time.monotonic() < deadline:
+                st, body = cli.call(FHID_CMD_CALC_POLL, b"", timeout_s=5.0)
+                if st == 3:  # Busy
+                    time.sleep(0.1)
+                    continue
+                if st != 0 or len(body) < 12:
+                    raise RuntimeError(f"CalcPoll failed: status={FHID_STATUS_NAMES.get(st, st)}")
+                calc_st, is_approx, out_len, alt_len, _, elapsed_ms = struct.unpack_from("<BBHHHI", body, 0)
+                out = body[12 : 12 + out_len].decode("utf-8", errors="replace")
+                alt = body[12 + out_len : 12 + out_len + alt_len].decode("utf-8", errors="replace")
+                print(f"Result : {out}")
+                if alt:
+                    print(f"Alt    : {alt}")
+                print(f"Status : {calc_st}  Approx={bool(is_approx)}  Elapsed={elapsed_ms} ms")
+                return 0
+            cli.call(FHID_CMD_CALC_CANCEL, b"", timeout_s=3.0)
+            raise TimeoutError("Remote calculation timed out; cancellation requested")
+        except KeyboardInterrupt:
+            try:
+                cli.call(FHID_CMD_CALC_CANCEL, b"", timeout_s=3.0)
+            except Exception:
+                pass
+            raise
 
 
 def cmd_boot(args: argparse.Namespace) -> int:
@@ -973,14 +1071,8 @@ def cmd_boot(args: argparse.Namespace) -> int:
     data = rom_path.read_bytes()
     pre = parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
     with ensure_prime_stage2() as cli:
-        host_crc = _stream_image_hid(cli, data, pre["load_addr"], 0)
-        creq = struct.pack("<B3sII", 0, b"\x00\x00\x00", pre["entry"], host_crc)
-        cli.send_message(FHID_CMD_OTA_COMMIT, creq)
-        st, body = cli.recv_message(FHID_CMD_OTA_COMMIT, timeout_s=15.0)
-        v0, _ = (struct.unpack_from("<II", body, 3) if len(body) >= 11 else (0, 0))
-        if st != 0:
-            raise RuntimeError(f"OTA_COMMIT(BootRam) failed: {FHID_STATUS_NAMES.get(st, st)}")
-        print(f"Booting: jumping to 0x{v0:08X}")
+        crc = cli.stream_upload(FHID_RES_RAM_IMAGE, 0, data, boot=True, close_timeout_s=15.0)
+        print(f"Booting: jumping to 0x{pre['entry']:08X} (CRC32 0x{crc:08X})")
     return 0
 
 
@@ -996,37 +1088,16 @@ def cmd_dump_nand(args: argparse.Namespace) -> int:
         raise RuntimeError("offset must be >= 0 and size must be > 0")
 
     with ensure_prime_stage2() as cli, open(out_path, "wb") as f:
-        done = 0
-        t0 = time.monotonic()
-        while done < total:
-            chunk_len = min(total - done, FHID_NAND_CHUNK_MAX)
-            req = struct.pack("<II", offset + done, chunk_len)
-            cli.send_message(FHID_CMD_NAND_READ, req)
-            st, body = cli.recv_message(FHID_CMD_NAND_READ, timeout_s=15.0)
-            if st != 0 or len(body) < 8 + chunk_len:
-                raise RuntimeError(f"NAND_READ failed at 0x{offset + done:08X}: status={FHID_STATUS_NAMES.get(st, st)}")
-            dev_crc, rlen = struct.unpack_from("<II", body, 0)
-            data = body[8 : 8 + chunk_len]
-            host_crc = zlib.crc32(data) & 0xFFFFFFFF
-            if rlen != chunk_len or host_crc != dev_crc:
-                raise RuntimeError(f"NAND chunk CRC mismatch at 0x{offset + done:08X}")
-            f.write(data)
-            done += chunk_len
-            elapsed = max(1e-6, time.monotonic() - t0)
-            rate = (done / 1024.0) / elapsed
-            pct = (done * 100) // total
-            print(f"\rDumping : {done:>8d}/{total} bytes ({pct:3d}%) @ {rate:6.1f} KiB/s", end="", flush=True)
-        print()
-    print(f"Saved   : {out_path} ({total} bytes)")
+        crc = cli.stream_download(FHID_RES_NAND, offset, total, f)
+    print(f"Saved   : {out_path} ({total} bytes, CRC32 0x{crc:08X})")
     return 0
 
 
 def cmd_nand_test(_: argparse.Namespace) -> int:
     with ensure_prime_stage2() as cli:
-        cli.write_packet(FHID_CMD_NAND_SELFTEST)
-        st, body = cli.recv_message(FHID_CMD_NAND_SELFTEST, timeout_s=15.0)
-        if len(body) < 48:
-            raise RuntimeError(f"Unexpected NAND self-test diag len={len(body)} (status={st})")
+        st, body = cli.call(FHID_CMD_DISK_SELFTEST, b"", timeout_s=15.0)
+        if len(body) != 48:
+            raise RuntimeError(f"Unexpected NAND self-test diag len={len(body)} (status={FHID_STATUS_NAMES.get(st, st)})")
         (
             d_step, lock_mode, nfstat, nfsblk, nfeblk, nfcont,
             gpldat, nand_st, ecc_err0, nfconf, boot_nfcont, boot_nfconf,
@@ -1044,9 +1115,10 @@ def cmd_format_fat(args: argparse.Namespace) -> int:
     if not args.yes:
         raise RuntimeError("format-fat destroys existing FAT16 contents; pass --yes to confirm.")
     with ensure_prime_stage2() as cli:
-        st, fresult, sectors = cli.req_status(FHID_CMD_FORMAT_FAT, struct.pack("<I", FHID_FORMAT_MAGIC), timeout_s=60.0)
-        if st != 0:
-            raise RuntimeError(f"FORMAT_FAT failed: status={FHID_STATUS_NAMES.get(st, st)} fresult={fresult}")
+        body = cli.rpc(FHID_CMD_DISK_FORMAT, struct.pack("<I", FHID_FORMAT_MAGIC), timeout_s=120.0)
+        if len(body) != 4:
+            raise RuntimeError(f"Unexpected DiskFormat response len={len(body)}")
+        sectors = struct.unpack_from("<I", body, 0)[0]
         print(f"FAT16 formatted OK: {sectors} sectors ({(sectors * 512) / (1024 * 1024):.1f} MiB)")
     return 0
 
@@ -1054,33 +1126,27 @@ def cmd_format_fat(args: argparse.Namespace) -> int:
 def cmd_flash_os(args: argparse.Namespace) -> int:
     rom_path = Path(args.rom).expanduser()
     data = rom_path.read_bytes()
-    pre = parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
-    action = 1 if args.no_boot else 2
+    parse_and_validate_preamble(data, allow_stage2=False, require_stage3=True)
+    boot = not args.no_boot
     with ensure_prime_stage2() as cli:
-        host_crc = _stream_image_hid(cli, data, pre["load_addr"], 1)
-        print("Flashing: writing 0:/FLINTOS.ROM and verifying CRC32...")
-        creq = struct.pack("<B3sII", action, b"\x00\x00\x00", pre["entry"], host_crc)
-        cli.send_message(FHID_CMD_OTA_COMMIT, creq)
-        st, body = cli.recv_message(FHID_CMD_OTA_COMMIT, timeout_s=120.0)
-        rb_crc, rb_sz = (struct.unpack_from("<II", body, 3) if len(body) >= 11 else (0, 0))
-        if st != 0:
-            raise RuntimeError(f"OTA_COMMIT failed: {FHID_STATUS_NAMES.get(st, st)} (0x{rb_crc:08X}/{rb_sz})")
-        print(f"Flash OK: 0:/FLINTOS.ROM verified by readback CRC32 0x{rb_crc:08X}")
-        if action == 2:
+        print("Streaming and flashing 0:/FLINTOS.ROM over FHID v2...")
+        crc = cli.stream_upload(FHID_RES_SYSTEM_IMAGE, 0, data, boot=boot, close_timeout_s=120.0)
+        print(f"Flash OK: 0:/FLINTOS.ROM verified by readback CRC32 0x{crc:08X}")
+        if boot:
             print("Booting : jumping into new FLINTOS.ROM")
     return 0
 
 
 def cmd_reboot(_: argparse.Namespace) -> int:
     with open_fhid_any() as cli:
-        cli.req_status(FHID_CMD_REBOOT)
+        cli.power(FHID_POWER_REBOOT)
     print("Reboot command sent.")
     return 0
 
 
 def cmd_poweroff(_: argparse.Namespace) -> int:
     with open_fhid_any() as cli:
-        cli.req_status(FHID_CMD_POWEROFF)
+        cli.power(FHID_POWER_OFF)
     print("Power-off command sent.")
     return 0
 
@@ -1416,7 +1482,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--no-reboot", action="store_true", help="Skip 0x0000BEC1 reboot after flashing")
     sp.set_defaults(func=cmd_rec_restore)
 
-    sp = sub.add_parser("info", help="Query FlintOS HID info (cafe:4004/4005/4007 FHID v1)")
+    sp = sub.add_parser("info", help="Query FlintOS HID info (cafe:4008/4009/400a FHID v2)")
     sp.set_defaults(func=cmd_info)
 
     sp = sub.add_parser("calc", help="Evaluate expression on foreground CalcApp over HID")
