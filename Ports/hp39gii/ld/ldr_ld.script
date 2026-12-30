@@ -90,5 +90,7 @@ SECTIONS
   } :data
   __bss_end = __dma_end;
   __HEAP_START = __dma_end;
+  /* 0x0007EDFC is HEAP_END; keep at least 24 KiB for RTOS task allocation. */
+  ASSERT(__HEAP_START <= 0x0007EDFC - 0x6000, "bootloader: reserve at least 24 KiB for the RTOS heap")
 
 }

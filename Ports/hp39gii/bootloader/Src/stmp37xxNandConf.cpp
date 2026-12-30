@@ -17,8 +17,9 @@
 #include "vmMgr.h"
 
 namespace {
-// MKNCB only runs from EDB after VMSuspend(); reuse idle VM cache SRAM past
-// the 32 KiB EDB transfer window so NAND header writes never trigger _sbrk OOM.
+// mkSTMPNandStructure only runs in bootloader maintenance mode while the guest
+// VM is stopped; reuse idle VM cache SRAM past 32 KiB so NAND header writes
+// never trigger _sbrk OOM.
 uint8_t *nandConfPageBuf() { return VMMGR_GetCacheAddress() + 32768; }
 uint8_t *nandConfMetaBuf(uint32_t pageSize) { return nandConfPageBuf() + pageSize; }
 } // namespace
@@ -37,7 +38,7 @@ uint8_t LDLB2[144] = {
 
 
 
-void mkNCB(uint32_t inBlock)
+bool mkNCB(uint32_t inBlock)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
   uint8_t *pageBuff = nandConfPageBuf();
@@ -78,18 +79,18 @@ void mkNCB(uint32_t inBlock)
 	metaBuff[4] = 0x42;
 	metaBuff[5] = 0x20;
 
-  Mtd::erasePhyBlock(inBlock);
+  if (Mtd::erasePhyBlock(inBlock) != 0) return false;
 
 /*
   MTD_WritePhyPageMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, metaBuff);
   Mtd::writePhyPage(inBlock * info->PagesPerBlock, pageBuff);
 */
 
-  Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
+  return Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff) == 0;
 
 }
 
-void mkDBBT(uint32_t inBlock)
+bool mkDBBT(uint32_t inBlock)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
   uint8_t *pageBuff = nandConfPageBuf();
@@ -111,13 +112,13 @@ void mkDBBT(uint32_t inBlock)
 
   memset(&metaBuff[2], 0, 6);
 
-  Mtd::erasePhyBlock(inBlock);
+  if (Mtd::erasePhyBlock(inBlock) != 0) return false;
 
-  Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
+  return Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff) == 0;
 
 }
 
-void mkLDLB(uint32_t inBlock, uint32_t fwPageOffset, uint32_t fwPageTotal, uint32_t DBBT1_page, uint32_t DBBT2_page)
+bool mkLDLB(uint32_t inBlock, uint32_t fwPageOffset, uint32_t fwPageTotal, uint32_t DBBT1_page, uint32_t DBBT2_page)
 {
   mtdInfo_t *info = Mtd::getDeviceInfo();
   uint8_t *pageBuff = nandConfPageBuf();
@@ -158,14 +159,14 @@ void mkLDLB(uint32_t inBlock, uint32_t fwPageOffset, uint32_t fwPageTotal, uint3
 	metaBuff[4] = 0x42; //B
 	metaBuff[5] = 0x20; //' '
 
-  Mtd::erasePhyBlock(inBlock);
+  if (Mtd::erasePhyBlock(inBlock) != 0) return false;
 
-  Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff);
+  return Mtd::writePhyPageWithMeta(inBlock * info->PagesPerBlock, info->MetaSize_B, pageBuff, metaBuff) == 0;
 
 }
 
 
-void RestoreLDLB2()
+bool RestoreLDLB2()
 {
     mtdInfo_t *nand_info = Mtd::getDeviceInfo();
     uint8_t *pgbuff = nandConfPageBuf();
@@ -179,24 +180,24 @@ void RestoreLDLB2()
 	mtbuff[3] = 0x43; //C
 	mtbuff[4] = 0x42; //B
 	mtbuff[5] = 0x20; //' ' 
-    Mtd::writePhyPageWithMeta(8*64+1, nand_info->MetaSize_B, pgbuff, mtbuff);
-    Mtd::writePhyPageWithMeta(12*64+1, nand_info->MetaSize_B, pgbuff, mtbuff);
+    if (Mtd::writePhyPageWithMeta(8*64+1, nand_info->MetaSize_B, pgbuff, mtbuff) != 0) return false;
+    if (Mtd::writePhyPageWithMeta(12*64+1, nand_info->MetaSize_B, pgbuff, mtbuff) != 0) return false;
+    return true;
 
 }
 
 
-extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages)
+extern "C" bool mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages)
 {
-	mkNCB(0);
-	mkNCB(4);
+	if (!mkNCB(0)) return false;
+	if (!mkNCB(4)) return false;
 
-	mkDBBT(16);
-	mkDBBT(19);
+	if (!mkDBBT(16)) return false;
+	if (!mkDBBT(19)) return false;
 
-	mkLDLB(8,  OLStartBlock * 64, OLPages, 16 * 64, 19 * 64);
-	mkLDLB(12, OLStartBlock * 64, OLPages, 16 * 64, 19 * 64);
+	if (!mkLDLB(8,  OLStartBlock * 64, OLPages, 16 * 64, 19 * 64)) return false;
+	if (!mkLDLB(12, OLStartBlock * 64, OLPages, 16 * 64, 19 * 64)) return false;
 
-	RestoreLDLB2();
-	
+	return RestoreLDLB2();
 }
 

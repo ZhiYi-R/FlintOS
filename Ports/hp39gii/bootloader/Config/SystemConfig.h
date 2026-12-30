@@ -16,9 +16,6 @@
 #define MEMORY_SIZE     (512*1024)
 
 #define SYS_LOG_BUFSIZE    (512)
-#define CDC_PATH_LOADER  0
-#define CDC_PATH_SYS     1
-#define CDC_PATH_SCRCAP  2
 
 
 #define ABT_STACK_ADDR      (MEMORY_BASE + MEMORY_SIZE - 4)
@@ -46,14 +43,16 @@
     #define MEM_COMPRESSION_ALGORITHM     (MINILZO) //algorithm
 #endif
 
-                    #define TOTAL_MEM_PAGE  (320)
+                    // Reserve 20 KiB of normal SRAM for FHID/startup heap headroom.
+                    #define TOTAL_MEM_PAGE  (300)
 
 #if VMRAM_USE_FTL
     #if USE_TINY_PAGE
         #if USE_HARDWARE_DFLPT
             #if SEPARATE_VMM_CACHE
                 #if MEM_COMPRESSION_ALGORITHM
-                    #define NUM_CACHEPAGE_VROM             ( 188 )
+                    // 20 KiB is moved out of the VROM cache into normal SRAM above.
+                    #define NUM_CACHEPAGE_VROM             ( 168 )
                     #define NUM_CACHEPAGE_VRAM             ( 40 )
                     #define ZRAM_SIZE                      ( (TOTAL_MEM_PAGE - NUM_CACHEPAGE_VROM - NUM_CACHEPAGE_VRAM) * 1024 )
                     // Observed MiniLZO ratio is ~0.13-0.20; 512 KiB virtual coverage avoids
@@ -148,8 +147,6 @@
 
 #define FLASH_FTL_DATA_SECTOR   4096    //8MB Start
 
-#define MSC_CONF_OSLOADER_EDB   0
-#define MSC_CONF_SYS_DATA       1
 
 #define VM_STATUS_SUSPEND           1
 #define VM_STATUS_RUNNING           2

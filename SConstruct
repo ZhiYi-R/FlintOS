@@ -80,10 +80,10 @@ Targets / Aliases:
   edb-host              Build native edb flashing utility
   sdl2                  Build optional native desktop SDL2 port (build/sdl2/flintos-sdl2)
   flash                 Download FlintOS-hp39gii-OSLoader.sb to RAM via sbloader (HID recovery mode)
-  edb_flash_loader      Flash FlintOS-hp39gii-OSLoader.sb to NAND page 1408 via edb
-  edb_flash_sys         Flash FlintOS-hp39gii.sys to NAND page 1984 via edb
-  mscmode               Switch calculator into USB MSC data mode via edb
-  reboot                Reboot calculator via edb
+  edb_flash_loader      [Legacy EDB] Flash FlintOS-hp39gii-OSLoader.sb to NAND page 1408 (FHID v2 devices use FlintOS Manager)
+  edb_flash_sys         [Legacy EDB] Flash FlintOS-hp39gii.sys to NAND page 1984 (FHID v2 devices use FlintOS Manager)
+  mscmode               [Legacy EDB] Switch legacy EDB bootloader into USB MSC data mode
+  reboot                [Legacy EDB] Reboot legacy EDB bootloader
 """
 )
 BUILD_DIR = str(seed["build_dir"]).rstrip("/\\") or "build"

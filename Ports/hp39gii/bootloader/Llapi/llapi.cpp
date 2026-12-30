@@ -53,7 +53,6 @@ QueueHandle_t LLAPI_Queue = nullptr;
 QueueHandle_t LLIRQ_Queue = nullptr;
 QueueHandle_t LLAPI_KBDQueue = nullptr;
 
-extern volatile uint32_t g_CDC_TransTo;
 extern volatile uint32_t g_latest_key_status;
 
 uint32_t vm_irq_stack_address = 0u, vm_svc_stack_address = 0u;
@@ -431,14 +430,8 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
                     if (ch == '\0') {
                         break;
                     }
-                    if (g_CDC_TransTo == CDC_PATH_SYS) {
-                        tud_cdc_write_char(ch);
-                    }
                     putchar(static_cast<unsigned char>(ch));
                     written++;
-                }
-                if (g_CDC_TransTo == CDC_PATH_SYS) {
-                    tud_cdc_write_flush();
                 }
                 *currentCall.pRet = written;
                 break;
@@ -456,13 +449,7 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
                 }
                 const char *s = reinterpret_cast<const char *>(currentCall.para0);
                 for (uint32_t i = 0u; i < len; i++) {
-                    if (g_CDC_TransTo == CDC_PATH_SYS) {
-                        tud_cdc_write_char(s[i]);
-                    }
                     putchar(static_cast<unsigned char>(s[i]));
-                }
-                if (g_CDC_TransTo == CDC_PATH_SYS) {
-                    tud_cdc_write_flush();
                 }
                 *currentCall.pRet = len;
                 break;
@@ -470,21 +457,17 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
 
             case LL_SWI_PUT_CH: {
                 putchar(static_cast<int>(currentCall.para0 & 0xFFu));
-                if (g_CDC_TransTo == CDC_PATH_SYS) {
-                    tud_cdc_write_char(static_cast<char>(currentCall.para0 & 0xFFu));
-                    tud_cdc_write_flush();
-                }
                 *currentCall.pRet = 0u;
                 break;
             }
 
             case LL_SWI_SERIAL_RX_COUNT:
-                *currentCall.pRet = tud_cdc_available();
+                *currentCall.pRet = 0u;
                 INFO("get cnt:%lu\n", static_cast<unsigned long>(*currentCall.pRet));
                 break;
 
             case LL_SWI_SERIAL_GETCH:
-                *currentCall.pRet = static_cast<uint32_t>(tud_cdc_read_char());
+                *currentCall.pRet = UINT32_MAX;
                 break;
 
             case LL_SWI_SET_KEY_REPORT:

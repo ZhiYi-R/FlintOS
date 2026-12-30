@@ -41,6 +41,7 @@ LOADER_CPPPATH = [
     Dir("#/External/Dhara/include"),
     Dir("#/External/tlsf"),
     Dir("#/External/minilzo"),
+    Dir("#/External/FatFs/source"),
 ]
 
 COMMON_ARM_FLAGS = [
@@ -92,8 +93,6 @@ tusb_srcs = (
     glob_sources("External/TinyUSB/src", (".c",))
     + glob_sources("External/TinyUSB/src/common", (".c",))
     + glob_sources("External/TinyUSB/src/device", (".c",))
-    + glob_sources("External/TinyUSB/src/class/cdc", (".c",))
-    + glob_sources("External/TinyUSB/src/class/msc", (".c",))
     + ["External/TinyUSB/src/class/hid/hid_device.c"]
 )
 lib_tusb = make_boot_lib("tusb", tusb_srcs)
@@ -140,6 +139,7 @@ loader_srcs = (
     + glob_sources("Ports/hp39gii/bootloader/boot/core", (".cpp", ".S"))
     + glob_sources("Ports/hp39gii/bootloader/boot/services", (".cpp",))
     + glob_sources("fonts", (".cpp",))
+    + ["External/FatFs/source/ff.c", "External/FatFs/source/ffunicode.c"]
 )
 ARM_LOADER_FILES = {"Ports/hp39gii/bootloader/Src/vectors.cpp"}
 arm_loader_srcs = [s for s in loader_srcs if s.endswith(".S") or s in ARM_LOADER_FILES]

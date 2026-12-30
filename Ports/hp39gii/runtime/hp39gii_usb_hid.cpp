@@ -1,6 +1,6 @@
 /**
  * @file Ports/hp39gii/runtime/hp39gii_usb_hid.cpp
- * @brief HP 39GII Stage-3 OS FHID v1 task backed by bootloader TinyUSB HID LLAPI.
+ * @brief HP 39GII Stage-3 OS FHID v2 task backed by bootloader TinyUSB HID LLAPI.
  */
 #include "hp39gii_usb_hid.hpp"
 
@@ -22,6 +22,7 @@ using namespace flint::protocol;
 
 constexpr uint32_t kHidMountedBit = 1UL << 2;
 constexpr uint32_t kHidTxReadyBit = 1UL << 0;
+constexpr uint32_t kHidEpochMask = 0xFFUL << 8;
 
 StaticTask_t s_hid_tcb;
 StackType_t s_hid_stack[640];  // 2.5 KiB
@@ -36,17 +37,9 @@ bool ops_send_report(const uint8_t report[kFhidReportSize], void *) {
     return false;
 }
 
-bool ops_is_connected(void *) {
-    return (ll_hid_status() & kHidMountedBit) != 0U;
-}
-
-void ops_poll_and_sleep(uint32_t ms, void *) {
-    vTaskDelay(pdMS_TO_TICKS(ms > 0U ? ms : 1U));
-}
-
 void ops_fill_info(FhidDeviceInfo &info, void *) {
     uint32_t caps = kCapInfo | kCapRemoteCalc | kCapReboot | kCapPowerOff | kCapRebootBootloader;
-    if (flint::pal::fs::is_mounted()) caps |= kCapFatMounted;
+    if (flint::pal::fs::is_mounted()) caps |= kCapFatMounted | wire::kCapFileRead | wire::kCapFileWrite;
 
     flint::pal::sysinfo::MemStats ms{};
     flint::pal::sysinfo::get_mem_stats(ms);
@@ -82,26 +75,34 @@ void ops_power_off(void *) {
     ll_power_off();
 }
 
+bool ops_file_write_enabled(void *) {
+    return flint::pal::fs::is_mounted();
+}
+
 void hid_task(void *) {
     const FhidOsPlatformOps ops{
         .ctx = nullptr,
         .model = FhidModel::Hp39gii,
         .send_report = ops_send_report,
-        .is_connected = ops_is_connected,
-        .poll_and_sleep = ops_poll_and_sleep,
         .fill_info = ops_fill_info,
         .reboot = ops_reboot,
         .reboot_bootloader = ops_reboot_bootloader,
         .power_off = ops_power_off,
-        .calc_timeout_ms = nullptr,
+        .file_write_enabled = ops_file_write_enabled,
     };
-    FlintHidOsService service(ops);
+    static FlintHidOsService service(ops);
     uint8_t report[kFhidReportSize]{};
     bool prev_mounted = false;
+    uint32_t prev_epoch = 0xFFFFFFFFUL;
 
     for (;;) {
         const uint32_t st = ll_hid_status();
         const bool mounted = (st & kHidMountedBit) != 0U;
+        const uint32_t epoch = st & kHidEpochMask;
+        if (epoch != prev_epoch) {
+            prev_epoch = epoch;
+            service.reset();
+        }
         if (mounted != prev_mounted) {
             prev_mounted = mounted;
             if (!mounted) service.reset();

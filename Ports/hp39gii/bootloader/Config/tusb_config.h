@@ -106,21 +106,14 @@
 #endif
 
 //------------- CLASS -------------//
-#define CFG_TUD_CDC              1
-#define CFG_TUD_MSC              1
+#define CFG_TUD_CDC              0
+#define CFG_TUD_MSC              0
 #define CFG_TUD_HID              1
 #define CFG_TUD_MIDI             0
 #define CFG_TUD_VENDOR           0
 #define CFG_TUD_ECM_RNDIS        0
 
-// CDC FIFO size of TX and RX
-#define CFG_TUD_CDC_RX_BUFSIZE   (TUD_OPT_HIGH_SPEED ? 512 : 64)
-#define CFG_TUD_CDC_TX_BUFSIZE   (TUD_OPT_HIGH_SPEED ? 512 : 64)
-
-// MSC Buffer size of Device Mass storage
-#define CFG_TUD_MSC_EP_BUFSIZE   2048
-
-// HID report buffer size (FHID v1 64-byte vendor reports)
+// HID report buffer size (FHID v2 64-byte vendor reports)
 #define CFG_TUD_HID_EP_BUFSIZE   64
 
 #ifdef __cplusplus

@@ -1,6 +1,6 @@
 /**
  * @file Ports/hp39gii/runtime/hp39gii_usb_hid.hpp
- * @brief HP 39GII Stage-3 OS FHID v1 service task declaration.
+ * @brief HP 39GII Stage-3 OS FHID v2 service task declaration.
  */
 #pragma once
 

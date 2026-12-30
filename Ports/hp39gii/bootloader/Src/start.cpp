@@ -40,7 +40,6 @@
 #define CONFIG_ENABLE_USB_CHARGING 0
 #endif
 
-#include "stmp37xxNandConf.h"
 #include "stmp_NandControlBlock.h"
 
 #include "reg_model.hpp"
@@ -60,8 +59,6 @@ void vApplicationGetTimerTaskMemory(StaticTask_t **ppxTimerTaskTCBBuffer,
                                     uint32_t *pulTimerTaskStackSize);
 void waitIRQ(int r);
 void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address);
-void parseCDCCommand(char *cmd);
-void MscNotifyMediaChanged(void);
 int capt_ON_Key(int ck, int cp);
 }
 
@@ -70,7 +67,6 @@ TaskHandle_t pStatusPrintTask = NULL;
 TaskHandle_t pSysTask = NULL;
 TaskHandle_t pLLAPITask = NULL;
 TaskHandle_t pKevSvcTask = NULL;
-TaskHandle_t pUSBLOGTask = NULL;
 TaskHandle_t pLLIRQTask = NULL;
 TaskHandle_t pLLIOTask = NULL;
 TaskHandle_t pBattmon = NULL;
@@ -85,7 +81,6 @@ extern uint32_t g_mtd_ecc_fatal_cnt;
 uint32_t CurMount = 0;
 uint32_t g_FTL_status = 10;
 bool g_sysfault_auto_reboot = true;
-uint32_t g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
 
 enum : UBaseType_t {
     // Guest VM task and periodic background services share priority 2 so
@@ -259,38 +254,19 @@ void __attribute__((target("arm"))) System(void *par) {
     if ((k == KEY_F2) && kp) {
         Clk::slowEnable(false);
         Power::setMode(0);
-        tud_disconnect();
+        hid_bridge_enter_maintenance();
 
         Display::fillBox(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, 255);
         Display::fillBox(32, 32, 224, 64, 128);
-        Display::putStr(80, 42, "USB MSC Mode", 255, 128, 16);
-        Display::putStr(42, 8, "Press [Views] to exit", 128, 255, 16);
-
-        vTaskDelay(pdMS_TO_TICKS(1000));
-        g_MSC_Configuration = MSC_CONF_SYS_DATA;
-        MscNotifyMediaChanged();
-        vTaskDelay(pdMS_TO_TICKS(20));
-        tud_connect();
+        Display::putStr(70, 42, "USB HID Maintenance", 255, 128, 16);
+        Display::putStr(42, 8, "Press [Views] to reboot", 128, 255, 16);
 
         while (1) {
             vTaskDelay(pdMS_TO_TICKS(200));
             getKey(&k, &kp);
             if ((k == KEY_VIEWS) && kp) {
                 Ftl::sync();
-
-                tud_disconnect();
-
-                Display::fillBox(42, 8, 210, 24, 255);
-                Display::fillBox(32, 24, 224, 64, 255);
-                Display::flushArea(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, const_cast<uint8_t *>(logo), false);
-                // Display::putStr(64, 42, "System Booting...", 255, 128, 16);
-
-                vTaskDelay(pdMS_TO_TICKS(1000));
-                g_MSC_Configuration = MSC_CONF_OSLOADER_EDB;
-                MscNotifyMediaChanged();
-                vTaskDelay(pdMS_TO_TICKS(20));
-                tud_connect();
-                break;
+                portBoardReset();
             }
         }
     }
@@ -306,6 +282,7 @@ void __attribute__((target("arm"))) System(void *par) {
     if (((*bootAddr != 0xEF5AE0EF) || (*(bootAddr + 1) != 0xFECDAFDE)) ||
         (isInterrupted = (stay_in_bl || Keyboard::isKeyDown(KEY_F3)))) {
         hid_bridge_set_sys_active(false);
+        hid_bridge_enter_maintenance();
         Clk::slowEnable(false);
         Power::setMode(0);
         // Display::clean();
@@ -484,472 +461,17 @@ void VM_Unconscious(TaskHandle_t task, const char *res, uint32_t address) {
     }
 }
 
-unsigned char blockChksum(char *block, unsigned int blockSize) {
-    unsigned char sum = 0x5A;
-    for (unsigned int i = 0; i < blockSize; i++) {
-        sum += block[i];
-    }
-    return sum;
-}
-
-#define CDC_BINMODE_BUFSIZE 32768
-bool transBinMode = false;
-char *binBuf = NULL;
-uint32_t cdcBlockCnt;
-// Defined extern "C" in msc_disk.cpp / stmp37xxNandConf.cpp; declare them with C
-// linkage here so this C++ caller resolves the unmangled symbols.
-extern "C" void MscSetCmd(const char *cmd);
-extern "C" void mkSTMPNandStructure(uint32_t OLStartBlock, uint32_t OLPages);
-
-static StaticTimer_t s_edb_reboot_timer_buf;
-static TimerHandle_t s_edb_reboot_timer = nullptr;
-static StaticTimer_t s_edb_mscdata_timer_buf;
-static TimerHandle_t s_edb_mscdata_timer = nullptr;
-
-static void edb_reboot_timer_cb(TimerHandle_t) {
-    tud_disconnect();
-    vTaskDelay(pdMS_TO_TICKS(50));
-    portBoardReset();
-}
-
-static void edb_mscdata_timer_cb(TimerHandle_t) {
-    tud_disconnect();
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    g_MSC_Configuration = MSC_CONF_SYS_DATA;
-    MscNotifyMediaChanged();
-    vTaskDelay(pdMS_TO_TICKS(20));
-    tud_connect();
-}
-
-void parseCDCCommand(char *cmd) {
-    if (strcmp(cmd, "PING") == 0) {
-        Power::requestWakeFromStandby();
-        Clk::slowEnable(false);
-        Power::setMode(0);
-
-        if (pMainThread) vTaskSuspend(pMainThread);
-        if (pUSBLOGTask) vTaskSuspend(pUSBLOGTask);
-        if (pDispTask) vTaskSuspend(pDispTask);
-        if (pStatusPrintTask) vTaskSuspend(pStatusPrintTask);
-        if (pKevSvcTask) vTaskSuspend(pKevSvcTask);
-        if (pBattmon) vTaskSuspend(pBattmon);
-
-        printf("CDC PING\n");
-        MscSetCmd("PONG\n");
-
-        VMSuspend();
-        return;
-    }
-
-    if (strcmp(cmd, "RESETDBUF") == 0) {
-
-        if (binBuf == NULL) {
-            binBuf = (char *)VMMGR_GetCacheAddress();
-        }
-        printf("REC DATA BUF.\n");
-        memset(binBuf, 0xFF, CDC_BINMODE_BUFSIZE);
-        MscSetCmd("READY\n");
-
-        return;
-    }
-
-    if (strcmp(cmd, "BUFCHK") == 0) {
-        uint8_t chk = 0;
-        if (binBuf == NULL) {
-            binBuf = (char *)VMMGR_GetCacheAddress();
-        }
-        char res[16];
-
-        chk = blockChksum(binBuf, CDC_BINMODE_BUFSIZE);
-        // printf("CHKSUM:%02x\n", chk);
-        sprintf(res, "CHKSUM:%02x\n", chk);
-        MscSetCmd(res);
-
-        return;
-    }
-
-    if (memcmp(cmd, "ERASEB", 6) == 0) {
-        uint32_t erase_blk = 30;
-        if (cmd[6] == ':') {
-            const char *p = cmd + 7;
-            uint32_t parsed = 0u;
-            while (*p == ' ' || *p == '\t') {
-                ++p;
-            }
-            if (*p >= '0' && *p <= '9') {
-                while (*p >= '0' && *p <= '9') {
-                    parsed = parsed * 10u + static_cast<uint32_t>(*p - '0');
-                    ++p;
-                }
-                erase_blk = parsed;
-            }
-        }
-        printf("ERASEB:%lu\n", erase_blk);
-
-        Mtd::erasePhyBlock(erase_blk);
-
-        MscSetCmd("EROK\n");
-
-        return;
-    }
-
-    if (memcmp(cmd, "PROGP", 5) == 0) {
-        uint32_t prog_page = 1111;
-        uint32_t wrMeta = 0;
-        uint8_t mtbuff[32];
-        if (cmd[5] == ':') {
-            const char *p = cmd + 6;
-            uint32_t v0 = 0u;
-            while (*p == ' ' || *p == '\t') {
-                ++p;
-            }
-            if (*p >= '0' && *p <= '9') {
-                while (*p >= '0' && *p <= '9') {
-                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
-                    ++p;
-                }
-                prog_page = v0;
-                if (*p == ',') {
-                    ++p;
-                    while (*p == ' ' || *p == '\t') {
-                        ++p;
-                    }
-                    if (*p >= '0' && *p <= '9') {
-                        uint32_t v1 = 0u;
-                        while (*p >= '0' && *p <= '9') {
-                            v1 = v1 * 10u + static_cast<uint32_t>(*p - '0');
-                            ++p;
-                        }
-                        wrMeta = v1;
-                    }
-                }
-            }
-        }
-        printf("PROGP:%lu,%lu\n", prog_page, wrMeta);
-
-        if (wrMeta) {
-            // mtbuff = pvPortMalloc(19);
-            memset(mtbuff, 0xFF, sizeof(mtbuff));
-            mtbuff[1] = 0x00;
-            mtbuff[2] = 0x53; // S
-            mtbuff[3] = 0x54; // T
-            mtbuff[4] = 0x4D; // M
-            mtbuff[5] = 0x50; // P
-        }
-
-        for (int i = 0; i < CDC_BINMODE_BUFSIZE / 2048; i++) {
-            if (wrMeta) {
-                Mtd::writePhyPageWithMeta(prog_page + i, 6, (uint8_t *)&binBuf[i * 2048], mtbuff);
-            } else {
-                Mtd::writePhyPage(prog_page + i, (uint8_t *)&binBuf[i * 2048]);
-            }
-        }
-
-        if (wrMeta) {
-            // vPortFree(mtbuff);
-        }
-
-        MscSetCmd("PGOK\n");
-        return;
-    }
-
-    if (memcmp(cmd, "MKNCB", 5) == 0) {
-        uint32_t stblock = 0;
-        uint32_t pages = 0;
-        bool ok = false;
-        if (cmd[5] == ':') {
-            const char *p = cmd + 6;
-            while (*p == ' ' || *p == '\t') {
-                ++p;
-            }
-            if (*p >= '0' && *p <= '9') {
-                uint32_t v0 = 0u;
-                while (*p >= '0' && *p <= '9') {
-                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
-                    ++p;
-                }
-                if (*p == ',') {
-                    ++p;
-                    while (*p == ' ' || *p == '\t') {
-                        ++p;
-                    }
-                    if (*p >= '0' && *p <= '9') {
-                        uint32_t v1 = 0u;
-                        while (*p >= '0' && *p <= '9') {
-                            v1 = v1 * 10u + static_cast<uint32_t>(*p - '0');
-                            ++p;
-                        }
-                        stblock = v0;
-                        pages = v1;
-                        ok = true;
-                    }
-                }
-            }
-        }
-        if (!ok) {
-            MscSetCmd("MKERR\n");
-            return;
-        }
-        printf("MKNCB:%lu,%lu\n", stblock, pages);
-        mkSTMPNandStructure(stblock, pages);
-        MscSetCmd("MKOK\n");
-
-        return;
-    }
-
-    if (strcmp(cmd, "FLASHINFO") == 0) {
-        const mtdInfo_t *info = Mtd::getDeviceInfo();
-        if (info == nullptr || info->PageSize_B == 0u || info->Blocks == 0u || info->PagesPerBlock == 0u ||
-            info->Blocks > 0xFFFFFu || info->PagesPerBlock > 0xFFFFu || info->PageSize_B > 0xFFFFu) {
-            MscSetCmd("FIERR\n");
-            return;
-        }
-        char res[32];
-        snprintf(res, sizeof(res), "FI:%lu,%lu,%lu\n",
-                 static_cast<unsigned long>(info->Blocks & 0xFFFFFu),
-                 static_cast<unsigned long>(info->PagesPerBlock & 0xFFFFu),
-                 static_cast<unsigned long>(info->PageSize_B & 0xFFFFu));
-        MscSetCmd(res);
-        return;
-    }
-
-    if (memcmp(cmd, "READP", 5) == 0) {
-        uint32_t start_page = 0u;
-        bool ok = false;
-        if (cmd[5] == ':') {
-            const char *p = cmd + 6;
-            while (*p == ' ' || *p == '\t') {
-                ++p;
-            }
-            if (*p >= '0' && *p <= '9') {
-                uint32_t v0 = 0u;
-                while (*p >= '0' && *p <= '9') {
-                    v0 = v0 * 10u + static_cast<uint32_t>(*p - '0');
-                    ++p;
-                }
-                start_page = v0;
-                ok = true;
-            }
-        }
-        if (binBuf == NULL) {
-            binBuf = (char *)VMMGR_GetCacheAddress();
-        }
-        const mtdInfo_t *info = Mtd::getDeviceInfo();
-        if (!ok || binBuf == NULL || info == nullptr || info->PageSize_B != 2048u ||
-            info->Blocks == 0u || info->PagesPerBlock == 0u) {
-            MscSetCmd("RDERR\n");
-            return;
-        }
-        const uint32_t total_pages = info->Blocks * info->PagesPerBlock;
-        if (start_page >= total_pages) {
-            MscSetCmd("RDERR\n");
-            return;
-        }
-        const uint32_t chunk_pages = CDC_BINMODE_BUFSIZE / 2048u;
-        memset(binBuf, 0xFF, CDC_BINMODE_BUFSIZE);
-        uint16_t ecc_err_mask = 0u;
-        for (uint32_t i = 0u; i < chunk_pages; ++i) {
-            if (start_page + i >= total_pages) {
-                break;
-            }
-            const int rc = Mtd::readPhyPage(
-                start_page + i, 0u, 2048u,
-                reinterpret_cast<uint8_t *>(&binBuf[i * 2048u]));
-            if (rc < 0) {
-                ecc_err_mask |= static_cast<uint16_t>(1u << i);
-            }
-        }
-        const uint8_t chk = blockChksum(binBuf, CDC_BINMODE_BUFSIZE);
-        char res[32];
-        snprintf(res, sizeof(res), "RDOK:%02x,%04x\n", chk, static_cast<unsigned>(ecc_err_mask));
-        MscSetCmd(res);
-        return;
-    }
-
-    if (strcmp(cmd, "REBOOT") == 0) {
-        MscSetCmd("OK\n");
-        if (s_edb_reboot_timer == nullptr) {
-            s_edb_reboot_timer = xTimerCreateStatic(
-                "EdbRbt", pdMS_TO_TICKS(250), pdFALSE, nullptr,
-                edb_reboot_timer_cb, &s_edb_reboot_timer_buf);
-        }
-        if (s_edb_reboot_timer != nullptr) {
-            xTimerStart(s_edb_reboot_timer, 0);
-        } else {
-            tud_disconnect();
-            portBoardReset();
-        }
-        return;
-    }
-
-    if (strcmp(cmd, "ERASEALL") == 0) {
-        Mtd::eraseAllBlock();
-        return;
-    }
-
-    if (strcmp(cmd, "MSCDATA") == 0) {
-        if (Display::isSleeping()) {
-            Display::setSleep(false, true);
-        }
-        Display::clean();
-        Display::putStr(0, 0, "USB MSC Mode.", 0, 255, 16);
-        MscSetCmd("OK\n");
-        if (s_edb_mscdata_timer == nullptr) {
-            s_edb_mscdata_timer = xTimerCreateStatic(
-                "EdbMsc", pdMS_TO_TICKS(250), pdFALSE, nullptr,
-                edb_mscdata_timer_cb, &s_edb_mscdata_timer_buf);
-        }
-        if (s_edb_mscdata_timer != nullptr) {
-            xTimerStart(s_edb_mscdata_timer, 0);
-        } else {
-            tud_disconnect();
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            g_MSC_Configuration = MSC_CONF_SYS_DATA;
-            MscNotifyMediaChanged();
-            vTaskDelay(pdMS_TO_TICKS(20));
-            tud_connect();
-        }
-        return;
-    }
-}
-
-volatile uint32_t g_CDC_TransTo = 100;
-// Invoked when cdc when line state changed e.g connected/disconnected
-void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts) {
-    (void)itf;
-    (void)rts;
-    cdc_line_coding_t c;
-
-    // connected
-    if (dtr) {
-        // print initial message when connected
-        // tud_cdc_write_str("\r\nTinyUSB CDC MSC device example\r\n");
-        printf("CDC RESET\n");
-        // tud_cdc_write_flush();
-    }
-    tud_cdc_get_line_coding(&c);
-
-    switch (c.bit_rate) {
-    case 14400:
-
-        printf("CDC LOADER PATH\n");
-        g_CDC_TransTo = CDC_PATH_LOADER;
-        // if(tud_cdc_write_available())
-        {
-            tud_cdc_write_str("USB CDC-ACM OPEN.\n");
-            // tud_cdc_write_flush();
-        }
-        break;
-    case 9600:
-        printf("CDC SYS PATH\n");
-        g_CDC_TransTo = CDC_PATH_SYS;
-        break;
-    case 38400:
-        printf("CDC SCRCAP PATH\n");
-        g_CDC_TransTo = CDC_PATH_SCRCAP;
-        break;
-    default:
-        break;
-    }
-
-    tud_cdc_read_flush();
-    transBinMode = rts;
-    if (transBinMode) {
-        cdcBlockCnt = 0;
-        printf("CDC BIN MODE\n");
-    } else {
-        printf("CDC TEXT MODE\n");
-    }
-}
-
 extern volatile bool g_vm_in_pagefault;
 extern volatile bool g_llapi_fin;
 
 static volatile bool requestPowerOff = false;
 
-char cdc_path_loader_buffer[64];
-// Invoked when CDC interface received data from host
-void tud_cdc_rx_cb(uint8_t itf) {
-    (void)itf;
-    int32_t nRead = 0;
-
-    if (g_CDC_TransTo == CDC_PATH_SYS) {
-        nRead = tud_cdc_available();
-        if (nRead) {
-            LLIO_NotifySerialRxAvailable();
-        }
-    }
-
-    if (g_CDC_TransTo == CDC_PATH_LOADER) {
-        nRead = tud_cdc_available();
-        if (nRead < (int32_t)sizeof(cdc_path_loader_buffer)) {
-            tud_cdc_read(cdc_path_loader_buffer, sizeof(cdc_path_loader_buffer));
-            cdc_path_loader_buffer[nRead] = 0;
-            printf("cmd:%s\n", cdc_path_loader_buffer);
-
-            if (strcmp(cdc_path_loader_buffer, "getstatus") == 0) {
-                printTaskList();
-                goto fin;
-            }
-
-            if (strcmp(cdc_path_loader_buffer, "poweroff") == 0) {
-                requestPowerOff = true;
-                if (pMainThread != nullptr) {
-                    xTaskNotifyGive(pMainThread);
-                }
-                goto fin;
-            }
-
-            if (strcmp(cdc_path_loader_buffer, "clearall") == 0) {
-                Ftl::clearAllSector();
-                printf("clear all sector.\n");
-                goto fin;
-            }
-        }
-
-    fin:
-        tud_cdc_read_flush();
-    }
-}
-
 static volatile bool eraseDataMenu = false;
-static volatile bool transScr = false;
 static volatile int contrast_adj = 0;
 
 extern uint32_t log_i;
 extern uint32_t log_j;
 extern char log_buf[SYS_LOG_BUFSIZE];
-
-static void __attribute__((target("thumb"))) flush_usb_log_once() {
-    if (g_CDC_TransTo != CDC_PATH_LOADER) {
-        return;
-    }
-    for (int pass = 0; pass < 2; pass++) {
-        uint32_t ava = tud_cdc_write_available();
-        uint32_t cur_i = *reinterpret_cast<volatile uint32_t *>(&log_i);
-        uint32_t cur_j = *reinterpret_cast<volatile uint32_t *>(&log_j);
-
-        if (cur_i >= SYS_LOG_BUFSIZE) cur_i = 0u;
-        if (cur_j >= SYS_LOG_BUFSIZE) {
-            cur_j = 0u;
-            *reinterpret_cast<volatile uint32_t *>(&log_j) = 0u;
-        }
-        if ((ava == 0u) || (cur_j == cur_i)) {
-            break;
-        }
-
-        uint32_t chunk = (cur_j < cur_i) ? (cur_i - cur_j) : (SYS_LOG_BUFSIZE - cur_j);
-        if (chunk > ava) chunk = ava;
-        uint32_t written = tud_cdc_write(&log_buf[cur_j], chunk);
-        if (written == 0u) {
-            break;
-        }
-        tud_cdc_write_flush();
-        cur_j += written;
-        if (cur_j >= SYS_LOG_BUFSIZE) cur_j = 0u;
-        *reinterpret_cast<volatile uint32_t *>(&log_j) = cur_j;
-    }
-}
 
 static void __attribute__((target("thumb"))) battery_mon_step(bool verbose_log) {
     static int last_bat_ind = -1;
@@ -1111,9 +633,6 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
             update_cpu_freq();
         }
 
-        if ((tick100 % 2u) == 0u) {
-            flush_usb_log_once();
-        }
         if ((tick100 % 10u) == 0u) {
             update_cpu_freq();
 #if CONFIG_ENABLE_USB_CHARGING
@@ -1121,7 +640,7 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
 #endif
         }
         if ((tick100 % 30u) == 0u) {
-            battery_mon_step(tud_cdc_connected());
+            battery_mon_step(tud_mounted());
         }
         if ((tick100 % 300u) == 0u) {
             printTaskList();
@@ -1249,36 +768,6 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
             }
         }
 
-        uint8_t *vramBuf = NULL;
-        if (transScr) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-
-            vramBuf = (uint8_t *)pvPortMalloc(256 * 3);
-            if (!vramBuf) {
-                goto fin;
-            }
-
-            for (uint32_t y = 0u; y < 127u; y += 3u) {
-                uint32_t y_end = y + 2u;
-                if (y_end > 126u) y_end = 126u;
-                uint32_t rows = y_end - y + 1u;
-                volatile bool fin = false;
-                Display::readArea(0u, y, 255u, y_end, vramBuf, const_cast<bool *>(&fin));
-                while (!fin) {
-                    vTaskDelay(pdMS_TO_TICKS(30));
-                }
-
-                tud_cdc_write(vramBuf, 256u * rows);
-                tud_cdc_write_flush();
-                vTaskDelay(pdMS_TO_TICKS(15));
-            }
-
-            vPortFree(vramBuf);
-
-        fin:
-            vTaskDelay(pdMS_TO_TICKS(100));
-            transScr = false;
-        }
     }
 }
 
@@ -1328,18 +817,6 @@ int __attribute__((target("thumb"))) capt_ON_Key(int ck, int cp) {
         if (pMainThread != nullptr) {
             xTaskNotifyGive(pMainThread);
         }
-        return 1;
-    }
-
-    if ((ck == KEY_F2) && cp) {
-        if (g_CDC_TransTo == CDC_PATH_SCRCAP) {
-            // tud_cdc_write_clear();
-            // tud_cdc_write_flush();
-            if (!transScr) {
-                transScr = true;
-            }
-        }
-
         return 1;
     }
 
@@ -1460,23 +937,35 @@ void __attribute__((target("arm"))) _startup() {
     boardInit();
     printf("booting .....\n");
 
-    xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_MTD, NULL);
-    xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_FTL, NULL);
-    xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DISPLAY_BOOT, &pDispTask);
+#define CHECK_TASK_CREATE(name, create_expr)                                     \
+    do {                                                                         \
+        if ((create_expr) != pdPASS) {                                           \
+            printf("task create failed: %s\n", name);                          \
+            while (1)                                                            \
+                ;                                                                \
+        }                                                                        \
+    } while (0)
 
-    xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, PRIORITY_USB, NULL);
+    CHECK_TASK_CREATE("MTD Svc", xTaskCreate(vMTDSvc, "MTD Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_MTD, NULL));
+    CHECK_TASK_CREATE("FTL Svc", xTaskCreate(vFTLSvc, "FTL Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_FTL, NULL));
+    CHECK_TASK_CREATE("Display Svc", xTaskCreate(vDispSvc, "Display Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_DISPLAY_BOOT, &pDispTask));
 
-    xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_VM, NULL);
+    CHECK_TASK_CREATE("TinyUSB", xTaskCreate(vTaskTinyUSB, "TinyUSB", configMINIMAL_STACK_SIZE, NULL, PRIORITY_USB, NULL));
+    hid_bridge_start();
 
-    xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pKevSvcTask);
+    CHECK_TASK_CREATE("VM Svc", xTaskCreate(vVMMgrSvc, "VM Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_VM, NULL));
 
-    xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLAPI, &pLLAPITask);
-    xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLIRQ, &pLLIRQTask);
+    CHECK_TASK_CREATE("Keys Svc", xTaskCreate(vKeysSvc, "Keys Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pKevSvcTask));
 
-    xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SYSTEM, &pSysTask);
+    CHECK_TASK_CREATE("LLAPI Svc", xTaskCreate(vLLAPISvc, "LLAPI Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLAPI, &pLLAPITask));
+    CHECK_TASK_CREATE("LLIRQ Svc", xTaskCreate(LLIRQ_task, "LLIRQ Svc", configMINIMAL_STACK_SIZE, NULL, PRIORITY_LLIRQ, &pLLIRQTask));
+
+    CHECK_TASK_CREATE("System", xTaskCreate(System, "System", configMINIMAL_STACK_SIZE, NULL, PRIORITY_SYSTEM, &pSysTask));
 
     // Main Thread absorbs periodic Status Print, USB Log, and Battery Mon.
-    xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pMainThread);
+    CHECK_TASK_CREATE("Main Thread", xTaskCreate((TaskFunction_t)vMainThread, "Main Thread", configMINIMAL_STACK_SIZE, NULL, PRIORITY_INPUT, &pMainThread));
+
+#undef CHECK_TASK_CREATE
 
     vTaskStartScheduler();
     printf("booting fail.\n");
