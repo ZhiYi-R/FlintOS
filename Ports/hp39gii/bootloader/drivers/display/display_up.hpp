@@ -41,6 +41,7 @@ private:
     static inline QueueHandle_t opaQueue = nullptr;
     static inline volatile bool sleepRequested = false;
     static inline volatile bool panelAsleep = false;
+    static inline volatile bool powerOffSleep = false;
 
     struct IndicatorState {
         volatile uint32_t indicator;

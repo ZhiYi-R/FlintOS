@@ -11,6 +11,7 @@
 #include "reg_model.hpp"
 #include "reg_values.hpp"
 #include "FTL_up.hpp"
+#include "mtd_up.hpp"
 #include "stmp_power.hpp"
 #include "stmp_board.hpp"
 #include "stmp_clkctrl.hpp"
@@ -32,6 +33,14 @@
 
 extern bool g_chargeEnable;
 extern TaskHandle_t pMainThread;
+extern TaskHandle_t pSysTask;
+extern TaskHandle_t pLLAPITask;
+extern TaskHandle_t pLLIRQTask;
+extern volatile uint32_t g_vm_status;
+extern volatile bool g_vm_in_pagefault;
+extern volatile bool g_llapi_fin;
+void VMSuspend();
+void VMResume();
 
 namespace {
 using flint::power::GovernorInput;
@@ -93,6 +102,15 @@ constexpr uint32_t kPowerCtrlAllIrqMask =
     reg::POWER_CTRL_::DC_OK_IRQ::mask |
     reg::POWER_CTRL_::LINREG_OK_IRQ::mask |
     reg::POWER_CTRL_::PSWITCH_IRQ::mask;
+
+constexpr uint32_t kUsbPhyPwdMask =
+    reg::USBPHY_PWD_::RXPWDRX::mask |
+    reg::USBPHY_PWD_::RXPWDDIFF::mask |
+    reg::USBPHY_PWD_::RXPWD1PT1::mask |
+    reg::USBPHY_PWD_::RXPWDENV::mask |
+    reg::USBPHY_PWD_::TXPWDV2I::mask |
+    reg::USBPHY_PWD_::TXPWDIBIAS::mask |
+    reg::USBPHY_PWD_::TXPWDFS::mask;
 
 // ISR-safe power event counters (never call INFO/printf from ISR context).
 volatile uint32_t g_pwr_vdd5v_irq_cnt = 0;
@@ -194,24 +212,35 @@ void __attribute__((target("arm"), noinline)) power_restore_irq_fiq(uint32_t sav
     );
 }
 
-// Returns true only when FTL::sync() actually ran and succeeded in a safe
-// task context. Standby ignores the result; the user power-off path requires it.
-bool power_safe_ftl_sync() {
+bool power_in_safe_storage_task(TaskHandle_t *out_task = nullptr) {
     uint32_t cpsr = power_read_cpsr();
     uint32_t mode = cpsr & 0x1Fu;
     bool irq_enabled = ((cpsr & 0x80u) == 0u);
+    if ((mode != 0x1Fu && mode != 0x10u) || !irq_enabled ||
+        xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        return false;
+    }
+    TaskHandle_t cur = xTaskGetCurrentTaskHandle();
+    if (cur == nullptr) {
+        return false;
+    }
+    const char *name = pcTaskGetName(nullptr);
+    if (name == nullptr ||
+        strcmp(name, "FTL Svc") == 0 ||
+        strcmp(name, "MTD Svc") == 0) {
+        return false;
+    }
+    if (out_task != nullptr) {
+        *out_task = cur;
+    }
+    return true;
+}
 
-    if ((mode == 0x1Fu || mode == 0x10u) &&
-        irq_enabled &&
-        (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) &&
-        (xTaskGetCurrentTaskHandle() != nullptr) &&
-        Ftl::isInited()) {
-        const char *name = pcTaskGetName(nullptr);
-        if (name != nullptr &&
-            strcmp(name, "FTL Svc") != 0 &&
-            strcmp(name, "MTD Svc") != 0) {
-            return Ftl::sync() == 0;
-        }
+// Returns true only when FTL::sync() actually ran and succeeded in a safe
+// task context. Standby ignores the result; the user power-off path requires it.
+bool power_safe_ftl_sync() {
+    if (power_in_safe_storage_task() && Ftl::isInited()) {
+        return Ftl::sync() == 0;
     }
     return false;
 }
@@ -251,13 +280,17 @@ bool power_on_5v_supply(uint32_t batt_mv) {
            (batt_mv < kPowerBattPresentMinMv || reg::POWER_STS::B().LINREG_OK != 0u);
 }
 
-// Only an active USB session or USB-only (no-battery) power can veto battery
-// power-off. An idle/unmounted stack or spurious 5V comparator cannot trap it.
+// Only an active USB session on valid 5V or USB-only (no-battery) power can
+// veto battery power-off. Unplugging or a spurious 5V comparator cannot trap it.
 bool power_off_protected() {
-    if (hid_bridge_maintenance() || tud_mounted()) {
+    const uint32_t batt_mv = Board::getBatteryVoltage_mv();
+    if (batt_mv < kPowerBattPresentMinMv && power_raw_has_usb()) {
         return true;
     }
-    return Board::getBatteryVoltage_mv() < kPowerBattPresentMinMv && power_raw_has_usb();
+    if (!power_on_5v_supply(batt_mv)) {
+        return false;
+    }
+    return hid_bridge_maintenance() || tud_mounted();
 }
 
 // Physical ON key (Bank0 Pin14) or PMU PSWITCH wake assertion.
@@ -302,19 +335,34 @@ __attribute__((target("arm"), noinline)) void power_try_cut(bool user) {
     }
 }
 
-// Cut controllable 5V-side linear regulators and OTG comparators when on
-// battery DCDC to eliminate internal VDDD/VDDA -> VDD5V backfeed during PWD.
+void power_align_5v_polarities();
+
+// Cut controllable 5V-side linear regulators, OTG comparators, and active
+// USBPHY power rails when on battery DCDC to eliminate backfeed during PWD.
+// Must run with IRQ+FIQ masked so neither TinyUSB nor PMU IRQs race with it.
 __attribute__((noinline)) void power_quiesce_and_cut(bool user) {
+    const bool usbphy_active =
+        (reg::USBPHY_CTRL::rd() &
+         (reg::USBPHY_CTRL_::SFTRST::mask | reg::USBPHY_CTRL_::CLKGATE::mask)) == 0u;
+    uint32_t saved_usbphy_pwd = 0u;
+    if (usbphy_active) {
+        saved_usbphy_pwd = reg::USBPHY_PWD::rd();
+        reg::USBPHY_PWD::set(kUsbPhyPwdMask);
+    }
+
     const bool batt_dcdc = !power_off_protected() &&
         ((reg::POWER_5VCTRL::rd() & reg::POWER_5VCTRL_::ENABLE_DCDC::mask) != 0u) &&
-        (reg::POWER_VDDDCTRL::B().DISABLE_FET == 0u) &&
         (reg::POWER_STS::B().DC_OK != 0u);
     const uint32_t saved_5v = reg::POWER_5VCTRL::rd();
     const uint32_t saved_vddd = reg::POWER_VDDDCTRL::rd();
     const uint32_t saved_vdda = reg::POWER_VDDACTRL::rd();
     if (batt_dcdc) {
-        reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 0;
-        reg::POWER_VDDACTRL::B().ENABLE_LINREG = 0;
+        if (reg::POWER_VDDDCTRL::B().DISABLE_FET == 0u) {
+            reg::POWER_VDDDCTRL::B().ENABLE_LINREG = 0;
+        }
+        if (reg::POWER_VDDACTRL::B().DISABLE_FET == 0u) {
+            reg::POWER_VDDACTRL::B().ENABLE_LINREG = 0;
+        }
         reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::OTG_PWRUP_CMPS::mask);
         reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ILIMIT_EQ_ZERO::mask);
         portDelayus(2000u);
@@ -324,6 +372,9 @@ __attribute__((noinline)) void power_quiesce_and_cut(bool user) {
         reg::POWER_VDDDCTRL::wr(saved_vddd);
         reg::POWER_VDDACTRL::wr(saved_vdda);
         reg::POWER_5VCTRL::wr(saved_5v);
+    }
+    if (usbphy_active) {
+        reg::USBPHY_PWD::wr(saved_usbphy_pwd);
     }
 }
 
@@ -346,6 +397,18 @@ bool power_do_battery_poweroff(bool user, bool allow_sync_bypass) {
     reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
     g_chargeEnable = false;
     Clk::setShutdownFloor(CPU_DIVIDE_PWRSAVE);
+
+    bool vm_suspended = false;
+    TaskHandle_t cur = nullptr;
+    if (power_in_safe_storage_task(&cur) &&
+        cur != pSysTask && cur != pLLAPITask && cur != pLLIRQTask &&
+        g_vm_status == VM_STATUS_RUNNING) {
+        for (unsigned w = 0u; w < 50u && (g_vm_in_pagefault || !g_llapi_fin); ++w) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        VMSuspend();
+        vm_suspended = (g_vm_status == VM_STATUS_SUSPEND);
+    }
 
     const bool synced = power_safe_ftl_sync();
     if (!user || synced || allow_sync_bypass) {
@@ -377,30 +440,36 @@ bool power_do_battery_poweroff(bool user, bool allow_sync_bypass) {
         }
         if (keys_ok && user) {
             power_settle_rail();
-            if (power_off_protected() ||
-                ((reg::POWER_STS::rd() & reg::POWER_STS_::PSWITCH::mask) != 0u)) {
+            if (power_off_protected() || power_wake_asserted()) {
                 keys_ok = false;
             }
         }
         if (keys_ok && !power_off_protected()) {
+            if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+                for (unsigned w = 0u; w < 100u && Mtd::isBusy(); ++w) {
+                    vTaskDelay(pdMS_TO_TICKS(5));
+                }
+            }
             Display::powerOff();
-            const uint32_t saved_usbphy_pwd = reg::USBPHY_PWD::rd();
-            reg::USBPHY_PWD::wr(0xFFFFFFFFu);
 
             irq_state = power_disable_irqs();
             const uint32_t saved_ctrl_en = reg::POWER_CTRL::rd() & kPowerCtrlAllEnirqMask;
             reg::POWER_CTRL::clr(kPowerCtrlAllEnirqMask | kPowerCtrlAllIrqMask);
             power_quiesce_and_cut(user);
+            power_align_5v_polarities();
+            reg::POWER_CTRL::clr(kPowerCtrlAllIrqMask);
             if (saved_ctrl_en != 0u) {
                 reg::POWER_CTRL::set(saved_ctrl_en);
             }
             power_restore_irq_fiq(irq_state);
 
-            reg::USBPHY_PWD::wr(saved_usbphy_pwd);
             Display::cancelPowerOff();
         }
     }
 
+    if (vm_suspended) {
+        VMResume();
+    }
     Clk::setShutdownFloor(1u);
     irq_state = power_irq_save();
     g_shutting_down = false;
@@ -959,14 +1028,17 @@ bool Power::isFastBootOk() {
         g_boot_high_esr || g_shutting_down) {
         return false;
     }
-    const uint32_t bo_mask = reg::POWER_STS_::VDDD_BO::mask |
-                             reg::POWER_STS_::VDDA_BO::mask |
-                             reg::POWER_STS_::VDDIO_BO::mask |
-                             reg::POWER_STS_::BATT_BO::mask;
+    const bool on_5v = Power::hasExternal5V();
+    uint32_t bo_mask = reg::POWER_STS_::VDDD_BO::mask |
+                       reg::POWER_STS_::VDDA_BO::mask |
+                       reg::POWER_STS_::VDDIO_BO::mask;
+    if (!on_5v) {
+        bo_mask |= reg::POWER_STS_::BATT_BO::mask;
+    }
     if ((reg::POWER_STS::rd() & bo_mask) != 0u) {
         return false;
     }
-    if (Power::hasExternal5V()) {
+    if (on_5v) {
         return reg::POWER_STS::B().LINREG_OK != 0u;
     }
     return Board::getBatteryVoltage_mv() >= 1300u;
@@ -1010,12 +1082,9 @@ void Power::init() {
         if (!on_5v && batt_mv >= kPowerBattPresentMinMv && batt_mv < kPowerBattBootCutoffMv) {
             reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
             g_chargeEnable = false;
-            const uint32_t saved_usbphy_pwd = reg::USBPHY_PWD::rd();
-            reg::USBPHY_PWD::wr(0xFFFFFFFFu);
             const uint32_t saved = power_disable_irqs();
             power_quiesce_and_cut(false);
             power_restore_irq_fiq(saved);
-            reg::USBPHY_PWD::wr(saved_usbphy_pwd);
         }
     }
     g_boot_ocv_mv = on_5v ? 0u : batt_mv;
@@ -1283,8 +1352,10 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
                 reg::POWER_5VCTRL::clr(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
             }
         } else {
-            reg::POWER_VDDDCTRL::B().DISABLE_FET = 0;
-            reg::POWER_5VCTRL::set(reg::POWER_5VCTRL_::ENABLE_DCDC::mask);
+            if (g_pwr_using_5v_rail != 0u ||
+                (reg::POWER_5VCTRL::rd() & reg::POWER_5VCTRL_::ENABLE_DCDC::mask) == 0u) {
+                power_apply_supply_mode(SupplyMode::BattBoost);
+            }
             if (has_5v_now) {
                 g_pwr_5v_change_pending = 1u;
             }
@@ -1306,6 +1377,7 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
             changed = true;
         } else if (!has_5v_now || g_pwr_using_5v_rail != 0u) {
             g_pwr_using_5v_rail = 0u;
+            hid_bridge_note_vbus(false);
             (void)Lradc::convCh(7, 2);
             g_latest_batt_mv = Board::getBatteryVoltage_mv();
             power_update_batt_brownout_pwdn(false, g_latest_batt_mv);

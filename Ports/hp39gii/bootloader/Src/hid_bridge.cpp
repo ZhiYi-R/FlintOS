@@ -10,6 +10,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "tusb.h"
+#include "device/dcd.h"
 
 void hid_loader_start();
 
@@ -116,15 +117,22 @@ bool hid_bridge_take_reset_event() {
 }
 
 void hid_bridge_note_vbus(bool present) {
+    bool notify_unplug = false;
     taskENTER_CRITICAL();
     if (present) {
         s_vbus_seen = true;
         s_vbus_present = true;
     } else {
-        if (s_vbus_seen && s_vbus_present) note_reset_locked();
+        if (s_vbus_seen && s_vbus_present) {
+            note_reset_locked();
+            notify_unplug = true;
+        }
         s_vbus_present = false;
     }
     taskEXIT_CRITICAL();
+    if (notify_unplug && tusb_inited()) {
+        dcd_event_bus_signal(0U, DCD_EVENT_UNPLUGGED, false);
+    }
 }
 
 uint16_t tud_hid_get_report_cb(uint8_t report_id,
@@ -165,7 +173,8 @@ void tud_hid_set_report_cb(uint8_t report_id,
 
 void tud_mount_cb() {
     taskENTER_CRITICAL();
-    if (s_vbus_seen) s_vbus_present = true;
+    s_vbus_seen = true;
+    s_vbus_present = true;
     note_reset_locked();
     taskEXIT_CRITICAL();
 }

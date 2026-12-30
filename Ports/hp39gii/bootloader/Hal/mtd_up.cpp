@@ -122,7 +122,7 @@ void Mtd::task()
                 if (st.curOpa.outMaxEcc != nullptr) {
                     *st.curOpa.outMaxEcc = (st.eccResult == 0x0F0F0F0Fu) ? 0u : max_ecc_bits(st.eccResult);
                 }
-                xTaskNotify(st.curOpa.task, (st.eccResult == 0x0F0F0F0Fu) ? 1u : 0u, eSetValueWithOverwrite);
+                xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, (st.eccResult == 0x0F0F0F0Fu) ? 1u : 0u, eSetValueWithOverwrite);
                 continue;
             }
 
@@ -188,7 +188,7 @@ void Mtd::task()
                 break;
             case MTD_PHY_WRITE:
                 MTD_INFO_WRITE("MTD WRITE, page:%d,data:%08x, move:%d\n", st.curOpa.page, st.curOpa.buf, st.curOpa.needToMoveData);
-                if (st.curOpa.page == lastReadPage) {
+                if (st.curOpa.page == lastReadPage || st.curOpa.buf == nullptr) {
                     lastReadPage = 0xFFFFFFFFu;
                 }
                 if (st.curOpa.needToMoveData && st.curOpa.buf != nullptr)
@@ -209,7 +209,7 @@ void Mtd::task()
                     copyLen = st.info.MetaSize_B;
                 }
                 MTD_INFO_WRITE("MTD WRITE META, page:%d,data:%08x, len:%d\n", st.curOpa.page, st.curOpa.metaDat, copyLen);
-                if (st.curOpa.page == lastReadPage) {
+                if (st.curOpa.page == lastReadPage || st.curOpa.buf == nullptr) {
                     lastReadPage = 0xFFFFFFFFu;
                 }
                 memset(Gpmi::getMetaData(), 0xFF, st.info.MetaSize_B);
@@ -283,7 +283,7 @@ void Mtd::task()
             if (st.curOpa.opa == MTD_FTL_RELOCATE) {
                 if (uncorrectable_ecc(st.eccResult)) {
                     g_mtd_ecc_fatal_cnt++;
-                    xTaskNotify(st.curOpa.task, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
                     continue;
                 }
                 if (st.eccResult == 0x0F0F0F0Fu) {
@@ -339,13 +339,13 @@ void Mtd::task()
                     if (st.curOpa.outMaxEcc != nullptr) {
                         *st.curOpa.outMaxEcc = 0u;
                     }
-                    xTaskNotify(st.curOpa.task, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
                 }else if(st.eccResult == 0x0F0F0F0Fu){
                     lastReadPage = 0xFFFFFFFFu;
                     if (st.curOpa.outMaxEcc != nullptr) {
                         *st.curOpa.outMaxEcc = 0u;
                     }
-                    xTaskNotify(st.curOpa.task, 1u, eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, 1u, eSetValueWithOverwrite);
                     MTD_INFO_READ("EMPTY PAGE\n");
                 }else {
                     if (st.eccResult != 0u) {
@@ -358,7 +358,7 @@ void Mtd::task()
                         lastReadPage = st.curOpa.page;
                         lastReadEcc = st.eccResult;
                     }
-                    xTaskNotify(st.curOpa.task, 0u, eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, 0u, eSetValueWithOverwrite);
                 }
 
                 break;
@@ -366,27 +366,28 @@ void Mtd::task()
             case MTD_PHY_ERASE:
             case MTD_PHY_WRITE_META:
             case MTD_PHY_WRITE:
-                xTaskNotify(st.curOpa.task, st.eccResult, eSetValueWithOverwrite);
+                xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, st.eccResult, eSetValueWithOverwrite);
                 break;
 
             case MTD_FTL_PROGRAM:
             case MTD_FTL_BAD_MARKER:
-                xTaskNotify(st.curOpa.task,
-                            (st.eccResult == 0u)
-                                ? 0u
-                                : ((st.curOpa.opa == MTD_FTL_PROGRAM)
-                                       ? static_cast<uint32_t>(-2)
-                                       : static_cast<uint32_t>(-1)),
-                            eSetValueWithOverwrite);
+                xTaskNotifyIndexed(st.curOpa.task,
+                                   FREERTOS_NOTIFY_IDX_MTD,
+                                   (st.eccResult == 0u)
+                                       ? 0u
+                                       : ((st.curOpa.opa == MTD_FTL_PROGRAM)
+                                              ? static_cast<uint32_t>(-2)
+                                              : static_cast<uint32_t>(-1)),
+                                   eSetValueWithOverwrite);
                 break;
 
             case MTD_PHY_COPY:
                 if (uncorrectable_ecc(st.eccResult)) {
                     g_mtd_ecc_fatal_cnt++;
                     MTD_WARN("BAD BLOCK:%u\n", st.curOpa.page);
-                    xTaskNotify(st.curOpa.task, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, static_cast<uint32_t>(-1), eSetValueWithOverwrite);
                 } else {
-                    xTaskNotify(st.curOpa.task, 0u, eSetValueWithOverwrite);
+                    xTaskNotifyIndexed(st.curOpa.task, FREERTOS_NOTIFY_IDX_MTD, 0u, eSetValueWithOverwrite);
                 }
                 break;
 
@@ -465,11 +466,11 @@ __attribute__((noinline)) int Mtd::submit(MTD_Operates &op)
 {
     uint32_t status = static_cast<uint32_t>(-1);
     op.task = xTaskGetCurrentTaskHandle();
-    xTaskNotifyStateClear(NULL);
+    xTaskNotifyStateClearIndexed(NULL, FREERTOS_NOTIFY_IDX_MTD);
     if (xQueueSend(st.opQueue, &op, portMAX_DELAY) != pdPASS) {
         return -1;
     }
-    while (xTaskNotifyWait(0, 0xFFFFFFFFu, &status, portMAX_DELAY) != pdTRUE) {
+    while (xTaskNotifyWaitIndexed(FREERTOS_NOTIFY_IDX_MTD, 0, 0xFFFFFFFFu, &status, portMAX_DELAY) != pdTRUE) {
     }
     return static_cast<int32_t>(status);
 }

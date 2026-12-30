@@ -147,7 +147,7 @@ void Display::flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
     opa.pars[3] = y_end;
     opa.pars[4] = reinterpret_cast<uint32_t>(buf);
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, 0);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, 0);
         opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
     } else {
         opa.pars[5] = 0u;
@@ -158,7 +158,7 @@ void Display::flushArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
     }
 
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, kDispBlockTimeout);
     }
 }
 
@@ -176,7 +176,7 @@ void Display::flushArea4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, 
     opa.pars[3] = y_end;
     opa.pars[4] = reinterpret_cast<uint32_t>(fb4bpp);
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, 0);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, 0);
         opa.pars[5] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
     } else {
         opa.pars[5] = 0u;
@@ -187,7 +187,7 @@ void Display::flushArea4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, 
     }
 
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, kDispBlockTimeout);
     }
 }
 
@@ -216,7 +216,12 @@ void Display::reconcileSleep() {
         Lcdif::setSleep(true);
         panelAsleep = true;
     } else {
-        Lcdif::wakeFromPowerOff();
+        if (powerOffSleep) {
+            Lcdif::wakeFromPowerOff();
+            powerOffSleep = false;
+        } else {
+            Lcdif::setSleep(false);
+        }
         panelAsleep = false;
         uint32_t wakeInd = ind.indicator;
         uint32_t wakeBat = ind.battery;
@@ -234,6 +239,7 @@ void Display::powerOff() {
     }
     DisplayOpaQueue_t opa{};
     opa.opa = DISPOPA_POWER_OFF;
+    powerOffSleep = true;
     sleepRequested = true;
     if (xQueueSend(opaQueue, &opa, pdMS_TO_TICKS(15)) == pdTRUE) {
         for (unsigned n = 0u; n < 40u && !panelAsleep; ++n) {
@@ -256,10 +262,16 @@ void Display::cancelPowerOff() {
 }
 
 void Display::setSleep(bool sleep, bool block) {
+    if (sleep) {
+        powerOffSleep = false;
+    }
     sleepRequested = sleep;
     if (opaQueue == nullptr || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
         Lcdif::setSleep(sleep);
         panelAsleep = sleep;
+        if (!sleep) {
+            powerOffSleep = false;
+        }
         return;
     }
     DisplayOpaQueue_t opa{};
@@ -267,7 +279,7 @@ void Display::setSleep(bool sleep, bool block) {
     opa.parNum = 2;
     opa.pars[0] = sleep ? 1u : 0u;
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, 0);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, 0);
         opa.pars[1] = reinterpret_cast<uint32_t>(xTaskGetCurrentTaskHandle());
     } else {
         opa.pars[1] = 0u;
@@ -276,7 +288,7 @@ void Display::setSleep(bool sleep, bool block) {
         return;
     }
     if (block) {
-        (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+        (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, kDispBlockTimeout);
     }
 }
 
@@ -363,7 +375,7 @@ void Display::boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8
         return;
     }
     DisplayOpaQueue_t opa{};
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, 0);
     opa.opa = DISPOPA_BOX;
     opa.parNum = 6;
     opa.pars[0] = x0;
@@ -375,7 +387,7 @@ void Display::boxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8
     if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
         return;
     }
-    (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+    (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, kDispBlockTimeout);
 }
 
 void Display::box(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
@@ -399,7 +411,7 @@ void Display::fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, u
         return;
     }
     DisplayOpaQueue_t opa{};
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, 0);
     opa.opa = DISPOPA_FILL_BOX;
     opa.parNum = 6;
     opa.pars[0] = x0;
@@ -411,7 +423,7 @@ void Display::fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, u
     if (xQueueSend(opaQueue, &opa, portMAX_DELAY) != pdTRUE) {
         return;
     }
-    (void)ulTaskNotifyTake(pdTRUE, kDispBlockTimeout);
+    (void)ulTaskNotifyTakeIndexed(FREERTOS_NOTIFY_IDX_DISPLAY, pdTRUE, kDispBlockTimeout);
 }
 
 void Display::fillBox(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c) {
@@ -486,7 +498,7 @@ void Display::task() {
                     }
                 }
                 if (waiter != nullptr) {
-                    xTaskNotifyGive(waiter);
+                    xTaskNotifyGiveIndexed(waiter, FREERTOS_NOTIFY_IDX_DISPLAY);
                 }
             } break;
 
@@ -506,7 +518,7 @@ void Display::task() {
                     }
                 }
                 if (waiter != nullptr) {
-                    xTaskNotifyGive(waiter);
+                    xTaskNotifyGiveIndexed(waiter, FREERTOS_NOTIFY_IDX_DISPLAY);
                 }
             } break;
 
@@ -577,7 +589,7 @@ void Display::task() {
                     innerDispVLine(y0, y1, x1, c);
                 }
                 if (waiter != nullptr) {
-                    xTaskNotifyGive(waiter);
+                    xTaskNotifyGiveIndexed(waiter, FREERTOS_NOTIFY_IDX_DISPLAY);
                 }
             } break;
 
@@ -597,7 +609,7 @@ void Display::task() {
                     }
                 }
                 if (waiter != nullptr) {
-                    xTaskNotifyGive(waiter);
+                    xTaskNotifyGiveIndexed(waiter, FREERTOS_NOTIFY_IDX_DISPLAY);
                 }
             } break;
 
@@ -609,21 +621,10 @@ void Display::task() {
                 break;
 
             case DISPOPA_SET_SLEEP: {
-                const bool target = sleepRequested;
                 TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[1]);
-                Lcdif::setSleep(target);
-                panelAsleep = target;
-                if (!target) {
-                    uint32_t wakeInd = ind.indicator;
-                    uint32_t wakeBat = ind.battery;
-                    if ((ind.lastBattery != wakeBat) || (ind.lastIndicator != wakeInd)) {
-                        Lcdif::setIndicate(static_cast<int>(wakeInd), static_cast<int>(wakeBat));
-                        ind.lastBattery = wakeBat;
-                        ind.lastIndicator = wakeInd;
-                    }
-                }
+                reconcileSleep();
                 if (waiter != nullptr) {
-                    xTaskNotifyGive(waiter);
+                    xTaskNotifyGiveIndexed(waiter, FREERTOS_NOTIFY_IDX_DISPLAY);
                 }
             } break;
 

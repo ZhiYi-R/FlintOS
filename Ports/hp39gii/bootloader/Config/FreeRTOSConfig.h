@@ -62,6 +62,14 @@
 #define configUSE_16_BIT_TICKS			0
 #define configIDLE_SHOULD_YIELD			1
 #define configUSE_MUTEXES				1
+#define configTASK_NOTIFICATION_ARRAY_ENTRIES 4
+
+/* Dedicated task notification indices so async wakeups and blocking service
+ * RPCs never collide on index 0. */
+#define FREERTOS_NOTIFY_IDX_DEFAULT     0U
+#define FREERTOS_NOTIFY_IDX_MTD         1U
+#define FREERTOS_NOTIFY_IDX_FTL         2U
+#define FREERTOS_NOTIFY_IDX_DISPLAY     3U
 
 
 #define configUSE_TIMERS				1
