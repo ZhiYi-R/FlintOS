@@ -12,6 +12,7 @@
 #include "reg_values.hpp"
 #include "FTL_up.hpp"
 #include "stmp_board.hpp"
+#include "stmp_gpio.hpp"
 #include "stmp_rtc.hpp"
 
 extern bool g_chargeEnable;
@@ -25,16 +26,22 @@ uint32_t __attribute__((target("arm"), noinline)) board_read_cpsr() {
     return cpsr;
 }
 
-void __attribute__((target("arm"), noinline)) board_disable_irqs() {
+uint32_t __attribute__((target("arm"), noinline)) board_disable_irqs() {
     uint32_t cpsr;
+    uint32_t masked;
     __asm volatile(
         "mrs %0, cpsr\n\t"
-        "orr %0, %0, #0xC0\n\t"
-        "msr cpsr_c, %0\n\t"
-        : "=&r"(cpsr)
+        "orr %1, %0, #0xC0\n\t"
+        "msr cpsr_c, %1\n\t"
+        : "=&r"(cpsr), "=&r"(masked)
         :
         : "memory"
     );
+    return cpsr;
+}
+
+void __attribute__((target("arm"), noinline)) board_restore_irqs(uint32_t saved) {
+    __asm volatile("msr cpsr_c, %0" :: "r"(saved) : "memory");
 }
 
 void board_safe_ftl_sync() {
@@ -66,22 +73,28 @@ uint64_t nsToCycles(uint64_t nstime, uint64_t period, uint64_t min) {
 }
 
 uint32_t Board::getTime_us() { return reg::DIGCTL_MICROSECONDS::rd(); }
-uint32_t Board::getTime_ms() { return reg::RTC_MILLISECONDS::rd(); }
+uint32_t Board::getTime_ms() {
+    if (xTaskGetSchedulerState() == taskSCHEDULER_NOT_STARTED) {
+        return getTime_us() / 1000u;
+    }
+    return xTaskGetTickCountFromISR() * portTICK_PERIOD_MS;
+}
 uint32_t Board::getTime_s()  { return reg::RTC_SECONDS::rd(); }
 uint32_t Board::getTick()    { return getTime_ms() - boardTick; }
 void     Board::resetTick()  { boardTick = getTime_ms(); }
 
-void Board::reset(bool user) {
+int Board::reset(bool user) {
     reg::POWER_CHARGE::set(reg::POWER_CHARGE_::PWD_BATTCHRG::mask);
     g_chargeEnable = false;
 
     board_safe_ftl_sync();
-    if (user) {
-        // Guest-initiated reboot only: finish RTC wake-policy cleanup after
-        // the FTL sync and before IRQs are masked for the reset.
-        Rtc::preparePowerOff(true);
+    Rtc::preparePowerOff(user);
+
+    const uint32_t saved = board_disable_irqs();
+    if (user && Keyboard::isOnKeyPressed()) {
+        board_restore_irqs(saved);
+        return -1;
     }
-    board_disable_irqs();
 
     reg::CLKCTRL_RESET::wr(reg::CLKCTRL_RESET_::CHIP::mask);
     for (;;) {
@@ -323,5 +336,5 @@ extern "C" uint32_t portBoardGetTime_us()       { return Board::getTime_us(); }
 extern "C" uint32_t portBoardGetTime_ms()       { return Board::getTime_ms(); }
 extern "C" uint32_t portBoardGetTick()          { return Board::getTick(); }
 extern "C" void portBoardResetTick()            { Board::resetTick(); }
-extern "C" void portBoardReset()                { Board::reset(); }
+extern "C" void portBoardReset()                { (void)Board::reset(); }
 extern "C" void portBoardInit()                 { Board::init(); }

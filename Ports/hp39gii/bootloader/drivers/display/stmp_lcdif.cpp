@@ -7,6 +7,7 @@
 #include "stmp_board.hpp"
 #include "stmp_clkctrl.hpp"
 #include "stmp_power.hpp"
+#include "LcdExpand.hpp"
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -81,9 +82,9 @@ static struct LCDIF_Timing_t defaultTiming = {
 };
 
 static __attribute__((section(".dma_bss"))) LCDIF_DMADesc chains_wr __attribute__((aligned(32)));
-static __attribute__((section(".dma_bss"))) LCDIF_DMADesc chains_emitIRQ __attribute__((aligned(32)));
 
 // Double-buffered 288-byte lines (9 x 32-byte cache lines each) for ping-pong DMA streaming.
+// Also used contiguously as a 516-byte (2-row) blanking span by Lcdif::clean().
 static __attribute__((section(".dma_bss"))) uint8_t lineBuffers[2][288] __attribute__((aligned(32)));
 #define lineBuffer (lineBuffers[0])
 static __attribute__((section(".dma_bss"))) uint32_t lcdif_dma_buf[8] __attribute__((aligned(32)));
@@ -170,7 +171,6 @@ inline void Lcdif::SetTiming() {
 
 inline void Lcdif::DMAChainsInit() {
     memset(&chains_wr, 0, sizeof(chains_wr));
-    memset(&chains_emitIRQ, 0, sizeof(chains_emitIRQ));
 
     chains_wr.pNext = nullptr;
     chains_wr.DMA_Semaphore = 1;
@@ -189,17 +189,6 @@ inline void Lcdif::DMAChainsInit() {
     chains_wr.PioWord.B.RUN = 1;
     chains_wr.PioWord.B.BYPASS_COUNT = 0;
     chains_wr.PioWord.B.READ_WRITEB = 0; // 0:write mode  1:read mode
-
-    chains_emitIRQ.pNext = nullptr;
-    chains_emitIRQ.DMA_Semaphore = 1;
-    chains_emitIRQ.DMA_Command = reg::APBH_CHn_CMD_::COMMAND::val(reg::APBH_CHn_CMD_sym::COMMAND__NO_DMA_XFER);
-    chains_emitIRQ.DMA_Chain = 0;
-    chains_emitIRQ.DMA_IRQOnCompletion = 1;
-    chains_emitIRQ.DMA_NANDLock = 0;
-    chains_emitIRQ.DMA_NANDWaitForReady = 0;
-    chains_emitIRQ.DMA_PIOWords = 0;
-    chains_emitIRQ.pDMABuffer = 0;
-    chains_emitIRQ.DMA_XferBytes = 0;
 }
 
 static void LCDIF_RecoverStall() {
@@ -404,8 +393,6 @@ extern "C" void portDISP_ISR() {
                          reg::APBH_CTRL1_::CH0_CMDCMPLT_IRQ::mask);
     reg::LCDIF_CTRL1::clr(reg::LCDIF_CTRL1_::OVERFLOW_IRQ::mask |
                           reg::LCDIF_CTRL1_::UNDERFLOW_IRQ::mask);
-
-    Lcdif::opaFinish = true;
 }
 
 void Lcdif::clean() {
@@ -420,15 +407,17 @@ void Lcdif::clean() {
     LCDIF_DAT32(BigEnd16(start_y) | (BigEnd16(end_y) << 16));
     LCDIF_CMD8(0x2C);
 
-    memset(lineBuffer, DISPLAY_INVERSE ? 0xFF : 0x00, 258u);
+    constexpr uint32_t kCleanSpan = 516u;
+    static_assert(sizeof(lineBuffers) >= kCleanSpan, "two blank rows");
+    memset(lineBuffer, DISPLAY_INVERSE ? 0xFF : 0x00, kCleanSpan);
 
     uint32_t total = (static_cast<uint32_t>(end_x - start_x + 1u) *
                       static_cast<uint32_t>(end_y - start_y + 1u)) * 3u;
     uint32_t sent = 0;
     while (sent < total) {
         uint32_t chunk = total - sent;
-        if (chunk > 258u) {
-            chunk = 258u;
+        if (chunk > kCleanSpan) {
+            chunk = kCleanSpan;
         }
         LCDIF_WriteDAT(lineBuffer, chunk);
         sent += chunk;
@@ -593,48 +582,7 @@ void Lcdif::fillArea(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_
     }
 }
 
-static const uint8_t kNibTo8[16] = {
-    0x00u, 0x11u, 0x22u, 0x33u, 0x44u, 0x55u, 0x66u, 0x77u,
-    0x88u, 0x99u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu, 0xFFu
-};
-
-static const uint16_t kByteTo2Pix[256] = {
-    0x0000u, 0x1100u, 0x2200u, 0x3300u, 0x4400u, 0x5500u, 0x6600u, 0x7700u,
-    0x8800u, 0x9900u, 0xAA00u, 0xBB00u, 0xCC00u, 0xDD00u, 0xEE00u, 0xFF00u,
-    0x0011u, 0x1111u, 0x2211u, 0x3311u, 0x4411u, 0x5511u, 0x6611u, 0x7711u,
-    0x8811u, 0x9911u, 0xAA11u, 0xBB11u, 0xCC11u, 0xDD11u, 0xEE11u, 0xFF11u,
-    0x0022u, 0x1122u, 0x2222u, 0x3322u, 0x4422u, 0x5522u, 0x6622u, 0x7722u,
-    0x8822u, 0x9922u, 0xAA22u, 0xBB22u, 0xCC22u, 0xDD22u, 0xEE22u, 0xFF22u,
-    0x0033u, 0x1133u, 0x2233u, 0x3333u, 0x4433u, 0x5533u, 0x6633u, 0x7733u,
-    0x8833u, 0x9933u, 0xAA33u, 0xBB33u, 0xCC33u, 0xDD33u, 0xEE33u, 0xFF33u,
-    0x0044u, 0x1144u, 0x2244u, 0x3344u, 0x4444u, 0x5544u, 0x6644u, 0x7744u,
-    0x8844u, 0x9944u, 0xAA44u, 0xBB44u, 0xCC44u, 0xDD44u, 0xEE44u, 0xFF44u,
-    0x0055u, 0x1155u, 0x2255u, 0x3355u, 0x4455u, 0x5555u, 0x6655u, 0x7755u,
-    0x8855u, 0x9955u, 0xAA55u, 0xBB55u, 0xCC55u, 0xDD55u, 0xEE55u, 0xFF55u,
-    0x0066u, 0x1166u, 0x2266u, 0x3366u, 0x4466u, 0x5566u, 0x6666u, 0x7766u,
-    0x8866u, 0x9966u, 0xAA66u, 0xBB66u, 0xCC66u, 0xDD66u, 0xEE66u, 0xFF66u,
-    0x0077u, 0x1177u, 0x2277u, 0x3377u, 0x4477u, 0x5577u, 0x6677u, 0x7777u,
-    0x8877u, 0x9977u, 0xAA77u, 0xBB77u, 0xCC77u, 0xDD77u, 0xEE77u, 0xFF77u,
-    0x0088u, 0x1188u, 0x2288u, 0x3388u, 0x4488u, 0x5588u, 0x6688u, 0x7788u,
-    0x8888u, 0x9988u, 0xAA88u, 0xBB88u, 0xCC88u, 0xDD88u, 0xEE88u, 0xFF88u,
-    0x0099u, 0x1199u, 0x2299u, 0x3399u, 0x4499u, 0x5599u, 0x6699u, 0x7799u,
-    0x8899u, 0x9999u, 0xAA99u, 0xBB99u, 0xCC99u, 0xDD99u, 0xEE99u, 0xFF99u,
-    0x00AAu, 0x11AAu, 0x22AAu, 0x33AAu, 0x44AAu, 0x55AAu, 0x66AAu, 0x77AAu,
-    0x88AAu, 0x99AAu, 0xAAAAu, 0xBBAAu, 0xCCAAu, 0xDDAAu, 0xEEAAu, 0xFFAAu,
-    0x00BBu, 0x11BBu, 0x22BBu, 0x33BBu, 0x44BBu, 0x55BBu, 0x66BBu, 0x77BBu,
-    0x88BBu, 0x99BBu, 0xAABBu, 0xBBBBu, 0xCCBBu, 0xDDBBu, 0xEEBBu, 0xFFBBu,
-    0x00CCu, 0x11CCu, 0x22CCu, 0x33CCu, 0x44CCu, 0x55CCu, 0x66CCu, 0x77CCu,
-    0x88CCu, 0x99CCu, 0xAACCu, 0xBBCCu, 0xCCCCu, 0xDDCCu, 0xEECCu, 0xFFCCu,
-    0x00DDu, 0x11DDu, 0x22DDu, 0x33DDu, 0x44DDu, 0x55DDu, 0x66DDu, 0x77DDu,
-    0x88DDu, 0x99DDu, 0xAADDu, 0xBBDDu, 0xCCDDu, 0xDDDDu, 0xEEDDu, 0xFFDDu,
-    0x00EEu, 0x11EEu, 0x22EEu, 0x33EEu, 0x44EEu, 0x55EEu, 0x66EEu, 0x77EEu,
-    0x88EEu, 0x99EEu, 0xAAEEu, 0xBBEEu, 0xCCEEu, 0xDDEEu, 0xEEEEu, 0xFFEEu,
-    0x00FFu, 0x11FFu, 0x22FFu, 0x33FFu, 0x44FFu, 0x55FFu, 0x66FFu, 0x77FFu,
-    0x88FFu, 0x99FFu, 0xAAFFu, 0xBBFFu, 0xCCFFu, 0xDDFFu, 0xEEFFu, 0xFFFFu,
-};
-
-void __attribute__((target("arm"), optimize("O2")))
-Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, const uint8_t *fb4bpp) {
+void Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, const uint8_t *fb4bpp) {
     if (fb4bpp == nullptr ||
         x_start > x_end || x_end >= SCREEN_WIDTH ||
         y_start > y_end || y_end >= SCREEN_HEIGHT) {
@@ -642,101 +590,65 @@ Lcdif::flushAreaBuf4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint
     }
 
     // ST7586S addresses 3 pixels per column and auto-wraps across rows inside a single
-    // 0x2A/0x2B/0x2C window. Aligning to full 3-pixel column groups from the complete 4bpp
-    // framebuffer eliminates all 0x2E readbacks and replaces per-row 0x2B/0x2C overhead
-    // with ping-pong async APBH DMA streaming.
-    uint32_t col_start = x_start / 3u;
-    uint32_t col_end = x_end / 3u;
-    uint32_t ax0 = col_start * 3u;
-    uint32_t row_bytes = (col_end - col_start + 1u) * 3u;
-    uint32_t ystart = y_start + SCREEN_START_Y;
-    uint32_t yend = y_end + SCREEN_START_Y;
-    if (row_bytes > (sizeof(lineBuffers[0]) - 1u)) {
-        return;
-    }
+    // 0x2A/0x2B/0x2C window. For n <= 255, (171 * n) >> 9 equals n / 3 exactly.
+    constexpr uint32_t kLimit = sizeof(lineBuffers[0]) - 1u;
+    static_assert(SCREEN_WIDTH == 256u && SCREEN_HEIGHT == 127u, "framebuffer geometry");
+    static_assert(kLimit >= 258u && kLimit < 65536u, "row buffer fits one full row");
+    static_assert(SCREEN_START_Y + SCREEN_HEIGHT <= 256u, "byte-valued ST7586S row index");
 
-    uint32_t x_limit = ax0 + row_bytes;
-    uint32_t pad_bytes = 0u;
-    if (x_limit > SCREEN_WIDTH) {
-        pad_bytes = x_limit - SCREEN_WIDTH;
-        x_limit = SCREEN_WIDTH;
+    const uint32_t left = (171u * x_start) >> 9;
+    const uint32_t right = (171u * x_end) >> 9;
+    const uint32_t begin = 3u * left;
+    const uint32_t row_bytes = 3u * (right - left + 1u);
+    const uint32_t edge = begin + row_bytes;
+    const uint32_t stop = (edge < SCREEN_WIDTH) ? edge : SCREEN_WIDTH;
+
+    void (*expand)(const uint8_t *, unsigned, unsigned, uint8_t *) = flint::display::lcd_expand;
+    if ((stop - begin) >= 64u &&
+        (((begin | stop | reinterpret_cast<uintptr_t>(fb4bpp)) & 7u) == 0u)) {
+        expand = flint::display::lcd_expand_wide;
     }
 
     LCDIF_CMD8(0x2A);
-    LCDIF_DAT32(BigEnd16(col_start) | (BigEnd16(col_end) << 16));
+    LCDIF_DAT32((left << 8) | (right << 24));
     LCDIF_CMD8(0x2B);
-    LCDIF_DAT32(BigEnd16(ystart) | (BigEnd16(yend) << 16));
+    LCDIF_DAT32(((y_start + SCREEN_START_Y) << 8) | ((y_end + SCREEN_START_Y) << 24));
     LCDIF_CMD8(0x2C);
 
-    LcdifDisplayThrottle display_throttle(yend - ystart + 1u);
-    uint32_t cur = 0u;
+    LcdifDisplayThrottle display_throttle(y_end - y_start + 1u);
+    uint8_t *const first = lineBuffers[0];
+    uint8_t *const second = lineBuffers[1];
+    uint8_t *cur = first;
     bool dma_inflight = false;
-    lineBuffers[0][sizeof(lineBuffers[0]) - 1u] = 0x5Au;
-    lineBuffers[1][sizeof(lineBuffers[1]) - 1u] = 0x5Au;
+    first[kLimit] = 0x5Au;
+    second[kLimit] = 0x5Au;
 
-    for (uint32_t row = y_start; row <= y_end; row++) {
-        const uint8_t *src_row = fb4bpp + (row * 128u);
-        uint8_t *dst = lineBuffers[cur];
-        uint32_t x = ax0;
-
-        if ((x < x_limit) && ((x & 1u) != 0u)) {
-            *dst++ = kNibTo8[src_row[x >> 1] & 0x0Fu];
-            x++;
+    uint32_t n = 0u;
+    for (uint32_t row = y_start; row <= y_end; ++row) {
+        expand(fb4bpp + (row * 128u), begin, stop, cur + n);
+        n += row_bytes;
+        if (edge > SCREEN_WIDTH) {
+            cur[n - 2u] = 0xFFu;
+            cur[n - 1u] = 0xFFu;
         }
-        if ((reinterpret_cast<uintptr_t>(dst) & 3u) == 0u) {
-            uint32_t *dst32 = reinterpret_cast<uint32_t *>(dst);
-            const uint8_t *src = &src_row[x >> 1];
-            while ((x + 3u) < x_limit) {
-                uint32_t p01 = kByteTo2Pix[src[0]];
-                uint32_t p23 = kByteTo2Pix[src[1]];
-                *dst32++ = p01 | (p23 << 16);
-                src += 2;
-                x += 4u;
-            }
-            dst = reinterpret_cast<uint8_t *>(dst32);
-            while ((x + 1u) < x_limit) {
-                uint16_t pair = kByteTo2Pix[*src++];
-                dst[0] = static_cast<uint8_t>(pair);
-                dst[1] = static_cast<uint8_t>(pair >> 8);
-                dst += 2;
-                x += 2u;
-            }
-        } else {
-            const uint8_t *src = &src_row[x >> 1];
-            while ((x + 1u) < x_limit) {
-                uint16_t pair = kByteTo2Pix[*src++];
-                dst[0] = static_cast<uint8_t>(pair);
-                dst[1] = static_cast<uint8_t>(pair >> 8);
-                dst += 2;
-                x += 2u;
-            }
-        }
-        if (x < x_limit) {
-            *dst++ = kNibTo8[src_row[x >> 1] >> 4];
-        }
-        for (uint32_t p = 0u; p < pad_bytes; p++) {
-            *dst++ = 0xFFu;
-        }
-
-        if (dma_inflight) {
-            if (!LCDIF_WaitIdleFast()) {
-                // RecoverStall already counted the stall; just drop the frame.
+        if (row == y_end || (n + row_bytes) > kLimit) {
+            if (dma_inflight && !LCDIF_WaitIdleFast()) {
                 dma_inflight = false;
                 break;
             }
+            lcdif_bo_pace_if_needed(&display_throttle);
+            LCDIF_StartDAT_Async(cur, n);
+            dma_inflight = true;
+            n = 0u;
+            cur = (cur == first) ? second : first;
         }
-        lcdif_bo_pace_if_needed(&display_throttle);
-        LCDIF_StartDAT_Async(lineBuffers[cur], row_bytes);
-        dma_inflight = true;
-        cur ^= 1u;
     }
 
     if (dma_inflight) {
         (void)LCDIF_WaitIdleFast();
     }
 
-    if (lineBuffers[0][sizeof(lineBuffers[0]) - 1u] != 0x5Au ||
-        lineBuffers[1][sizeof(lineBuffers[1]) - 1u] != 0x5Au) {
+    if (first[kLimit] != 0x5Au || second[kLimit] != 0x5Au) {
         noteError();
         INFO("LineBuffer Error.\n");
     }
@@ -771,16 +683,39 @@ void Lcdif::setSleep(bool sleep) {
     }
 }
 
+void Lcdif::wakeFromPowerOff() {
+    // Power-off was vetoed after SLPIN: keep GRAM/contrast/mode and apply
+    // ST7586S pre-SLPOUT (>=120 ms) and conservative booster settle (500 ms).
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        vTaskDelay(pdMS_TO_TICKS(130));
+    } else {
+        portDelayms(130);
+    }
+    LCDIF_CMD8(0x11);
+    if (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    } else {
+        portDelayms(500);
+    }
+    LCDIF_CMD8(0x29);
+    sleeping = false;
+}
+
+static bool panel_fast_ok() {
+    if (!Power::isFastBootOk()) {
+        return false;
+    }
+    Power::noteBootLoad();
+    return Power::isFastBootOk();
+}
+
 void Lcdif::deviceInit() {
     DMAChainsInit();
     LCDIF_EnableDMAChannel(true);
     LCDIF_ResetDMAChannel();
     SetTiming();
 
-    portEnableIRQ(HW_IRQ_LCDIF_DMA, true);
     portEnableIRQ(HW_IRQ_LCDIF_ERROR, true);
-    reg::APBH_CTRL1::clr(reg::APBH_CTRL1_::CH0_CMDCMPLT_IRQ_EN::mask);
-    reg::APBH_CTRL1::set(reg::APBH_CTRL1_::CH0_CMDCMPLT_IRQ_EN::val(1));
 
     reg::LCDIF_CTRL1::clr(reg::LCDIF_CTRL1_::MODE86::mask |
                           reg::LCDIF_CTRL1_::LCD_CS_CTRL::mask);
@@ -795,28 +730,35 @@ void Lcdif::deviceInit() {
     reg::LCDIF_CTRL1::clr(reg::LCDIF_CTRL1_::FIRST_READ_DUMMY::mask);
     reg::LCDIF_CTRL1::set(reg::LCDIF_CTRL1_::FIRST_READ_DUMMY::val(1));
 
+    // ST7586S power-on reset: >10 us LOW pulse, then >120 ms HIGH before commands.
+    // Shorten OTP/booster waits only when the rail stays healthy under load.
+    const bool fast = panel_fast_ok();
     reg::LCDIF_CTRL1::clr(reg::LCDIF_CTRL1_::RESET::mask);
-    vTaskDelay(pdMS_TO_TICKS(120));
+    vTaskDelay(pdMS_TO_TICKS(2));
     reg::LCDIF_CTRL1::set(reg::LCDIF_CTRL1_::RESET::mask);
-
-    opaFinish = true;
+    vTaskDelay(pdMS_TO_TICKS(130));
 
     LCDIF_CMD8(0xD7); // Auto Load Set
     LCDIF_DAT8(0x9F);
     LCDIF_CMD8(0xE0); // EE Read/write mode
     LCDIF_DAT8(0x00); // Set read mode
 
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(fast ? 17u : 100u));
 
     LCDIF_CMD8(0xE3); // Read active
 
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay(pdMS_TO_TICKS(fast ? 27u : 100u));
 
     LCDIF_CMD8(0xE1); // Cancel control
 
     LCDIF_CMD8(0x11); // sleep out
 
-    vTaskDelay(pdMS_TO_TICKS(500));
+    if (fast) {
+        vTaskDelay(pdMS_TO_TICKS(40));
+        vTaskDelay(pdMS_TO_TICKS(panel_fast_ok() ? 44u : 461u));
+    } else {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
 
     LCDIF_CMD8(0x28); // Display off
 

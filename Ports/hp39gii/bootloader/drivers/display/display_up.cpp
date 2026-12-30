@@ -38,6 +38,7 @@ enum DispOpa {
     DISPOPA_SET_INDICATE,
     DISPOPA_SET_CONTRAST,
     DISPOPA_SET_SLEEP,
+    DISPOPA_POWER_OFF,
     DISPOPA_READ_VRAM
 };
 
@@ -203,12 +204,62 @@ void Display::setContrast(uint8_t contrast) {
 }
 
 bool Display::isSleeping() {
-    return Lcdif::isSleeping();
+    return panelAsleep || Lcdif::isSleeping();
+}
+
+void Display::reconcileSleep() {
+    const bool requested = sleepRequested;
+    if (requested == panelAsleep) {
+        return;
+    }
+    if (requested) {
+        Lcdif::setSleep(true);
+        panelAsleep = true;
+    } else {
+        Lcdif::wakeFromPowerOff();
+        panelAsleep = false;
+        uint32_t wakeInd = ind.indicator;
+        uint32_t wakeBat = ind.battery;
+        if ((ind.lastBattery != wakeBat) || (ind.lastIndicator != wakeInd)) {
+            Lcdif::setIndicate(static_cast<int>(wakeInd), static_cast<int>(wakeBat));
+            ind.lastBattery = wakeBat;
+            ind.lastIndicator = wakeInd;
+        }
+    }
+}
+
+void Display::powerOff() {
+    if (opaQueue == nullptr || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        return;
+    }
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_POWER_OFF;
+    sleepRequested = true;
+    if (xQueueSend(opaQueue, &opa, pdMS_TO_TICKS(15)) == pdTRUE) {
+        for (unsigned n = 0u; n < 40u && !panelAsleep; ++n) {
+            vTaskDelay(1);
+        }
+    }
+}
+
+void Display::cancelPowerOff() {
+    if (!sleepRequested) {
+        return;
+    }
+    sleepRequested = false;
+    if (opaQueue == nullptr || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
+        return;
+    }
+    DisplayOpaQueue_t opa{};
+    opa.opa = DISPOPA_POWER_OFF;
+    (void)xQueueSend(opaQueue, &opa, 0);
 }
 
 void Display::setSleep(bool sleep, bool block) {
+    sleepRequested = sleep;
     if (opaQueue == nullptr || xTaskGetSchedulerState() != taskSCHEDULER_RUNNING) {
         Lcdif::setSleep(sleep);
+        panelAsleep = sleep;
         return;
     }
     DisplayOpaQueue_t opa{};
@@ -401,13 +452,17 @@ void Display::task() {
     for (;;) {
         uint32_t curInd = ind.indicator;
         uint32_t curBat = ind.battery;
-        if (!Lcdif::isSleeping() && ((ind.lastBattery != curBat) || (ind.lastIndicator != curInd))) {
+        if (!panelAsleep && !sleepRequested && !Lcdif::isSleeping() &&
+            ((ind.lastBattery != curBat) || (ind.lastIndicator != curInd))) {
             Lcdif::setIndicate(static_cast<int>(curInd), static_cast<int>(curBat));
             ind.lastBattery = curBat;
             ind.lastIndicator = curInd;
         }
 
         if (xQueueReceive(opaQueue, &curOpa, portMAX_DELAY) == pdTRUE) {
+            if (panelAsleep && !sleepRequested) {
+                reconcileSleep();
+            }
             switch (curOpa.opa) {
             case DISPOPA_CLEAN:
                 Lcdif::clean();
@@ -554,10 +609,11 @@ void Display::task() {
                 break;
 
             case DISPOPA_SET_SLEEP: {
-                bool sleep = (curOpa.pars[0] != 0u);
+                const bool target = sleepRequested;
                 TaskHandle_t waiter = reinterpret_cast<TaskHandle_t>(curOpa.pars[1]);
-                Lcdif::setSleep(sleep);
-                if (!sleep) {
+                Lcdif::setSleep(target);
+                panelAsleep = target;
+                if (!target) {
                     uint32_t wakeInd = ind.indicator;
                     uint32_t wakeBat = ind.battery;
                     if ((ind.lastBattery != wakeBat) || (ind.lastIndicator != wakeInd)) {
@@ -570,6 +626,10 @@ void Display::task() {
                     xTaskNotifyGive(waiter);
                 }
             } break;
+
+            case DISPOPA_POWER_OFF:
+                reconcileSleep();
+                break;
 
             case DISPOPA_READ_VRAM: {
                 uint32_t x_start = curOpa.pars[0];
@@ -595,6 +655,6 @@ void Display::task() {
 }
 
 void Display::init() {
-    opaQueue = xQueueCreate(4, sizeof(DisplayOpaQueue_t));
+    opaQueue = xQueueCreate(8, sizeof(DisplayOpaQueue_t));
     Lcdif::deviceInit();
 }

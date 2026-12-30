@@ -66,6 +66,8 @@ uint32_t phase_us = 0u;
 uint32_t boot_clear = 0u;
 bool owned = false;
 bool clock_running = false;
+bool boot_failed = false;
+bool boot_suspect = false;
 uint32_t last_sec = UINT32_MAX;
 uint32_t last_progress_us = 0u;
 
@@ -157,6 +159,7 @@ void boot_step(uint32_t now) {
                 enter_phase(Phase::WaitCopy, now);
             }
         } else if (now - phase_us >= kRtcWriteUs) {
+            boot_failed = true;
             phase = Phase::Idle;
         }
         return;
@@ -168,6 +171,7 @@ void boot_step(uint32_t now) {
         // crystal settle have no deadline; write phases bail after 50 ms.
         if (phase != Phase::WaitCopy && phase != Phase::SettleXtal &&
             now - phase_us >= kRtcWriteUs) {
+            boot_failed = true;
             phase = Phase::Idle;
         }
         return;
@@ -176,6 +180,9 @@ void boot_step(uint32_t now) {
     const uint32_t p = reg::RTC_PERSISTENT0::rd();
     switch (phase) {
     case Phase::WaitCopy: {
+        if ((p & kOffPolicy) != 0u) {
+            boot_suspect = true;
+        }
         if (reg::RTC_CTRL::rd() & reg::RTC_CTRL_::WATCHDOGEN::mask) {
             reg::RTC_CTRL::clr(reg::RTC_CTRL_::WATCHDOGEN::mask);
         }
@@ -200,6 +207,7 @@ void boot_step(uint32_t now) {
             // Clear readback still shows bits; the deadline only bounds a
             // write that never lands, never a still-pending success.
             if (now - phase_us >= kRtcWriteUs) {
+                boot_failed = true;
                 phase = Phase::Idle;
             }
             break;
@@ -226,6 +234,7 @@ void boot_step(uint32_t now) {
         if ((p & reg::RTC_PERSISTENT0_::XTAL32KHZ_PWRUP::mask) != 0u) {
             enter_phase(Phase::SettleXtal, now);
         } else if (now - phase_us >= kRtcWriteUs) {
+            boot_failed = true;
             phase = Phase::Idle;
         }
         break;
@@ -249,8 +258,10 @@ void boot_step(uint32_t now) {
     case Phase::VerifyMux:
         // Verify the mux actually landed: 32 kHz source+pwrup set and no
         // policy/frequency bits pending. Never re-write on each poll.
-        if ((p & kMuxVerifyMask) == kMuxVerifyWant ||
-            now - phase_us >= kRtcWriteUs) {
+        if ((p & kMuxVerifyMask) == kMuxVerifyWant) {
+            phase = Phase::Idle;
+        } else if (now - phase_us >= kRtcWriteUs) {
+            boot_failed = true;
             phase = Phase::Idle;
         }
         break;
@@ -268,6 +279,9 @@ void Rtc::init() {
     boot_clear = 0u;
     owned = false;
     clock_running = false;
+    boot_failed = false;
+    boot_suspect = (!blocked() && (reg::RTC_STAT::rd() & kBusy) == 0u &&
+                    (reg::RTC_PERSISTENT0::rd() & kOffPolicy) != 0u);
     last_sec = UINT32_MAX;
     last_progress_us = 0u;
     service();
@@ -328,15 +342,31 @@ void Rtc::preparePowerOff(bool user) {
 
     const uint32_t ctrl = reg::RTC_CTRL::rd();
     if ((ctrl & kBlocked) == 0u) {
-        if (ctrl & reg::RTC_CTRL_::WATCHDOGEN::mask) {
-            reg::RTC_CTRL::clr(reg::RTC_CTRL_::WATCHDOGEN::mask);
+        constexpr uint32_t kCtrlClr = reg::RTC_CTRL_::WATCHDOGEN::mask |
+                                      reg::RTC_CTRL_::ALARM_IRQ_EN::mask |
+                                      reg::RTC_CTRL_::ALARM_IRQ::mask |
+                                      reg::RTC_CTRL_::ONEMSEC_IRQ_EN::mask |
+                                      reg::RTC_CTRL_::ONEMSEC_IRQ::mask;
+        if ((ctrl & kCtrlClr) != 0u) {
+            reg::RTC_CTRL::clr(ctrl & kCtrlClr);
         }
         const uint32_t stat = reg::RTC_STAT::rd();
+        // A failed boot transaction already timed out; do not force a copy
+        // over pending NEW_REGS or wait through the same deadline again.
+        if (boot_failed && (stat & kNew) != 0u) {
+            irq = rtc_irq_save();
+            owned = false;
+            rtc_irq_restore(irq);
+            return;
+        }
         const uint32_t budget = user ? kRtcWriteUs : kRtcCopyUs;
-        // A suspect or busy RTC gets one analog refresh on the user path;
-        // the emergency path keeps its short copy deadline.
+        const bool suspect = boot_suspect &&
+                             ((reg::RTC_PERSISTENT0::rd() & kOffPolicy) == 0u);
+        // A suspect, starting, failed, or busy RTC gets one analog refresh on
+        // the user path; the emergency path keeps its short copy deadline.
         const bool ok =
-            (user && (!clock_running || (stat & kBusy) != 0u))
+            (user && (suspect || boot_failed || phase != Phase::Idle ||
+                      !clock_running || (stat & kBusy) != 0u))
                 ? refresh_copy()
                 : ((stat & kBusy) == 0u || wait_stat(kBusy, budget));
         if (ok) {

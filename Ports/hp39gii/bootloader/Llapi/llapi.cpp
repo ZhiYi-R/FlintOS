@@ -722,9 +722,8 @@ void __attribute__((target("thumb"))) LLAPI_Task_thumb_entry() {
 
             case LL_SWI_PWR_RESET:
                 // Guest-initiated reboot: FTL sync, RTC wake-policy cleanup,
-                // then IRQs masked for the reset (fault/early resets keep the
-                // default user=false path via portBoardReset).
-                Board::reset(true);
+                // then IRQs masked for the reset (returns -1 if ON is still held).
+                *currentCall.pRet = static_cast<uint32_t>(Board::reset(true));
                 break;
 
             case LL_SWI_PWR_RESET_BL:

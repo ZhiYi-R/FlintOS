@@ -230,22 +230,14 @@ extern bool g_vm_inited;
 uint32_t *bootAddr;
 uint32_t *atagsAddr;
 bool isInterrupted = false;
-void __attribute__((target("arm"))) System(void *par) {
+static void __attribute__((target("thumb"), noinline)) system_boot_prep() {
     bootAddr = (uint32_t *)VM_ROM_BASE;
 
-    // vTaskDelay(pdMS_TO_TICKS(5000));
     INFO("Booting...\n");
-    // Display::clean();
-
-    // Display::fillBox(32, 32, 224, 64, 128);
     Display::flushArea(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, const_cast<uint8_t *>(logo), false);
-    // Display::putStr(64, 42, "System Booting...", 255, 128, 16);
 
     for (int i = 90; i <= 120; ++i)
         Display::fillBox(i - 2, 84, i, 92, 72);
-
-    // Display::putStr(64, 16 * 2, "System Booting...", 255, 32, 16);
-    // Display::putStr(64, 16 * 3, "Waiting for Flash GC...", 255, 32, 16);
 
     vTaskDelay(pdMS_TO_TICKS(100));
     uint32_t k;
@@ -285,20 +277,11 @@ void __attribute__((target("arm"))) System(void *par) {
         hid_bridge_enter_maintenance();
         Clk::slowEnable(false);
         Power::setMode(0);
-        // Display::clean();
-        // Display::putStr(0, 16 * 0, "========[Exist OS Loader]======", 0, 255, 16);
-        // Display::putStr(0, 16 * 1, "Could not find the System!", 0, 255, 16);
 
         Display::fillBox(FLINTOS_LOGO_X0, FLINTOS_LOGO_Y0, FLINTOS_LOGO_X1, FLINTOS_LOGO_Y1, 255);
         Display::fillBox(32, 32, 224, 64, 128);
         Display::fillBox(48, 80, 208, 96, 255);
         Display::putStr(54, 42, (char *)((int)isInterrupted ? " Boot  Interrupted  " : "No System Installed "), 255, 128, 16);
-
-        // Display::fillBox(0, 0, 255, 126, 255);
-
-        // Display::fillBox(103, 16, 153, 66, 32);
-
-        // Display::fillBox(128, 16, 153, 41, 128);
 
         for (int i = 16; i >= 0; --i) {
             Display::fillBox(115, 76, 141, 128, 255);
@@ -318,8 +301,6 @@ void __attribute__((target("arm"))) System(void *par) {
     Clk::setCPUDivider(CPU_DIVIDE_NORMAL);
     bootAddr += 4;
     atagsAddr = (uint32_t *)(VM_ROM_BASE + (4234 - 1984) * 2048);
-    // 1984 is the System page in options of Updater
-    //atagsAddr = (uint32_t *)(VM_ROM_BASE + 3000 * 2048);
 
     g_vm_status = VM_STATUS_RUNNING;
 
@@ -327,6 +308,11 @@ void __attribute__((target("arm"))) System(void *par) {
         Display::fillBox(i - 2, 84, i, 92, 72);
 
     vTaskPrioritySet(pDispTask, PRIORITY_DISPLAY_RUN);
+}
+
+void __attribute__((target("arm"))) System(void *par) {
+    (void)par;
+    system_boot_prep();
 
     __asm volatile("mrs r1,cpsr_all");
     __asm volatile("bic r1,r1,#0x1f");
@@ -487,9 +473,8 @@ static void __attribute__((target("thumb"))) battery_mon_step(bool verbose_log) 
         update_cpu_freq();
     }
 
-    bool has_5v = (reg::POWER_STS::B().VDD5V_GT_VDDIO != 0u) &&
-                  (reg::POWER_STS::B().VDD5V_FAULT == 0u);
-    if (!Power::isShuttingDown() && !has_5v && (batt_voltage >= 400u) && (batt_voltage < 880u)) {
+    bool on_5v = Power::hasExternal5V();
+    if (!Power::isShuttingDown() && !on_5v && (batt_voltage >= 400u) && (batt_voltage < 880u)) {
         low_batt_shutdown_streak++;
         if (low_batt_shutdown_streak >= 3u) {
             // Reset at threshold so a vetoed emergency cut does not retry on
@@ -667,7 +652,9 @@ void __attribute__((target("thumb"))) vMainThread_thumb_entry(void *pvParameters
                 update_cpu_freq();
                 VMResume();
             } else {
-                Power::powerOff();
+                // Emergency ON+F3 manual shutdown: allow bypassing FTL sync
+                // failure so a broken FTL cannot trap a hard power-off.
+                Power::forcePowerOff();
             }
         }
 
@@ -804,10 +791,7 @@ int __attribute__((target("thumb"))) capt_ON_Key(int ck, int cp) {
     }
 
     if ((ck == KEY_F6) && cp) { // [ON] + [F6]
-        // Display::clean();
-
-        // Ftl::sync();
-        portBoardReset();
+        (void)Board::reset(true);
         return 1;
     }
 

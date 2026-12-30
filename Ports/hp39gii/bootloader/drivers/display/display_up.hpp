@@ -18,6 +18,8 @@ public:
     static void flushArea4bpp(uint32_t x_start, uint32_t y_start, uint32_t x_end, uint32_t y_end, const uint8_t *fb4bpp, bool block);
     static void setContrast(uint8_t contrast);
     static void setSleep(bool sleep, bool block = true);
+    static void powerOff();
+    static void cancelPowerOff();
     static bool isSleeping();
     static void putChar(uint32_t x, uint32_t y, char c, uint8_t fg, uint8_t bg, uint8_t fontSize);
     static bool putStr(uint32_t x, uint32_t y, const char *s, uint8_t fg, uint8_t bg, uint8_t fontSize);
@@ -34,8 +36,11 @@ public:
 
 private:
     static void fillBoxBlock(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, uint8_t c);
+    static void reconcileSleep();
 
     static inline QueueHandle_t opaQueue = nullptr;
+    static inline volatile bool sleepRequested = false;
+    static inline volatile bool panelAsleep = false;
 
     struct IndicatorState {
         volatile uint32_t indicator;

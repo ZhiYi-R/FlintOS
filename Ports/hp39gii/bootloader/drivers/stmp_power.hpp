@@ -25,10 +25,12 @@ public:
     static void requestWakeFromStandby();
     static bool isInStandby();
     static bool powerOff();
+    static bool forcePowerOff();
     static bool emergencyPowerOff();
     static bool isShuttingDown();
     static void noteFirstSystemFrame();
     static void noteBootLoad();
+    static bool isFastBootOk();
     static bool canUnlockBoot();
     static bool needsDisplayThrottle();
 

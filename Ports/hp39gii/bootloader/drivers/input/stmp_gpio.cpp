@@ -193,6 +193,10 @@ bool Keyboard::isKeyDown(Keys_t key) {
     return key_matrix[col][row] != 0u;
 }
 
+bool Keyboard::isOnKeyPressed() {
+    return ((reg::PINCTRL_DIN0::rd() >> 14u) & 1u) != 0u;
+}
+
 bool Keyboard::isAnyKeyDown() {
     for (uint32_t y = 0u; y < 10u; y++) {
         for (uint32_t x = 0u; x < kCols; x++) {

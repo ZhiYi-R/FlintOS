@@ -17,6 +17,8 @@ volatile uint32_t vm_key_fifo_head = 0u;
 volatile uint32_t vm_key_fifo_tail = 0u;
 volatile bool g_on_combo_active = false;
 volatile uint32_t g_key_press_seq = 0u;
+uint8_t g_power_chord = 0u;
+uint8_t g_chord_released = 0u;
 
 void vm_key_fifo_push(uint32_t kval) {
     taskENTER_CRITICAL();
@@ -103,13 +105,20 @@ static void key_process_event(uint32_t kval) {
             g_on_combo_active = true;
             state = 2;
             capt_ck = static_cast<int>(ck);
-            capt_ON_Key(capt_ck, 1);
+            if (ck == KEY_F6 || ck == KEY_F3) {
+                g_power_chord = static_cast<uint8_t>(ck);
+                g_chord_released = 0u;
+            } else {
+                capt_ON_Key(capt_ck, 1);
+            }
         }
         break;
 
     case 2:
         if (cp == 0u) {
-            capt_ON_Key(capt_ck, 0);
+            if (capt_ck != KEY_F6 && capt_ck != KEY_F3) {
+                capt_ON_Key(capt_ck, 0);
+            }
             capt_ck = 0;
             g_on_combo_active = false;
             state = 0;
@@ -135,6 +144,21 @@ extern "C" void key_task(void) {
             uint8_t press = Keyboard::isKeyDown(k) ? 1u : 0u;
             uint32_t kval = (static_cast<uint32_t>(press) << 16) | (static_cast<uint32_t>(k) & 0xFFFFu);
             key_process_event(kval);
+        }
+
+        // Wait for clean release before acting on power/reset chords:
+        // 150 ms for ON+F3 shutdown (dome bounce), 20 ms for ON+F6 reboot.
+        if (g_power_chord != 0u) {
+            const bool reboot = (g_power_chord == KEY_F6);
+            const uint8_t need = reboot ? 2u : 15u;
+            if (Keyboard::isOnKeyPressed() ||
+                Keyboard::isKeyDown(static_cast<Keys_t>(g_power_chord))) {
+                g_chord_released = 0u;
+            } else if (++g_chord_released >= need) {
+                const int chord = static_cast<int>(g_power_chord);
+                g_power_chord = 0u;
+                capt_ON_Key(chord, 1);
+            }
         }
     }
 }

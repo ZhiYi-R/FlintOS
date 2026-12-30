@@ -20,6 +20,7 @@ public:
     static void clean();
     static void setContrast(uint8_t contrast);
     static void setSleep(bool sleep);
+    static void wakeFromPowerOff();
     static bool isSleeping();
     // LCD error accounting: bumped by the ISR, stall recovery, and frame
     // validation so callers can tell a clean flush from a recovered hang.
@@ -28,7 +29,6 @@ public:
 
 private:
     static inline uint64_t LCDIFFreq = 0;
-    static inline volatile bool opaFinish = false;
     static inline volatile uint32_t errCnt = 0;
     static inline volatile bool sleeping = false;
     static inline int save_bat = 0;

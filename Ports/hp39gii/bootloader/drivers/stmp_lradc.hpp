@@ -11,4 +11,5 @@ public:
     static void init();
     static void enable(bool enable, uint32_t ch);
     static uint32_t convCh(uint32_t ch, uint32_t samples);
+    static bool isVbusLow();
 };
