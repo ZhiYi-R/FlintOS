@@ -3,6 +3,9 @@
 
 from datetime import datetime, timezone
 import os
+import shutil
+import subprocess
+import sys
 
 Import("host_env", "BUILD_DIR", "BUILD_STAMP", "UV_BIN")
 
@@ -30,21 +33,38 @@ CJK_UI_SOURCES = [
 ]
 
 
+def _run_cjk_gen(target, source, env):
+    uv = UV_BIN or shutil.which("uv")
+    if not uv:
+        print(
+            "error: required tool not found (uv). Install uv (https://docs.astral.sh/uv/) "
+            "or add it to PATH (needed for CJK glyph generation).",
+            file=sys.stderr,
+        )
+        return 1
+    cmd = [
+        uv,
+        "run",
+        "-q",
+        "--project",
+        Dir("#/Scripts").abspath,
+        "python",
+        source[0].abspath,
+    ]
+    for src in source[1:]:
+        cmd.extend(["--source", src.abspath])
+    cmd.extend(["--write", target[0].abspath])
+    return subprocess.call(cmd, env=env["ENV"])
+
+
 def make_cjk_header(env, target_path, extra_sources=None):
     sources = [File("#/Scripts/gen_cjk_font.py")] + list(CJK_UI_SOURCES)
     if extra_sources:
         sources.extend(extra_sources)
-    cjk_src_flags = " ".join(
-        f'--source "${{SOURCES[{i + 1}]}}"' for i in range(len(sources) - 1)
-    )
     return env.Command(
         target=target_path,
         source=sources,
-        action=Action(
-            f'"{UV_BIN}" run -q --project "{Dir("#/Scripts").abspath}" python '
-            f'"${{SOURCES[0]}}" {cjk_src_flags} --write "$TARGET"',
-            "  [GEN]     $TARGET",
-        ),
+        action=Action(_run_cjk_gen, "  [GEN]     $TARGET"),
     )[0]
 
 

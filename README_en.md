@@ -139,6 +139,8 @@ build/compile_commands.json                           # clangd compilation datab
 build/sdl2/flintos-sdl2                               # optional desktop SDL2 binary
 build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp compact preview
 build/sdl2-prime/flintos-sdl2                         # 320×240 RGB565 touch preview
+build/manual/FlintOS-Operation-Manual.pdf             # optional Chinese Operation Manual PDF (`scons manual`)
+build/manual/FlintOS-Function-Manual.pdf              # optional Chinese Function Manual PDF (`scons manual`)
 ```
 
 Build and run the desktop SDL2 port; requires SDL2 development headers:

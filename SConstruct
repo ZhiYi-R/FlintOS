@@ -6,6 +6,7 @@ Common usage:
     scons -j$(nproc)                          # Build build/<port>/ FlintOS-<port>* + host tools
     scons -j$(nproc) port=hp39gii             # Select target port explicitly
     scons -j$(nproc) check                    # Run all build-time & host regression checks
+    scons -j$(nproc) manual                   # Build Chinese PDF manuals under build/manual/
     scons host-tests                          # Build & run native host regression tests
     scons edb_flash_loader                    # Flash FlintOS-hp39gii-OSLoader.sb via edb
     scons edb_flash_sys                       # Flash FlintOS-hp39gii.sys via edb
@@ -79,6 +80,9 @@ Targets / Aliases:
   sbtools-host          Build native elftosb and sbloader
   edb-host              Build native edb flashing utility
   sdl2                  Build optional native desktop SDL2 port (build/sdl2/flintos-sdl2)
+  manual                Build Chinese PDF manuals (build/manual/FlintOS-Operation-Manual.pdf, FlintOS-Function-Manual.pdf)
+  manual-operation      Build Chinese Operation Manual PDF only
+  manual-function       Build Chinese Function Manual PDF only
   flash                 Download FlintOS-hp39gii-OSLoader.sb to RAM via sbloader (HID recovery mode)
   edb_flash_loader      [Legacy EDB] Flash FlintOS-hp39gii-OSLoader.sb to NAND page 1408 (FHID v2 devices use FlintOS Manager)
   edb_flash_sys         [Legacy EDB] Flash FlintOS-hp39gii.sys to NAND page 1984 (FHID v2 devices use FlintOS Manager)
@@ -194,10 +198,7 @@ host_env = Environment(
 configure_pretty_output(host_env)
 
 PYTHON3 = sys.executable
-UV_BIN = find_required_tool(
-    ["uv"],
-    "Install uv (https://docs.astral.sh/uv/) or add it to PATH (needed for CJK glyph generation).",
-)
+UV_BIN = shutil.which("uv")
 
 # Export shared build context to SConscripts
 Export(
@@ -238,6 +239,7 @@ if not os.path.isfile(os.path.join(ROOT_DIR, port_sconscript)):
     Exit(1)
 port_out = SConscript(port_sconscript)
 SConscript("Ports/sdl2/SConscript")
+SConscript("Docs/manual/SConscript")
 test_out = SConscript("Tests/host/SConscript")
 
 # ---------------------------------------------------------------------------

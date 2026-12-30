@@ -139,6 +139,8 @@ build/compile_commands.json                           # clangd 编译数据库
 build/sdl2/flintos-sdl2                               # 可选桌面 SDL2 产物
 build/sdl2-compact/flintos-sdl2                       # 131×64 1bpp 紧凑预览
 build/sdl2-prime/flintos-sdl2                         # 320×240 RGB565 触控预览
+build/manual/FlintOS-Operation-Manual.pdf             # 可选中文操作手册 PDF（scons manual）
+build/manual/FlintOS-Function-Manual.pdf              # 可选中文函数手册 PDF（scons manual）
 ```
 
 构建并运行桌面 SDL2 目标，需先安装 SDL2 开发包：

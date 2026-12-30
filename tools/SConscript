@@ -1,6 +1,7 @@
 # -*- mode: python; coding: utf-8 -*-
 """Native host packing and flashing tools: elftosb, sbloader, edb."""
 
+import shutil
 import subprocess
 import sys
 
@@ -14,6 +15,8 @@ if IS_WINDOWS:
     Alias("edb-host", [edb])
 else:
     def has_pkg(pkg):
+        if not shutil.which("pkg-config"):
+            return False
         return subprocess.call(["pkg-config", "--exists", pkg]) == 0
 
     def _missing_pkg_action(pkg_desc):

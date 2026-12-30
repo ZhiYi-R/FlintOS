@@ -1,0 +1,169 @@
+# -*- mode: python; coding: utf-8 -*-
+"""Optional Chinese PDF manuals built via XeLaTeX (`scons manual`)."""
+
+import os
+import shutil
+import subprocess
+import sys
+
+Import("host_env", "BUILD_DIR", "BUILD_STAMP", "VERBOSE", "glob_sources")
+
+MANUAL_SRC_DIR = Dir("#/Docs/manual").abspath
+MANUAL_OUT_DIR = f"{BUILD_DIR}/manual"
+MANUAL_GEN_DIR = f"{MANUAL_OUT_DIR}/gen"
+VERSION_TEX_NAME = "flint-manual-version.tex"
+
+
+def _tex_escape(text):
+    replacements = {
+        "\\": r"\textbackslash{}",
+        "{": r"\{",
+        "}": r"\}",
+        "#": r"\#",
+        "$": r"\$",
+        "%": r"\%",
+        "&": r"\&",
+        "_": r"\_",
+        "~": r"\textasciitilde{}",
+        "^": r"\textasciicircum{}",
+    }
+    return "".join(replacements.get(ch, ch) for ch in text)
+
+
+def _write_manual_version(target, source, env):
+    stamp = str(source[0].get_text_contents()).strip() or "Development build"
+    escaped = _tex_escape(stamp)
+    os.makedirs(os.path.dirname(target[0].abspath), exist_ok=True)
+    with open(target[0].abspath, "w", encoding="utf-8") as f:
+        f.write(f"\\renewcommand{{\\flintmanualversion}}{{\\texttt{{{escaped}}}}}\n")
+    return 0
+
+
+manual_env = host_env.Clone()
+for var in (
+    "FONTCONFIG_FILE",
+    "FONTCONFIG_PATH",
+    "OSFONTDIR",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
+    "TEXMFHOME",
+    "TEXMFVAR",
+    "TEXMFCACHE",
+    "TEXINPUTS",
+    "LANG",
+    "LC_ALL",
+    "SOURCE_DATE_EPOCH",
+):
+    if var in os.environ:
+        manual_env["ENV"][var] = os.environ[var]
+
+version_tex = manual_env.Command(
+    target=f"#/{MANUAL_GEN_DIR}/{VERSION_TEX_NAME}",
+    source=[Value(BUILD_STAMP)],
+    action=Action(_write_manual_version, "  [GEN]     $TARGET"),
+)[0]
+
+
+def _make_pdf_action(tex_name, work_subdir):
+    stem = os.path.splitext(tex_name)[0]
+    work_dir = Dir(f"#/{MANUAL_OUT_DIR}/{work_subdir}").abspath
+    gen_dir = Dir(f"#/{MANUAL_GEN_DIR}").abspath
+
+    def _build_pdf(target, source, env):
+        latexmk = shutil.which("latexmk")
+        xelatex = shutil.which("xelatex")
+        if not latexmk or not xelatex:
+            missing = [name for name, path in (("latexmk", latexmk), ("xelatex", xelatex)) if not path]
+            print(
+                f"error: required TeX tool(s) not found ({', '.join(missing)}). "
+                "Install TeX Live with xelatex, latexmk, and xeCJK to build manuals.",
+                file=sys.stderr,
+            )
+            return 1
+
+        os.makedirs(work_dir, exist_ok=True)
+        os.makedirs(os.path.dirname(target[0].abspath), exist_ok=True)
+
+        run_env = dict(env["ENV"])
+        existing_texinputs = run_env.get("TEXINPUTS", "")
+        if existing_texinputs and not existing_texinputs.endswith(os.pathsep):
+            existing_texinputs += os.pathsep
+        run_env["TEXINPUTS"] = f"{gen_dir}{os.pathsep}{MANUAL_SRC_DIR}{os.pathsep}{existing_texinputs}"
+
+        cmd = [
+            latexmk,
+            "-xelatex",
+            "-g",
+            "-interaction=nonstopmode",
+            "-halt-on-error",
+            "-file-line-error",
+            f"-outdir={work_dir}",
+            tex_name,
+        ]
+        if VERBOSE:
+            rc = subprocess.call(cmd, cwd=MANUAL_SRC_DIR, env=run_env)
+        else:
+            proc = subprocess.run(
+                cmd,
+                cwd=MANUAL_SRC_DIR,
+                env=run_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+            )
+            rc = proc.returncode
+            if rc != 0:
+                sys.stderr.write(proc.stdout)
+        if rc != 0:
+            return rc
+
+        built_pdf = os.path.join(work_dir, f"{stem}.pdf")
+        shutil.copyfile(built_pdf, target[0].abspath)
+        return 0
+
+    return Action(_build_pdf, "  [PDF]     $TARGET")
+
+
+op_chapters = [
+    File(f"#/{p}")
+    for p in glob_sources("Docs/manual/chapters", exts=(".tex",))
+    if os.path.basename(p).startswith("op_")
+]
+fn_chapters = [
+    File(f"#/{p}")
+    for p in glob_sources("Docs/manual/chapters", exts=(".tex",))
+    if os.path.basename(p).startswith("fn_")
+]
+manual_images = [File(f"#/{p}") for p in glob_sources("Docs/Images", exts=(".png",))]
+
+op_pdf = manual_env.Command(
+    target=f"#/{MANUAL_OUT_DIR}/FlintOS-Operation-Manual.pdf",
+    source=[
+        File("#/Docs/manual/operation-manual.tex"),
+        File("#/Docs/manual/flintos-manual.sty"),
+        version_tex,
+    ]
+    + op_chapters
+    + manual_images,
+    action=_make_pdf_action("operation-manual.tex", "work-operation"),
+)[0]
+
+fn_pdf = manual_env.Command(
+    target=f"#/{MANUAL_OUT_DIR}/FlintOS-Function-Manual.pdf",
+    source=[
+        File("#/Docs/manual/function-manual.tex"),
+        File("#/Docs/manual/flintos-manual.sty"),
+        version_tex,
+    ]
+    + fn_chapters,
+    action=_make_pdf_action("function-manual.tex", "work-function"),
+)[0]
+
+Clean(op_pdf, Dir(f"#/{MANUAL_OUT_DIR}/work-operation"))
+Clean(fn_pdf, Dir(f"#/{MANUAL_OUT_DIR}/work-function"))
+
+Alias("manual-operation", op_pdf)
+Alias("manual-function", fn_pdf)
+Alias("manual", [op_pdf, fn_pdf])
