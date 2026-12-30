@@ -415,13 +415,31 @@ static void test_desktop_navigation() {
     assert(sys.should_auto_start_calc(false));
     assert(!sys.should_auto_start_calc(true));
 
-    // Move across 3x2 grid and launch Calc / Surface / pages
+    // Move across 4x2 EE CAS grid and launch Apps / Files
     auto r = sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
     assert(r.dirty == kDirtyContent && sys.home_sel() == 1);
-    r = sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));
-    assert(r.dirty == kDirtyContent && sys.home_sel() == 4);
     r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
-    assert(r.dirty == kDirtyFull && r.clear_modifiers && sys.page() == Page::Sys);
+    assert(r.effect == SideEffect::LaunchSurface3D && r.clear_modifiers);
+
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
+    assert(r.dirty == kDirtyContent && sys.home_sel() == 2);
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
+    assert(r.effect == SideEffect::LaunchEe);
+
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
+    assert(r.dirty == kDirtyContent && sys.home_sel() == 3);
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
+    assert(r.effect == SideEffect::LaunchSolver);
+
+    // Move down to row 1: 3 -> 7 (Files)
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));
+    assert(r.dirty == kDirtyContent && sys.home_sel() == 7);
+    r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
+    assert(r.dirty == kDirtyFull && r.clear_modifiers && sys.page() == Page::Files);
+
+    // Direct page switch to Sys & Back toggle
+    r = sys.dispatch(SysCommand::switch_page(Page::Sys));
+    assert(r.dirty == kDirtyFull && sys.page() == Page::Sys);
     assert(sys.sys_disk_valid() && sys.sys_disk_total_kb() == 10240U);
 
     // Back toggles Apps <-> last_desktop_page
@@ -431,17 +449,27 @@ static void test_desktop_navigation() {
     r = sys.dispatch(SysCommand::simple(SysCmdKind::Back));
     assert(r.dirty == kDirtyFull && sys.page() == Page::Sys);
 
-    // GoHome resets focus to 0
+    // GoHome resets focus to 0 (Calc)
     r = sys.dispatch(SysCommand::simple(SysCmdKind::GoHome));
     assert(r.dirty == kDirtyFull && sys.page() == Page::Apps && sys.home_sel() == 0);
     r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
     assert(r.effect == SideEffect::LaunchCalc);
 
-    // Surface launch at home_sel == 3
+    // Row 1 apps: Matrix(4), Prob(5), Ref(6)
     sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));
-    assert(sys.home_sel() == 3);
-    r = sys.dispatch(SysCommand::simple(SysCmdKind::Activate));
-    assert(r.effect == SideEffect::LaunchSurface3D);
+    assert(sys.home_sel() == 4);
+    assert(sys.dispatch(SysCommand::simple(SysCmdKind::Activate)).effect == SideEffect::LaunchMatrix);
+    sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
+    assert(sys.home_sel() == 5);
+    assert(sys.dispatch(SysCommand::simple(SysCmdKind::Activate)).effect == SideEffect::LaunchProb);
+    sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
+    assert(sys.home_sel() == 6);
+    assert(sys.dispatch(SysCommand::simple(SysCmdKind::Activate)).effect == SideEffect::LaunchRef);
+
+    // Direct LaunchApp command
+    r = sys.dispatch(SysCommand::launch_app(flint::services::handoff::AppId::Ee));
+    assert(r.effect == SideEffect::LaunchEe && r.clear_modifiers);
+
     sys.on_return_from_surface();
     assert(sys.home_sel() == 0);
 

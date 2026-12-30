@@ -120,11 +120,21 @@ test_system_state = build_host_test(
         "Tests/host/test_system_state.cpp",
         "Core/system/SystemState.cpp",
         "Core/services/SystemConfig.cpp",
+        "Core/services/AppHandoff.cpp",
     ],
     [Dir("#/Tests/host/system_pal")]
     + list(core_info["cpppath"])
     + [Dir(f"#/{core_info['gen_dir']}")],
     extra_deps=[core_info["timestamp_h"], core_info["build_stamp_h"]],
+)
+
+test_ui_widgets = build_host_test(
+    "test_ui_widgets",
+    [
+        "Tests/host/test_ui_widgets.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
 )
 
 test_surface_state = build_host_test(
@@ -196,6 +206,7 @@ all_test_bins = [
     test_sys_plot,
     test_turbo_governor,
     test_system_state,
+    test_ui_widgets,
     test_surface_state,
     test_calc_state,
     test_flint_hid,

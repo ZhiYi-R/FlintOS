@@ -15,6 +15,7 @@
 
 #include "input/InputHelpers.hpp"
 #include "system/SystemState.hpp"
+#include "services/AppHandoff.hpp"
 #include "services/RemoteCalc.hpp"
 #include "system/UiClock.hpp"
 #include "UICore.h"
@@ -148,22 +149,10 @@ static void refreshIndicator(void) {
     }
 }
 
+static void runAppLoop(SideEffect first);
+
 static void launchCalc(void) {
-    /* Release file buffers before allocating Calc and always return to Apps. */
-    g_sys.prepare_launch_calc();
-    clearDesktopModifiers();
-    drainKeyFifo();
-    int ret = RunNativeCalc(uidisp);
-    if (flint::pal::power::should_quit()) {
-        return;
-    }
-    drainKeyFifo();
-    clearDesktopModifiers();
-    if (ret == CALC_EXIT_SHUTDOWN) {
-        performShutdown();
-        return;
-    }
-    renderFullUI();
+    runAppLoop(SideEffect::LaunchCalc);
 }
 
 // Emergency OOM & Crash Screens
@@ -471,100 +460,109 @@ static void drawSoftkeyBar(void) {
     uidisp->endFrame();
 }
 
-// Page 0: Apps Launcher
+// Page 0: Apps Launcher (2x4 EE CAS Grid)
 
-static void drawMicroIcon(int cx, int cy, int tile_idx, uint8_t col) {
-    /* Draw 14x11 app icon centered at (cx, cy) */
-    int x = cx - 7;
-    int y = cy - 5;
-    switch (tile_idx) {
-    case 1: /* Folder (Files) */
-        uidisp->draw_rect(x, y, 6, 3, col, col);
-        uidisp->draw_round_rect(x, y + 2, 14, 9, col, -1);
+static void drawAppIcon(int cx, int cy, int app_idx, uint8_t fg, uint8_t sub_col) {
+    const int x = cx - 7;
+    const int y = cy - 5;
+    switch (app_idx) {
+    case 0: { /* Calc: sine wave */
+        static constexpr int8_t kW[9] = {0, -4, -5, -3, 0, 3, 5, 4, 0};
+        uidisp->draw_hline(x, x + 14, cy, sub_col);
+        for (int i = 0; i < 8; ++i) {
+            uidisp->draw_line(static_cast<uint32_t>(x + i * 2), static_cast<uint32_t>(cy + kW[i]),
+                              static_cast<uint32_t>(x + (i + 1) * 2), static_cast<uint32_t>(cy + kW[i + 1]), fg);
+        }
         break;
-    case 2: /* Terminal >_ (Term) */
-        uidisp->draw_round_rect(x, y, 14, 11, col, -1);
-        uidisp->draw_point(static_cast<uint32_t>(x + 3), static_cast<uint32_t>(y + 3), col);
-        uidisp->draw_point(static_cast<uint32_t>(x + 4), static_cast<uint32_t>(y + 4), col);
-        uidisp->draw_point(static_cast<uint32_t>(x + 5), static_cast<uint32_t>(y + 5), col);
-        uidisp->draw_point(static_cast<uint32_t>(x + 4), static_cast<uint32_t>(y + 6), col);
-        uidisp->draw_point(static_cast<uint32_t>(x + 3), static_cast<uint32_t>(y + 7), col);
-        uidisp->draw_hline(x + 7, x + 10, y + 7, col);
+    }
+    case 1: /* 3D Plot: wireframe diamond */
+        uidisp->draw_line(static_cast<uint32_t>(cx), static_cast<uint32_t>(y),
+                          static_cast<uint32_t>(cx + 7), static_cast<uint32_t>(cy), fg);
+        uidisp->draw_line(static_cast<uint32_t>(cx + 7), static_cast<uint32_t>(cy),
+                          static_cast<uint32_t>(cx), static_cast<uint32_t>(y + 10), fg);
+        uidisp->draw_line(static_cast<uint32_t>(cx), static_cast<uint32_t>(y + 10),
+                          static_cast<uint32_t>(cx - 7), static_cast<uint32_t>(cy), fg);
+        uidisp->draw_line(static_cast<uint32_t>(cx - 7), static_cast<uint32_t>(cy),
+                          static_cast<uint32_t>(cx), static_cast<uint32_t>(y), fg);
+        uidisp->draw_line(static_cast<uint32_t>(cx - 4), static_cast<uint32_t>(cy - 2),
+                          static_cast<uint32_t>(cx + 4), static_cast<uint32_t>(cy + 2), sub_col);
+        uidisp->draw_line(static_cast<uint32_t>(cx - 4), static_cast<uint32_t>(cy + 2),
+                          static_cast<uint32_t>(cx + 4), static_cast<uint32_t>(cy - 2), sub_col);
         break;
-    case 3: /* System Monitor Bars (Sys) */
-        uidisp->draw_round_rect(x, y, 14, 11, col, -1);
-        uidisp->draw_rect(x + 3, y + 6, 2, 3, -1, col);
-        uidisp->draw_rect(x + 6, y + 4, 2, 5, -1, col);
-        uidisp->draw_rect(x + 9, y + 2, 2, 7, -1, col);
+    case 2: /* EE Lab: resistor zig-zag */
+        uidisp->draw_hline(x, x + 2, cy, fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 2), static_cast<uint32_t>(cy),
+                          static_cast<uint32_t>(x + 4), static_cast<uint32_t>(cy - 4), fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 4), static_cast<uint32_t>(cy - 4),
+                          static_cast<uint32_t>(x + 6), static_cast<uint32_t>(cy + 4), fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 6), static_cast<uint32_t>(cy + 4),
+                          static_cast<uint32_t>(x + 9), static_cast<uint32_t>(cy - 4), fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 9), static_cast<uint32_t>(cy - 4),
+                          static_cast<uint32_t>(x + 11), static_cast<uint32_t>(cy + 4), fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 11), static_cast<uint32_t>(cy + 4),
+                          static_cast<uint32_t>(x + 12), static_cast<uint32_t>(cy), fg);
+        uidisp->draw_hline(x + 12, x + 14, cy, fg);
         break;
-    case 4: /* Settings sliders (Set) */
-        uidisp->draw_hline(x, x + 13, y + 3, col);
-        uidisp->draw_rect(x + 3, y + 1, 3, 5, -1, col);
-        uidisp->draw_hline(x, x + 13, y + 8, col);
-        uidisp->draw_rect(x + 8, y + 6, 3, 5, -1, col);
+    case 3: /* Solver: curve crossing axis with root mark */
+        uidisp->draw_hline(x, x + 14, cy + 1, sub_col);
+        uidisp->draw_line(static_cast<uint32_t>(x + 1), static_cast<uint32_t>(y + 9),
+                          static_cast<uint32_t>(x + 7), static_cast<uint32_t>(cy + 1), fg);
+        uidisp->draw_line(static_cast<uint32_t>(x + 7), static_cast<uint32_t>(cy + 1),
+                          static_cast<uint32_t>(x + 13), static_cast<uint32_t>(y + 1), fg);
+        uidisp->draw_rect(x + 6, cy, 3, 3, fg, fg);
+        break;
+    case 4: /* Matrix: [ 2x2 ] */
+        uidisp->draw_vline(x + 1, y, y + 10, fg);
+        uidisp->draw_hline(x + 1, x + 3, y, fg);
+        uidisp->draw_hline(x + 1, x + 3, y + 10, fg);
+        uidisp->draw_vline(x + 13, y, y + 10, fg);
+        uidisp->draw_hline(x + 11, x + 13, y, fg);
+        uidisp->draw_hline(x + 11, x + 13, y + 10, fg);
+        uidisp->draw_rect(x + 5, y + 2, 2, 2, fg, fg);
+        uidisp->draw_rect(x + 9, y + 2, 2, 2, fg, fg);
+        uidisp->draw_rect(x + 5, y + 6, 2, 2, fg, fg);
+        uidisp->draw_rect(x + 9, y + 6, 2, 2, fg, fg);
+        break;
+    case 5: { /* Prob: bell curve */
+        static constexpr int8_t kBell[9] = {4, 4, 2, -2, -5, -2, 2, 4, 4};
+        uidisp->draw_hline(x, x + 14, cy + 4, sub_col);
+        for (int i = 0; i < 8; ++i) {
+            uidisp->draw_line(static_cast<uint32_t>(x + i * 2), static_cast<uint32_t>(cy + kBell[i]),
+                              static_cast<uint32_t>(x + (i + 1) * 2), static_cast<uint32_t>(cy + kBell[i + 1]), fg);
+        }
+        break;
+    }
+    case 6: /* Ref: ruler & ticks */
+        uidisp->draw_round_rect(x, y + 2, 15, 7, fg, -1);
+        uidisp->draw_vline(x + 3, y + 2, y + 5, fg);
+        uidisp->draw_vline(x + 7, y + 2, y + 6, fg);
+        uidisp->draw_vline(x + 11, y + 2, y + 5, fg);
+        break;
+    case 7: /* Files: folder */
+        uidisp->draw_rect(x, y, 6, 3, fg, fg);
+        uidisp->draw_round_rect(x, y + 2, 14, 9, fg, -1);
         break;
     default:
         break;
     }
 }
 
-static void drawAppTile(int y, bool surface) {
-    const bool selected = g_sys.home_sel() == (surface ? 3 : 0);
-    const uint8_t fg = selected ? UI_COL_WHITE : UI_COL_INK;
-    uidisp->draw_round_rect(6, y, 120, 40, selected ? UI_COL_INK : UI_COL_BORDER,
-                            selected ? UI_COL_INK : UI_COL_SURFACE);
-    if (surface) {
-        /* Isometric saddle preview */
-        for (int i = -2; i <= 2; ++i) {
-            for (int j = -2; j <= 1; ++j) {
-                int x = 29 + 4 * (i - j), h = y + 19 + 2 * (i + j);
-                int a = i * i - j * j, b = a - 2 * j - 1;
-                uidisp->draw_line(static_cast<uint32_t>(x), static_cast<uint32_t>(h + a),
-                                  static_cast<uint32_t>(x - 4), static_cast<uint32_t>(h + 2 + b), fg);
-                uidisp->draw_line(static_cast<uint32_t>(58 - x), static_cast<uint32_t>(h - a),
-                                  static_cast<uint32_t>(62 - x), static_cast<uint32_t>(h + 2 - b), fg);
-            }
-        }
-    } else {
-        static const int8_t wave[] = {0, -5, -9, -11, -9, -5, 0, 5, 9, 11, 9, 5, 0};
-        uidisp->draw_hline(11, 47, y + 19, UI_COL_BORDER);
-        uidisp->draw_vline(29, y + 6, y + 32, UI_COL_BORDER);
-        for (int i = 0; i < 12; ++i) {
-            uidisp->draw_line(static_cast<uint32_t>(11 + 3 * i), static_cast<uint32_t>(y + 19 + wave[i]),
-                              static_cast<uint32_t>(14 + 3 * i), static_cast<uint32_t>(y + 19 + wave[i + 1]), fg);
-        }
-    }
-    const char *title = surface ? UI_APP_3D : UI_APP_CALC;
-    char sub_buf[24];
-    const char *sub = UI_APPS_SUB_3D;
-    if (!surface) {
-        if (!ui_is_zh()) {
-            snprintf(sub_buf, sizeof(sub_buf), UI_APPS_SUB_CAS_EN, flint::pal::keymap::labels().apps);
-            sub = sub_buf;
-        } else {
-            sub = UI_APPS_SUB_CAS_CN;
-        }
-    }
-    const bool zh_sub = UI_Display::hasNonAscii(sub);
-    uidisp->draw_text_raw(54, y + (UI_Display::hasNonAscii(title) ? 6 : 6), 12, fg, -1, title);
-    uidisp->draw_text_clipped(54, y + (zh_sub ? 22 : 23), 70, zh_sub ? 12 : 8,
-                              selected ? UI_COL_SURFACE : UI_COL_MUTED, -1, sub);
-}
-
 static void drawPageApps(void) {
     uidisp->beginFrame();
     uidisp->draw_box(0, UI_CONTENT_Y, LCD_PIX_W - 1, UI_CONTENT_Y + UI_CONTENT_H - 1, -1, UI_COL_WHITE);
+
+    const char *labels[flint::sys::SystemState::kHomeAppCount] = {
+        UI_APP_CALC,   UI_APP_3D,   UI_APP_EE,   UI_APP_SOLVER,
+        UI_APP_MATRIX, UI_APP_PROB, UI_APP_REF,  UI_APP_FILES,
+    };
+
     if constexpr (kCompact) {
-        const char *labels[6] = {
-            UI_APP_CALC, UI_TAB_FILES, UI_TAB_TERM,
-            UI_APP_3D,   UI_TAB_SYS,   UI_TAB_SET
-        };
-        const int cols = 3;
-        const int rows = 2;
-        const int pad = 2;
+        constexpr int cols = 4;
+        constexpr int rows = 2;
+        constexpr int pad = 1;
         const int tw = (LCD_PIX_W - pad * (cols + 1)) / cols;
         const int th = (UI_CONTENT_H - pad * (rows + 1)) / rows;
-        for (int i = 0; i < 6; ++i) {
+        for (int i = 0; i < flint::sys::SystemState::kHomeAppCount; ++i) {
             const int r = i / cols;
             const int c = i % cols;
             const int tx = pad + c * (tw + pad);
@@ -576,37 +574,45 @@ static void drawPageApps(void) {
             const uint8_t lf = z ? 12 : 8;
             const int ly = ty + ((th - lf) > 0 ? (th - lf) / 2 : 0);
             uidisp->setClip(tx + 1, ty + 1, tx + tw - 2, ty + th - 2);
-            uidisp->draw_text_centered(tx + 2, ly, tw - 4, lf, fg, -1, labels[i]);
+            uidisp->draw_text_centered(tx + 1, ly, tw - 2, lf, fg, -1, labels[i]);
             uidisp->resetClip();
         }
         uidisp->endFrame();
         return;
     }
-    drawAppTile(20, false);
-    drawAppTile(65, true);
 
-    /* Right 2x2 Quick Tiles (uniform 6px gutters): Files, Term, Sys, Set */
-    const char *tile_labels[4] = { UI_TAB_FILES, UI_TAB_TERM, UI_TAB_SYS, UI_TAB_SET };
-    const int tx_col[2] = { 132, 194 };
-    const int ty_row[2] = { 20, 65 };
-    const int tw = 56, th = 40;
+    constexpr int cols = flint::sys::SystemState::kHomeAppCols;
+    constexpr int tw = 59;
+    constexpr int th = 42;
+    constexpr int gap_x = 4;
+    constexpr int gap_y = 4;
+    constexpr int x0 = 4;
+    constexpr int y0 = 18;
 
-    for (int t = 0; t < 4; t++) {
-        int tx = tx_col[t & 1];
-        int ty = ty_row[t >> 1];
-        bool focused = (g_sys.home_sel() == (t < 2 ? t + 1 : t + 2));
-        uint8_t fg = focused ? UI_COL_WHITE : UI_COL_TEXT;
+    for (int i = 0; i < flint::sys::SystemState::kHomeAppCount; ++i) {
+        const int c = i % cols;
+        const int r = i / cols;
+        const int tx = x0 + c * (tw + gap_x);
+        const int ty = y0 + r * (th + gap_y);
+        const bool focused = (g_sys.home_sel() == i);
+        const uint8_t fg = focused ? UI_COL_WHITE : UI_COL_INK;
+        const uint8_t sub_col = focused ? UI_COL_SURFACE : UI_COL_BORDER;
 
-        if (focused) {
-            uidisp->draw_round_rect(tx, ty, tw, th, UI_COL_INK, UI_COL_INK);
-        } else {
-            uidisp->draw_round_rect(tx, ty, tw, th, UI_COL_BORDER, UI_COL_SURFACE);
+        uidisp->draw_round_rect(tx, ty, tw, th, focused ? UI_COL_INK : UI_COL_BORDER,
+                                focused ? UI_COL_INK : UI_COL_SURFACE);
+
+        /* Numbered quick-launch badge 1..8 */
+        char dig[2] = {static_cast<char>('1' + i), '\0'};
+        if (!focused) {
+            uidisp->draw_round_rect(tx + 3, ty + 3, 9, 10, -1, UI_COL_PILL_BG);
         }
+        uidisp->draw_char_ascii(tx + 5, ty + 4, dig[0], 8, focused ? UI_COL_SURFACE : UI_COL_MUTED, -1);
 
-        drawMicroIcon(tx + tw / 2, ty + 13, t + 1, fg);
-        uidisp->setClip(tx + 2, ty + 20, tx + tw - 3, ty + th - 2);
-        int ly = UI_Display::hasNonAscii(tile_labels[t]) ? (ty + 23) : (ty + 21);
-        uidisp->draw_text_centered(tx + 2, ly, tw - 4, 12, fg, -1, tile_labels[t]);
+        drawAppIcon(tx + tw / 2 + 3, ty + 14, i, fg, sub_col);
+
+        uidisp->setClip(tx + 2, ty + 24, tx + tw - 3, ty + th - 2);
+        const int ly = UI_Display::hasNonAscii(labels[i]) ? (ty + 26) : (ty + 25);
+        uidisp->draw_text_centered(tx + 2, ly, tw - 4, 12, fg, -1, labels[i]);
         uidisp->resetClip();
     }
 
@@ -1535,23 +1541,78 @@ static void performShutdown(void) {
     }
 }
 
-static void launchSurface(void) {
-    clearDesktopModifiers();
-    drainKeyFifo();
-    int ret = RunSurfaceApp(uidisp);
-    if (flint::pal::power::should_quit()) {
-        return;
+static SideEffect effectForHandoff(flint::services::handoff::AppId target) {
+    using flint::services::handoff::AppId;
+    switch (target) {
+    case AppId::Calc:      return SideEffect::LaunchCalc;
+    case AppId::Surface3D: return SideEffect::LaunchSurface3D;
+    case AppId::Ee:        return SideEffect::LaunchEe;
+    case AppId::Solver:    return SideEffect::LaunchSolver;
+    case AppId::Matrix:    return SideEffect::LaunchMatrix;
+    case AppId::Prob:      return SideEffect::LaunchProb;
+    case AppId::Ref:       return SideEffect::LaunchRef;
+    case AppId::None:
+    default:               return SideEffect::None;
     }
-    drainKeyFifo();
-    g_sys.on_return_from_surface();
-    clearDesktopModifiers();
-    if (ret == SURFACE_CALC) {
-        launchCalc();
-    } else if (ret == SURFACE_SHUTDOWN) {
-        performShutdown();
-    } else {
-        renderFullUI();
+}
+
+static void showPendingAppModal(const char *title) {
+    UI_Modal::drawCard(uidisp, title, UI_APP_PENDING, UI_SK_BACK);
+    (void)waitModalKey();
+}
+
+static void runAppLoop(SideEffect next) {
+    while (next != SideEffect::None) {
+        SideEffect cur = next;
+        next = SideEffect::None;
+
+        clearDesktopModifiers();
+        drainKeyFifo();
+
+        bool want_shutdown = false;
+        if (cur == SideEffect::LaunchCalc) {
+            g_sys.prepare_launch_calc();
+            int ret = RunNativeCalc(uidisp);
+            if (flint::pal::power::should_quit()) return;
+            want_shutdown = (ret == CALC_EXIT_SHUTDOWN);
+        } else if (cur == SideEffect::LaunchSurface3D) {
+            int ret = RunSurfaceApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
+            g_sys.on_return_from_surface();
+            if (ret == SURFACE_CALC) {
+                next = SideEffect::LaunchCalc;
+            } else if (ret == SURFACE_SHUTDOWN) {
+                want_shutdown = true;
+            }
+        } else if (cur == SideEffect::LaunchEe) {
+            showPendingAppModal(UI_APP_EE);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchSolver) {
+            showPendingAppModal(UI_APP_SOLVER);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchMatrix) {
+            showPendingAppModal(UI_APP_MATRIX);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchProb) {
+            showPendingAppModal(UI_APP_PROB);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchRef) {
+            showPendingAppModal(UI_APP_REF);
+            g_sys.on_return_from_app();
+        }
+
+        drainKeyFifo();
+        clearDesktopModifiers();
+        if (want_shutdown) {
+            flint::services::handoff::clear();
+            performShutdown();
+            return;
+        }
+        if (next == SideEffect::None) {
+            next = effectForHandoff(flint::services::handoff::peek_target());
+        }
     }
+    renderFullUI();
 }
 
 static void applyStep(const StepResult &res) {
@@ -1560,10 +1621,13 @@ static void applyStep(const StepResult &res) {
     }
     switch (res.effect) {
     case SideEffect::LaunchCalc:
-        launchCalc();
-        return;
     case SideEffect::LaunchSurface3D:
-        launchSurface();
+    case SideEffect::LaunchEe:
+    case SideEffect::LaunchSolver:
+    case SideEffect::LaunchMatrix:
+    case SideEffect::LaunchProb:
+    case SideEffect::LaunchRef:
+        runAppLoop(res.effect);
         return;
     case SideEffect::RequestShutdown:
         performShutdown();
@@ -1729,7 +1793,14 @@ static SysCommand translateClassicKey(InputContext ctx, flint::pal::Key key, boo
         case K::Left:  return SysCommand::simple(SysCmdKind::NavLeft);
         case K::Down:  return SysCommand::simple(SysCmdKind::NavDown);
         case K::Up:    return SysCommand::simple(SysCmdKind::NavUp);
-        case K::Num3:  return SysCommand::simple(SysCmdKind::LaunchSurface3D);
+        case K::Num1:  return SysCommand::launch_app(flint::services::handoff::AppId::Calc);
+        case K::Num2:  return SysCommand::launch_app(flint::services::handoff::AppId::Surface3D);
+        case K::Num3:  return SysCommand::launch_app(flint::services::handoff::AppId::Ee);
+        case K::Num4:  return SysCommand::launch_app(flint::services::handoff::AppId::Solver);
+        case K::Num5:  return SysCommand::launch_app(flint::services::handoff::AppId::Matrix);
+        case K::Num6:  return SysCommand::launch_app(flint::services::handoff::AppId::Prob);
+        case K::Num7:  return SysCommand::launch_app(flint::services::handoff::AppId::Ref);
+        case K::Num8:  return SysCommand::switch_page(Page::Files);
         case K::Enter: return SysCommand::simple(SysCmdKind::Activate);
         default:       return {};
         }

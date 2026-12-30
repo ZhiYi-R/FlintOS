@@ -335,23 +335,41 @@ void SystemState::prepare_launch_calc() {
 }
 
 void SystemState::on_return_from_surface() {
+    on_return_from_app();
+}
+
+void SystemState::on_return_from_app() {
     home_sel_ = 0;
+}
+
+bool SystemState::set_home_sel(int idx) noexcept {
+    if (idx < 0 || idx >= kHomeAppCount || idx == home_sel_) return false;
+    home_sel_ = idx;
+    return true;
 }
 
 bool SystemState::move_home_focus(SysCmdKind kind) {
     const int before = home_sel_;
     switch (kind) {
     case SysCmdKind::NavRight:
-        if (home_sel_ % 3 != 2) ++home_sel_;
+        if ((home_sel_ % kHomeAppCols) != (kHomeAppCols - 1) && home_sel_ + 1 < kHomeAppCount) {
+            ++home_sel_;
+        }
         break;
     case SysCmdKind::NavLeft:
-        if (home_sel_ % 3 != 0) --home_sel_;
+        if ((home_sel_ % kHomeAppCols) != 0) {
+            --home_sel_;
+        }
         break;
     case SysCmdKind::NavUp:
-        if (home_sel_ >= 3) home_sel_ -= 3;
+        if (home_sel_ >= kHomeAppCols) {
+            home_sel_ -= kHomeAppCols;
+        }
         break;
     case SysCmdKind::NavDown:
-        if (home_sel_ < 3) home_sel_ += 3;
+        if (home_sel_ + kHomeAppCols < kHomeAppCount) {
+            home_sel_ += kHomeAppCols;
+        }
         break;
     case SysCmdKind::HomeResetFocus:
         home_sel_ = 0;
@@ -361,6 +379,23 @@ bool SystemState::move_home_focus(SysCmdKind kind) {
     }
     return before != home_sel_;
 }
+
+namespace {
+SideEffect effect_for_app(flint::services::handoff::AppId app) noexcept {
+    using flint::services::handoff::AppId;
+    switch (app) {
+    case AppId::Calc:      return SideEffect::LaunchCalc;
+    case AppId::Surface3D: return SideEffect::LaunchSurface3D;
+    case AppId::Ee:        return SideEffect::LaunchEe;
+    case AppId::Solver:    return SideEffect::LaunchSolver;
+    case AppId::Matrix:    return SideEffect::LaunchMatrix;
+    case AppId::Prob:      return SideEffect::LaunchProb;
+    case AppId::Ref:       return SideEffect::LaunchRef;
+    case AppId::None:
+    default:               return SideEffect::None;
+    }
+}
+}  // namespace
 
 StepResult SystemState::dispatch(const SysCommand &cmd) {
     StepResult res{};
@@ -377,6 +412,10 @@ StepResult SystemState::dispatch(const SysCommand &cmd) {
     case SysCmdKind::LaunchSurface3D:
         res.effect = SideEffect::LaunchSurface3D;
         res.clear_modifiers = true;
+        return res;
+    case SysCmdKind::LaunchApp:
+        res.effect = effect_for_app(cmd.target_app);
+        res.clear_modifiers = (res.effect != SideEffect::None);
         return res;
     case SysCmdKind::GoHome:
         home_sel_ = 0;
@@ -505,14 +544,20 @@ StepResult SystemState::dispatch(const SysCommand &cmd) {
             break;
         case SysCmdKind::Activate:
             res.clear_modifiers = true;
-            if (home_sel_ == 0) {
-                res.effect = SideEffect::LaunchCalc;
-            } else if (home_sel_ == 3) {
-                res.effect = SideEffect::LaunchSurface3D;
-            } else {
-                /* home_sel_: 1->Files, 2->Term, 4->Sys, 5->Set */
-                switch_page(static_cast<Page>(home_sel_ < 3 ? home_sel_ : home_sel_ - 1));
+            switch (home_sel_) {
+            case 0: res.effect = SideEffect::LaunchCalc; break;
+            case 1: res.effect = SideEffect::LaunchSurface3D; break;
+            case 2: res.effect = SideEffect::LaunchEe; break;
+            case 3: res.effect = SideEffect::LaunchSolver; break;
+            case 4: res.effect = SideEffect::LaunchMatrix; break;
+            case 5: res.effect = SideEffect::LaunchProb; break;
+            case 6: res.effect = SideEffect::LaunchRef; break;
+            case 7:
+                switch_page(Page::Files);
                 res.dirty = kDirtyFull;
+                break;
+            default:
+                break;
             }
             break;
         default:

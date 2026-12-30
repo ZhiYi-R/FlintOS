@@ -22,6 +22,7 @@
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
 #include "pal/touch.hpp"
+#include "services/AppHandoff.hpp"
 #include "services/RemoteCalc.hpp"
 #include "system/SystemState.hpp"
 #include "timestamp.h"
@@ -54,7 +55,6 @@ static TouchTracker g_touch;
 static uint8_t g_dirty = flint::sys::kDirtyFull;
 static bool g_cursor_visible = true;
 static uint32_t g_cursor_toggle_ms = 0U;
-static int g_home_sel = 0;  // 0=Calc, 1=3D, 2=Files, 3=Term, 4=Sys, 5=Set, 6=Info
 static int g_set_prev_x0[8]{};
 static int g_set_prev_x1[8]{};
 static int g_set_next_x0[8]{};
@@ -70,17 +70,14 @@ static bool g_term_inited = false;
 static char g_term_in[80]{};
 static int g_term_in_len = 0;
 
-// Paper & Ink asymmetric launcher geometry (content y=22..211).
-constexpr int kCardX     = 8;
-constexpr int kCardW     = 156;
-constexpr int kCardH     = 84;
-constexpr int kCard0Y    = 30;
-constexpr int kCard1Y    = 122;
-constexpr int kListX     = 172;
-constexpr int kListW     = 140;
-constexpr int kListH     = 32;
-constexpr int kListPitch = 36;
-constexpr int kListY0    = 30;
+// Paper & Ink 2x4 touch card grid geometry (content y=22..211).
+constexpr int kGridCols  = 4;
+constexpr int kGridX0    = 7;
+constexpr int kGridY0    = 28;
+constexpr int kCardW     = 72;
+constexpr int kCardH     = 82;
+constexpr int kGapX      = 6;
+constexpr int kGapY      = 8;
 
 // Standardized row geometries for Files & Settings.
 constexpr int kListRowH    = 26;
@@ -88,7 +85,7 @@ constexpr int kFilesY0     = kContentY + 4;
 constexpr int kSettingsY0  = kContentY + 4;
 
 // Touch item encoding in TouchTracker::pressed_item.
-constexpr int kItemHomeBase   = 100;  // + 0..6
+constexpr int kItemHomeBase   = 100;  // + 0..7
 constexpr int kItemFileBase   = 200;  // + visible row
 constexpr int kItemSetBase    = 300;  // + visible row
 constexpr int kItemConfirmBtn = 400;  // + 1=Cancel, 2=Confirm
@@ -147,33 +144,6 @@ static const char *viewerErrorText(ViewerError err) noexcept {
 
 static inline const char *capNA() noexcept {
     return ui_tr("N/A", "无");
-}
-
-static void movePrimeHomeFocus(flint::pal::Key key) noexcept {
-    using K = flint::pal::Key;
-    switch (key) {
-    case K::Down:
-        if (g_home_sel == 0) g_home_sel = 1;
-        else if (g_home_sel >= 2 && g_home_sel < 6) ++g_home_sel;
-        break;
-    case K::Up:
-        if (g_home_sel == 1) g_home_sel = 0;
-        else if (g_home_sel > 2 && g_home_sel <= 6) --g_home_sel;
-        break;
-    case K::Right:
-        if (g_home_sel == 0) g_home_sel = 2;
-        else if (g_home_sel == 1) g_home_sel = 4;
-        break;
-    case K::Left:
-        if (g_home_sel == 2 || g_home_sel == 3) g_home_sel = 0;
-        else if (g_home_sel >= 4 && g_home_sel <= 6) g_home_sel = 1;
-        break;
-    case K::Home:
-        g_home_sel = 0;
-        break;
-    default:
-        break;
-    }
 }
 
 void termScroll() {
@@ -348,9 +318,11 @@ void drawDesktopSoftkeys() {
         danger_idx = 4;
     } else if (g_sys.page() == Page::Apps) {
         labels[0] = ui_tr("Open", "打开");
-        labels[1] = ui_tr("Calc", "计算");
-        labels[4] = ui_tr("About", "关于");
-        labels[5] = ui_tr("Setup", "设置");
+        labels[1] = UI_TAB_FILES;
+        labels[2] = UI_TAB_TERM;
+        labels[3] = UI_TAB_SYS;
+        labels[4] = UI_TAB_SET;
+        labels[5] = UI_TAB_INFO;
         active_idx = 0;
     } else if (g_sys.page() == Page::Files && g_sys.viewer_active()) {
         labels[0] = UI_SK_TOP;
@@ -392,83 +364,128 @@ void drawDesktopSoftkeys() {
     g_disp.drawSoftkeyBar(labels, active_idx, false, g_touch.pressed_softkey, danger_idx);
 }
 
-void drawFeatureCard(int idx, int y, bool surface) {
-    const bool selected = (g_home_sel == idx);
-    const bool pressed = (g_touch.pressed_item == kItemHomeBase + idx);
-    const uint16_t bg = selected ? (pressed ? kColAccentDark : kColAccent)
-                                 : (pressed ? kColPressed : kColWhite);
-    const uint16_t border = selected ? bg : kColBorder;
-    const uint16_t title_fg = selected ? kColWhite : kColInk;
-    const uint16_t sub_fg = selected ? kColAccentSoft : kColMuted;
-    const uint16_t art_fg = selected ? kColWhite : kColAccent;
-    const uint16_t axis_fg = selected ? kColAccentBorder : kColBorderStrong;
-
-    g_disp.drawRoundRectR(kCardX, y, kCardW, kCardH, 4, border, bg);
-
-    const int cx = kCardX + 34;
-    const int cy = y + kCardH / 2;
-    if (surface) {
-        // Crisp isometric saddle wireframe.
+void drawPrimeAppArt(int cx, int cy, int idx, uint16_t fg, uint16_t axis_fg) {
+    switch (idx) {
+    case 0: {  // Calc: sine curve
+        static constexpr int8_t kWave[13] = {0, -7, -11, -13, -11, -7, 0, 7, 11, 13, 11, 7, 0};
+        g_disp.drawHLine(cx - 18, cx + 18, cy, axis_fg);
+        g_disp.drawVLine(cx, cy - 13, cy + 13, axis_fg);
+        for (int i = 0; i < 12; ++i) {
+            g_disp.drawLineThick(cx - 18 + 3 * i, cy + kWave[i],
+                                 cx - 15 + 3 * i, cy + kWave[i + 1], fg);
+        }
+        break;
+    }
+    case 1:  // 3D Plot: isometric saddle
         for (int i = -2; i <= 2; ++i) {
             for (int j = -2; j <= 1; ++j) {
-                const int px = cx + 5 * (i - j);
-                const int ph = cy + 3 * (i + j);
+                const int px = cx + 4 * (i - j);
+                const int ph = cy + 2 * (i + j);
                 const int a = (i * i - j * j);
                 const int b = a - (2 * j + 1);
-                g_disp.drawLine(px, ph + a, px - 5, ph + 3 + b, art_fg);
-                g_disp.drawLine(2 * cx - px, ph - a, 2 * cx - px + 5, ph + 3 - b, art_fg);
+                g_disp.drawLine(px, ph + a, px - 4, ph + 2 + b, fg);
+                g_disp.drawLine(2 * cx - px, ph - a, 2 * cx - px + 4, ph + 2 - b, fg);
             }
         }
-    } else {
-        static constexpr int8_t kWave[13] = {0, -9, -15, -18, -15, -9, 0, 9, 15, 18, 15, 9, 0};
-        g_disp.drawHLine(kCardX + 10, kCardX + 58, cy, axis_fg);
-        g_disp.drawVLine(cx, y + 18, y + kCardH - 18, axis_fg);
+        break;
+    case 2:  // EE Lab: resistor zig-zag
+        g_disp.drawHLine(cx - 18, cx - 12, cy, fg);
+        g_disp.drawLineThick(cx - 12, cy, cx - 8, cy - 8, fg);
+        g_disp.drawLineThick(cx - 8, cy - 8, cx - 3, cy + 8, fg);
+        g_disp.drawLineThick(cx - 3, cy + 8, cx + 3, cy - 8, fg);
+        g_disp.drawLineThick(cx + 3, cy - 8, cx + 8, cy + 8, fg);
+        g_disp.drawLineThick(cx + 8, cy + 8, cx + 12, cy, fg);
+        g_disp.drawHLine(cx + 12, cx + 18, cy, fg);
+        break;
+    case 3:  // Solver: root crossing axis
+        g_disp.drawHLine(cx - 18, cx + 18, cy + 2, axis_fg);
+        g_disp.drawLineThick(cx - 15, cy + 12, cx, cy + 2, fg);
+        g_disp.drawLineThick(cx, cy + 2, cx + 15, cy - 11, fg);
+        g_disp.fillRect(cx - 2, cy, 5, 5, fg);
+        break;
+    case 4:  // Matrix: [ 2x2 ]
+        g_disp.drawVLine(cx - 13, cy - 11, cy + 11, fg);
+        g_disp.drawHLine(cx - 13, cx - 8, cy - 11, fg);
+        g_disp.drawHLine(cx - 13, cx - 8, cy + 11, fg);
+        g_disp.drawVLine(cx + 13, cy - 11, cy + 11, fg);
+        g_disp.drawHLine(cx + 8, cx + 13, cy - 11, fg);
+        g_disp.drawHLine(cx + 8, cx + 13, cy + 11, fg);
+        g_disp.fillRect(cx - 6, cy - 6, 4, 4, fg);
+        g_disp.fillRect(cx + 2, cy - 6, 4, 4, fg);
+        g_disp.fillRect(cx - 6, cy + 2, 4, 4, fg);
+        g_disp.fillRect(cx + 2, cy + 2, 4, 4, fg);
+        break;
+    case 5: {  // Prob: Gaussian bell
+        static constexpr int8_t kBell[13] = {8, 8, 7, 4, -2, -9, -12, -9, -2, 4, 7, 8, 8};
+        g_disp.drawHLine(cx - 18, cx + 18, cy + 9, axis_fg);
         for (int i = 0; i < 12; ++i) {
-            g_disp.drawLineThick(kCardX + 10 + 4 * i, cy + kWave[i],
-                                 kCardX + 14 + 4 * i, cy + kWave[i + 1], art_fg);
+            g_disp.drawLineThick(cx - 18 + 3 * i, cy + kBell[i],
+                                 cx - 15 + 3 * i, cy + kBell[i + 1], fg);
         }
+        break;
     }
-
-    const char *title = surface ? ui_tr("3D Plot", "3D绘图") : ui_tr("Calculator", "计算器");
-    const char *sub = surface
-                          ? ui_tr("z = f(x, y)", "三维曲面")
-                          : (config_get_calc_approx() ? ui_tr("CAS / dec", "符号 / 近似")
-                                                      : ui_tr("CAS / exact", "符号 / 精确"));
-    g_disp.drawTextClippedBold(kCardX + 66, y + 24, kCardW - 72, 16U, title_fg, title);
-    g_disp.drawTextClipped(kCardX + 66, y + 46, kCardW - 72, 12U, sub_fg, -1, sub);
+    case 6:  // Ref: ruler / register ticks
+        g_disp.drawRoundRectR(cx - 15, cy - 6, 30, 12, 2, fg, -1);
+        g_disp.drawVLine(cx - 8, cy - 6, cy, fg);
+        g_disp.drawVLine(cx, cy - 6, cy + 2, fg);
+        g_disp.drawVLine(cx + 8, cy - 6, cy, fg);
+        break;
+    case 7:  // Files: folder
+        g_disp.drawIcon16(cx - 8, cy - 8, IconId::Folder, fg);
+        break;
+    default:
+        break;
+    }
 }
 
 void drawAppsContent() {
     g_disp.fillRect(0, kContentY, kW, kContentH, kColPaper);
-    drawFeatureCard(0, kCard0Y, false);
-    drawFeatureCard(1, kCard1Y, true);
 
-    static constexpr IconId kIcons[5] = {
-        IconId::Folder, IconId::Terminal, IconId::System, IconId::Settings, IconId::Info
+    const char *titles[8] = {
+        UI_APP_CALC,   UI_APP_3D,   UI_APP_EE,   UI_APP_SOLVER,
+        UI_APP_MATRIX, UI_APP_PROB, UI_APP_REF,  UI_APP_FILES,
     };
-    const char *labels[5] = {
-        ui_tr("Files", "文件"),
-        ui_tr("Terminal", "终端"),
-        ui_tr("System", "系统"),
-        ui_tr("Settings", "设置"),
-        ui_tr("About", "关于"),
+    const char *subs[8] = {
+        config_get_calc_approx() ? ui_tr("CAS / dec", "符号/近似") : ui_tr("CAS / exact", "符号/精确"),
+        UI_APPS_SUB_3D,
+        UI_APP_SUB_EE,
+        UI_APP_SUB_SOLVER,
+        UI_APP_SUB_MATRIX,
+        UI_APP_SUB_PROB,
+        UI_APP_SUB_REF,
+        UI_APP_SUB_FILES,
+    };
+    static constexpr uint16_t kIconAccents[8] = {
+        kColAccent, kColCurve[3], kColCurve[1], kColCurve[2],
+        kColAccent, kColCurve[2], kColShift,    kColInk,
     };
 
-    for (int i = 0; i < 5; ++i) {
-        const int idx = 2 + i;
-        const int ry = kListY0 + i * kListPitch;
-        const bool focused = (g_home_sel == idx);
-        const bool pressed = (g_touch.pressed_item == kItemHomeBase + idx);
-        const uint16_t bg = pressed ? kColPressed : (focused ? kColAccentSoft : kColWhite);
-        const uint16_t border = focused ? kColAccentBorder : kColBorder;
-        g_disp.drawRoundRectR(kListX, ry, kListW, kListH, 4, border, bg);
-        if (focused) {
-            g_disp.fillRect(kListX, ry + 3, 3, kListH - 6, kColAccent);
-        }
-        g_disp.drawIcon16(kListX + 10, ry + 8, kIcons[i], focused ? kColAccent : kColInk);
-        g_disp.drawTextClippedBold(kListX + 32, ry + 8, kListW - 52, 16U, kColInk, labels[i]);
-        g_disp.drawIcon16(kListX + kListW - 20, ry + 8, IconId::ChevronRight,
-                          focused ? kColAccent : kColMuted);
+    for (int i = 0; i < 8; ++i) {
+        const int col = i % kGridCols;
+        const int row = i / kGridCols;
+        const int cx = kGridX0 + col * (kCardW + kGapX);
+        const int cy = kGridY0 + row * (kCardH + kGapY);
+        const bool selected = (g_sys.home_sel() == i);
+        const bool pressed = (g_touch.pressed_item == kItemHomeBase + i);
+        const uint16_t bg = selected ? (pressed ? kColAccentDark : kColAccent)
+                                     : (pressed ? kColPressed : kColWhite);
+        const uint16_t border = selected ? bg : kColBorder;
+        const uint16_t title_fg = selected ? kColWhite : kColInk;
+        const uint16_t sub_fg = selected ? kColAccentSoft : kColMuted;
+        const uint16_t art_fg = selected ? kColWhite : kIconAccents[i];
+        const uint16_t axis_fg = selected ? kColAccentBorder : kColBorderStrong;
+
+        g_disp.drawRoundRectR(cx, cy, kCardW, kCardH, 4, border, bg);
+
+        char dig[2] = {static_cast<char>('1' + i), '\0'};
+        g_disp.drawPill(cx + 4, cy + 4, 13, 12,
+                        selected ? kColAccentDark : kColPillBg, -1,
+                        selected ? kColWhite : kColMuted, 8U, dig, true);
+
+        drawPrimeAppArt(cx + kCardW / 2, cy + 31, i, art_fg, axis_fg);
+
+        g_disp.drawTextCentered(cx + 2, cy + 50, kCardW - 4, 12U, title_fg, -1, titles[i]);
+        g_disp.drawTextCentered(cx + 2, cy + 66, kCardW - 4, 8U, sub_fg, -1, subs[i]);
     }
 }
 
@@ -1094,34 +1111,94 @@ void performShutdown() {
     }
 }
 
-void launchApp(SideEffect eff) {
-    if (eff == SideEffect::LaunchCalc) {
-        g_sys.prepare_launch_calc();
-        const int rc = RunPrimeCalc(&g_disp);
+SideEffect effectForHandoff(flint::services::handoff::AppId target) noexcept {
+    using flint::services::handoff::AppId;
+    switch (target) {
+    case AppId::Calc:      return SideEffect::LaunchCalc;
+    case AppId::Surface3D: return SideEffect::LaunchSurface3D;
+    case AppId::Ee:        return SideEffect::LaunchEe;
+    case AppId::Solver:    return SideEffect::LaunchSolver;
+    case AppId::Matrix:    return SideEffect::LaunchMatrix;
+    case AppId::Prob:      return SideEffect::LaunchProb;
+    case AppId::Ref:       return SideEffect::LaunchRef;
+    case AppId::None:
+    default:               return SideEffect::None;
+    }
+}
+
+void showPendingPrimeModal(const char *title) {
+    g_disp.drawModalCard(title, UI_APP_PENDING, ui_tr("Press any key", "按任意键返回"));
+    flint::pal::input::drain();
+    for (;;) {
+        flint::pal::sysinfo::poll_events();
         if (flint::pal::power::should_quit()) return;
-        if (rc == 2) performShutdown();
+        flint::pal::KeyEvent ev{};
+        if (flint::pal::input::pop_event(ev) && ev.pressed) return;
+        flint::pal::TouchEvent te{};
+        if (flint::pal::touch::pop_event(te) && te.kind == flint::pal::TouchKind::Up) return;
+        flint::pal::os::sleep_ms(16);
+    }
+}
+
+void launchApp(SideEffect eff) {
+    if (eff == SideEffect::RequestShutdown) {
+        performShutdown();
+        return;
+    }
+    if (eff == SideEffect::RequestReboot) {
+        g_sys.execute_reboot();
+        return;
+    }
+
+    SideEffect next = eff;
+    while (next != SideEffect::None) {
+        SideEffect cur = next;
+        next = SideEffect::None;
+        bool want_shutdown = false;
+
+        if (cur == SideEffect::LaunchCalc) {
+            g_sys.prepare_launch_calc();
+            const int rc = RunPrimeCalc(&g_disp);
+            if (flint::pal::power::should_quit()) return;
+            want_shutdown = (rc == 2);
+        } else if (cur == SideEffect::LaunchSurface3D) {
+            const int rc = RunPrimeSurface(&g_disp);
+            if (flint::pal::power::should_quit()) return;
+            g_sys.on_return_from_surface();
+            if (rc == PRIME_SURFACE_CALC) {
+                next = SideEffect::LaunchCalc;
+            } else if (rc == PRIME_SURFACE_SHUTDOWN) {
+                want_shutdown = true;
+            }
+        } else if (cur == SideEffect::LaunchEe) {
+            showPendingPrimeModal(UI_APP_EE);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchSolver) {
+            showPendingPrimeModal(UI_APP_SOLVER);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchMatrix) {
+            showPendingPrimeModal(UI_APP_MATRIX);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchProb) {
+            showPendingPrimeModal(UI_APP_PROB);
+            g_sys.on_return_from_app();
+        } else if (cur == SideEffect::LaunchRef) {
+            showPendingPrimeModal(UI_APP_REF);
+            g_sys.on_return_from_app();
+        }
+
         g_mod.clear_all();
         g_touch.reset();
-        g_home_sel = 0;
-        g_dirty = flint::sys::kDirtyFull;
-    } else if (eff == SideEffect::LaunchSurface3D) {
-        const int rc = RunPrimeSurface(&g_disp);
-        if (flint::pal::power::should_quit()) return;
-        if (rc == PRIME_SURFACE_CALC) {
-            launchApp(SideEffect::LaunchCalc);
+        if (want_shutdown) {
+            flint::services::handoff::clear();
+            performShutdown();
             return;
         }
-        if (rc == PRIME_SURFACE_SHUTDOWN) performShutdown();
-        g_sys.on_return_from_surface();
-        g_mod.clear_all();
-        g_touch.reset();
-        g_home_sel = 0;
-        g_dirty = flint::sys::kDirtyFull;
-    } else if (eff == SideEffect::RequestShutdown) {
-        performShutdown();
-    } else if (eff == SideEffect::RequestReboot) {
-        g_sys.execute_reboot();
+        if (next == SideEffect::None) {
+            next = effectForHandoff(flint::services::handoff::peek_target());
+        }
     }
+    g_dirty = flint::sys::kDirtyFull;
 }
 
 void execTermCommandDirect(const char *cmd) {
@@ -1155,16 +1232,8 @@ void applySysResult(const flint::sys::StepResult &res) {
 }
 
 void activateHomeItem(int idx) {
-    switch (idx) {
-    case 0: launchApp(SideEffect::LaunchCalc); break;
-    case 1: launchApp(SideEffect::LaunchSurface3D); break;
-    case 2: applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Files))); break;
-    case 3: applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Term))); break;
-    case 4: applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Sys))); break;
-    case 5: applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Set))); break;
-    case 6: applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Info))); break;
-    default: break;
-    }
+    g_sys.set_home_sel(idx);
+    applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::Activate)));
 }
 
 void handleDesktopSoftkey(int sk) {
@@ -1174,10 +1243,12 @@ void handleDesktopSoftkey(int sk) {
         return;
     }
     if (g_sys.page() == Page::Apps) {
-        if (sk == 0) activateHomeItem(g_home_sel);
-        else if (sk == 1) launchApp(SideEffect::LaunchCalc);
-        else if (sk == 4) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Info)));
-        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Set)));
+        if (sk == 0) activateHomeItem(g_sys.home_sel());
+        else if (sk == 1) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Files)));
+        else if (sk == 2) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Term)));
+        else if (sk == 3) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Sys)));
+        else if (sk == 4) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Set)));
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Info)));
     } else if (g_sys.page() == Page::Files && g_sys.viewer_active()) {
         if (sk == 0) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::ViewerTop)));
         else if (sk == 1) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::PageUp)));
@@ -1187,26 +1258,17 @@ void handleDesktopSoftkey(int sk) {
         if (sk == 0) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::Activate)));
         else if (sk == 1) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::FilesGoParent)));
         else if (sk == 2) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::FilesDeleteRequest)));
-        else if (sk == 5) {
-            g_home_sel = 0;
-            applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
-        }
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
     } else if (g_sys.page() == Page::Term) {
         if (sk == 0) execTermCommandDirect("help");
         else if (sk == 1) execTermCommandDirect("ls");
         else if (sk == 2) execTermCommandDirect("free");
         else if (sk == 3) execTermCommandDirect("clear");
-        else if (sk == 5) {
-            g_home_sel = 0;
-            applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
-        }
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
     } else if (g_sys.page() == Page::Sys) {
         if (sk == 0) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::Activate)));
         else if (sk == 4) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Set)));
-        else if (sk == 5) {
-            g_home_sel = 0;
-            applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
-        }
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
     } else if (g_sys.page() == Page::Set && g_sys.clock_edit_mode()) {
         if (sk == 0) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::ClockDec)));
         else if (sk == 1) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::ClockInc)));
@@ -1216,28 +1278,21 @@ void handleDesktopSoftkey(int sk) {
     } else if (g_sys.page() == Page::Set) {
         if (sk == 0) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::SettingsAdjustPrev)));
         else if (sk == 1) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::SettingsAdjustNext)));
-        else if (sk == 5) {
-            g_home_sel = 0;
-            applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
-        }
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
     } else if (g_sys.page() == Page::Info) {
         if (sk == 4) applySysResult(g_sys.dispatch(SysCommand::switch_page(Page::Set)));
-        else if (sk == 5) {
-            g_home_sel = 0;
-            applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
-        }
+        else if (sk == 5) applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
     }
 }
 
 int hitTestHomeItem(int x, int y) noexcept {
-    if (x >= kCardX && x < kCardX + kCardW) {
-        if (y >= kCard0Y && y < kCard0Y + kCardH) return 0;
-        if (y >= kCard1Y && y < kCard1Y + kCardH) return 1;
-    }
-    if (x >= kListX && x < kListX + kListW) {
-        for (int i = 0; i < 5; ++i) {
-            const int ry = kListY0 + i * kListPitch;
-            if (y >= ry && y < ry + kListH) return 2 + i;
+    for (int i = 0; i < 8; ++i) {
+        const int col = i % kGridCols;
+        const int row = i / kGridCols;
+        const int cx = kGridX0 + col * (kCardW + kGapX);
+        const int cy = kGridY0 + row * (kCardH + kGapY);
+        if (x >= cx && x < cx + kCardW && y >= cy && y < cy + kCardH) {
+            return i;
         }
     }
     return -1;
@@ -1374,7 +1429,6 @@ void handleTouch(const flint::pal::TouchEvent &te) {
         if (g_sys.page() == Page::Apps) {
             const int hi = hitTestHomeItem(te.x, te.y);
             if (hi >= 0 && was_item == kItemHomeBase + hi) {
-                g_home_sel = hi;
                 activateHomeItem(hi);
             }
         } else if (g_sys.page() == Page::Files && !g_sys.viewer_active()) {
@@ -1495,7 +1549,6 @@ void handleKey(flint::pal::Key key, bool is_repeat) {
         if (g_sys.page() == Page::Apps) {
             applySysResult(g_sys.dispatch(SysCommand::switch_page(g_sys.last_desktop_page())));
         } else {
-            g_home_sel = 0;
             applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
         }
         return;
@@ -1526,7 +1579,6 @@ void handleKey(flint::pal::Key key, bool is_repeat) {
             return;
         }
         if (!is_repeat && (key == K::Home || key == K::Esc || key == K::On)) {
-            g_home_sel = 0;
             applySysResult(g_sys.dispatch(SysCommand::simple(SysCmdKind::GoHome)));
             return;
         }
@@ -1572,24 +1624,15 @@ void handleKey(flint::pal::Key key, bool is_repeat) {
     }
 
     if (g_sys.page() == Page::Apps) {
-        if (key == K::Up || key == K::Down || key == K::Left || key == K::Right) {
-            const int before = g_home_sel;
-            movePrimeHomeFocus(key);
-            if (before != g_home_sel) g_dirty |= flint::sys::kDirtyContent;
-            return;
-        }
-        if (key == K::Enter) {
-            activateHomeItem(g_home_sel);
-            return;
-        }
         switch (key) {
-        case K::Num1: g_home_sel = 0; activateHomeItem(0); return;
-        case K::Num2: g_home_sel = 1; activateHomeItem(1); return;
-        case K::Num3: g_home_sel = 2; activateHomeItem(2); return;
-        case K::Num4: g_home_sel = 3; activateHomeItem(3); return;
-        case K::Num5: g_home_sel = 4; activateHomeItem(4); return;
-        case K::Num6: g_home_sel = 5; activateHomeItem(5); return;
-        case K::Num7: g_home_sel = 6; activateHomeItem(6); return;
+        case K::Num1: activateHomeItem(0); return;
+        case K::Num2: activateHomeItem(1); return;
+        case K::Num3: activateHomeItem(2); return;
+        case K::Num4: activateHomeItem(3); return;
+        case K::Num5: activateHomeItem(4); return;
+        case K::Num6: activateHomeItem(5); return;
+        case K::Num7: activateHomeItem(6); return;
+        case K::Num8: activateHomeItem(7); return;
         default: break;
         }
     }
@@ -1607,7 +1650,6 @@ void handleKey(flint::pal::Key key, bool is_repeat) {
     case K::Right:     cmd = SysCommand::simple(g_sys.page() == Page::Set ? SysCmdKind::SettingsAdjustNext : SysCmdKind::NavRight); break;
     case K::Enter:     cmd = SysCommand::simple(SysCmdKind::Activate); break;
     case K::Home:
-        g_home_sel = 0;
         cmd = SysCommand::simple(SysCmdKind::GoHome);
         break;
     case K::On:
@@ -1644,11 +1686,11 @@ bool SystemCheckAutoPowerOff(void) {
 
 void SystemDrawCalcHome(uint32_t key, bool cancelling) {
     if (g_sys.page() == Page::Apps) {
-        if (key == KEY_RIGHT) movePrimeHomeFocus(flint::pal::Key::Right);
-        else if (key == KEY_LEFT) movePrimeHomeFocus(flint::pal::Key::Left);
-        else if (key == KEY_UP) movePrimeHomeFocus(flint::pal::Key::Up);
-        else if (key == KEY_DOWN) movePrimeHomeFocus(flint::pal::Key::Down);
-        else if (key == KEY_HOME) g_home_sel = 0;
+        if (key == KEY_RIGHT) (void)g_sys.dispatch(SysCommand::simple(SysCmdKind::NavRight));
+        else if (key == KEY_LEFT) (void)g_sys.dispatch(SysCommand::simple(SysCmdKind::NavLeft));
+        else if (key == KEY_UP) (void)g_sys.dispatch(SysCommand::simple(SysCmdKind::NavUp));
+        else if (key == KEY_DOWN) (void)g_sys.dispatch(SysCommand::simple(SysCmdKind::NavDown));
+        else if (key == KEY_HOME) (void)g_sys.dispatch(SysCommand::simple(SysCmdKind::HomeResetFocus));
     }
     char top_buf[64], bot_buf[64];
     const char *top_msg = UI_CALC_CANCELLING;

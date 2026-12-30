@@ -15,6 +15,7 @@ CORE_CPPPATH = [
     Dir("#/Core"),
     Dir("#/Core/input"),
     Dir("#/Core/gfx"),
+    Dir("#/Core/ui"),
     Dir("#/Core/system"),
     Dir("#/Core/services"),
     Dir("#/Core/apps"),
@@ -195,6 +196,7 @@ core_info = {
     "core_service_srcs": [
         "Core/services/SystemConfig.cpp",
         "Core/services/RemoteCalc.cpp",
+        "Core/services/AppHandoff.cpp",
         "Core/protocol/FlintHidOsService.cpp",
         "Core/protocol/FlintHidFileService.cpp",
     ],

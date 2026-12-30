@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "services/AppHandoff.hpp"
+
 namespace flint::sys {
 
 enum class Page : uint8_t {
@@ -55,6 +57,11 @@ enum class SideEffect : uint8_t {
     None = 0,
     LaunchCalc,
     LaunchSurface3D,
+    LaunchEe,
+    LaunchSolver,
+    LaunchMatrix,
+    LaunchProb,
+    LaunchRef,
     RequestShutdown,
     RequestReboot,
     ConfirmDelete,
@@ -117,6 +124,7 @@ enum class SysCmdKind : uint8_t {
     SwitchPage,
     LaunchCalc,
     LaunchSurface3D,
+    LaunchApp,
     RequestShutdown,
     NavUp,
     NavDown,
@@ -146,18 +154,23 @@ enum class SysCmdKind : uint8_t {
 struct SysCommand {
     SysCmdKind kind = SysCmdKind::None;
     Page target_page = Page::Apps;
+    flint::services::handoff::AppId target_app = flint::services::handoff::AppId::None;
     const char *text = nullptr;
 
     static constexpr SysCommand simple(SysCmdKind k) noexcept {
-        return SysCommand{k, Page::Apps, nullptr};
+        return SysCommand{k, Page::Apps, flint::services::handoff::AppId::None, nullptr};
     }
 
     static constexpr SysCommand switch_page(Page p) noexcept {
-        return SysCommand{SysCmdKind::SwitchPage, p, nullptr};
+        return SysCommand{SysCmdKind::SwitchPage, p, flint::services::handoff::AppId::None, nullptr};
+    }
+
+    static constexpr SysCommand launch_app(flint::services::handoff::AppId app) noexcept {
+        return SysCommand{SysCmdKind::LaunchApp, Page::Apps, app, nullptr};
     }
 
     static constexpr SysCommand term_text(const char *t) noexcept {
-        return SysCommand{SysCmdKind::TermInsertText, Page::Apps, t};
+        return SysCommand{SysCmdKind::TermInsertText, Page::Apps, flint::services::handoff::AppId::None, t};
     }
 };
 
@@ -170,6 +183,9 @@ struct StepResult {
 
 class SystemState {
 public:
+    static constexpr int kHomeAppCols = 4;
+    static constexpr int kHomeAppRows = 2;
+    static constexpr int kHomeAppCount = 8;
     static constexpr uint32_t kFmPathMax = 2048U;
     static constexpr uint32_t kFmMaxEntries = 256U;
     static constexpr uint32_t kFmNameArenaBytes = 4096U;
@@ -203,6 +219,8 @@ public:
     void switch_page(Page new_page);
     void prepare_launch_calc();
     void on_return_from_surface();
+    void on_return_from_app();
+    bool set_home_sel(int idx) noexcept;
     StepResult dispatch(const SysCommand &cmd);
 
     bool has_pending_delete() const noexcept { return delete_pending_; }
