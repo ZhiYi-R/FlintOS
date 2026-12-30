@@ -12,6 +12,8 @@ prime_frontend = {
         "Frontends/prime/PrimeEeApp.cpp",
         "Frontends/prime/PrimeSolverApp.cpp",
         "Frontends/prime/PrimeMatrixApp.cpp",
+        "Frontends/prime/PrimeProbApp.cpp",
+        "Frontends/prime/PrimeRefApp.cpp",
         "Frontends/prime/PrimeSurfaceApp.cpp",
         "fonts/vgafont.cpp",
     ],
@@ -24,6 +26,8 @@ prime_frontend = {
         File("#/Frontends/prime/PrimeEeApp.cpp"),
         File("#/Frontends/prime/PrimeSolverApp.cpp"),
         File("#/Frontends/prime/PrimeMatrixApp.cpp"),
+        File("#/Frontends/prime/PrimeProbApp.cpp"),
+        File("#/Frontends/prime/PrimeRefApp.cpp"),
         File("#/Frontends/prime/PrimeSurfaceApp.cpp"),
     ],
 }

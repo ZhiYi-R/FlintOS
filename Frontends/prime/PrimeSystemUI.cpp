@@ -8,6 +8,8 @@
 #include "PrimeEeApp.h"
 #include "PrimeSolverApp.h"
 #include "PrimeMatrixApp.h"
+#include "PrimeProbApp.h"
+#include "PrimeRefApp.h"
 #include "PrimeSurfaceApp.h"
 
 #include "SystemConfig.h"
@@ -1129,20 +1131,6 @@ SideEffect effectForHandoff(flint::services::handoff::AppId target) noexcept {
     }
 }
 
-void showPendingPrimeModal(const char *title) {
-    g_disp.drawModalCard(title, UI_APP_PENDING, ui_tr("Press any key", "按任意键返回"));
-    flint::pal::input::drain();
-    for (;;) {
-        flint::pal::sysinfo::poll_events();
-        if (flint::pal::power::should_quit()) return;
-        flint::pal::KeyEvent ev{};
-        if (flint::pal::input::pop_event(ev) && ev.pressed) return;
-        flint::pal::TouchEvent te{};
-        if (flint::pal::touch::pop_event(te) && te.kind == flint::pal::TouchKind::Up) return;
-        flint::pal::os::sleep_ms(16);
-    }
-}
-
 void launchApp(SideEffect eff) {
     if (eff == SideEffect::RequestShutdown) {
         performShutdown();
@@ -1195,11 +1183,19 @@ void launchApp(SideEffect eff) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchProb) {
-            showPendingPrimeModal(UI_APP_PROB);
+            const int rc = RunPrimeProb(&g_disp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (rc == PRIME_PROB_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchRef) {
-            showPendingPrimeModal(UI_APP_REF);
+            const int rc = RunPrimeRef(&g_disp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (rc == PRIME_REF_SHUTDOWN) {
+                want_shutdown = true;
+            }
         }
 
         g_mod.clear_all();

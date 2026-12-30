@@ -9,6 +9,8 @@ classic_frontend = {
         "Frontends/classic/EeApp.cpp",
         "Frontends/classic/SolverApp.cpp",
         "Frontends/classic/MatrixApp.cpp",
+        "Frontends/classic/ProbApp.cpp",
+        "Frontends/classic/RefApp.cpp",
         "Frontends/classic/SurfaceApp.cpp",
         "fonts/vgafont.cpp",
     ],
@@ -19,6 +21,8 @@ classic_frontend = {
         File("#/Frontends/classic/EeApp.cpp"),
         File("#/Frontends/classic/SolverApp.cpp"),
         File("#/Frontends/classic/MatrixApp.cpp"),
+        File("#/Frontends/classic/ProbApp.cpp"),
+        File("#/Frontends/classic/RefApp.cpp"),
         File("#/Frontends/classic/SurfaceApp.cpp"),
     ],
 }

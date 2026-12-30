@@ -184,6 +184,26 @@ test_matrix_state = build_host_test(
     list(core_info["cpppath"]),
 )
 
+test_prob_state = build_host_test(
+    "test_prob_state",
+    [
+        "Tests/host/test_prob_state.cpp",
+        "Core/apps/prob/ProbState.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
+test_ref_state = build_host_test(
+    "test_ref_state",
+    [
+        "Tests/host/test_ref_state.cpp",
+        "Core/apps/ref/RefState.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
 test_surface_state = build_host_test(
     "test_surface_state",
     [
@@ -259,6 +279,8 @@ all_test_bins = [
     test_ee_state,
     test_solver_state,
     test_matrix_state,
+    test_prob_state,
+    test_ref_state,
     test_surface_state,
     test_calc_state,
     test_flint_hid,

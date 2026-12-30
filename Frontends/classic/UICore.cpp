@@ -29,6 +29,8 @@
 #include "EeApp.h"
 #include "SolverApp.h"
 #include "MatrixApp.h"
+#include "ProbApp.h"
+#include "RefApp.h"
 #include "SurfaceApp.h"
 
 #ifdef __cplusplus
@@ -1559,11 +1561,6 @@ static SideEffect effectForHandoff(flint::services::handoff::AppId target) {
     }
 }
 
-static void showPendingAppModal(const char *title) {
-    UI_Modal::drawCard(uidisp, title, UI_APP_PENDING, UI_SK_BACK);
-    (void)waitModalKey();
-}
-
 static void runAppLoop(SideEffect next) {
     while (next != SideEffect::None) {
         SideEffect cur = next;
@@ -1609,11 +1606,19 @@ static void runAppLoop(SideEffect next) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchProb) {
-            showPendingAppModal(UI_APP_PROB);
+            int ret = RunProbApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (ret == PROB_APP_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchRef) {
-            showPendingAppModal(UI_APP_REF);
+            int ret = RunRefApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (ret == REF_APP_SHUTDOWN) {
+                want_shutdown = true;
+            }
         }
 
         drainKeyFifo();
