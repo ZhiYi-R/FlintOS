@@ -43,6 +43,17 @@ void test_lcd_expand_exhaustive() {
     alignas(8) uint8_t actual[288];
     uint8_t expected[256];
 
+    // Check empty spans do not touch destination bytes.
+    for (unsigned align = 0u; align < 4u; ++align) {
+        for (unsigned x : {0u, 1u, 7u, 255u, 256u}) {
+            memset(actual, kGuard, sizeof(actual));
+            flint::display::lcd_expand(row, x, x, actual + 8u + align);
+            for (unsigned g = 0u; g < sizeof(actual); ++g) {
+                assert(actual[g] == kGuard);
+            }
+        }
+    }
+
     // Check every destination alignment (0..3), start parity, and boundary width.
     const unsigned starts[] = {0u, 1u, 2u, 3u, 6u, 7u, 15u, 16u, 249u, 250u, 251u, 252u, 253u, 254u, 255u};
     for (unsigned align = 0u; align < 4u; ++align) {
@@ -74,27 +85,36 @@ void test_lcd_expand_wide_patterns() {
     alignas(8) uint8_t actual[288];
     uint8_t expected[256];
 
-    auto check_window = [&](unsigned begin, unsigned end) {
+    auto check_window = [&](unsigned begin, unsigned end, unsigned align = 0u) {
         assert(end - begin >= 64u);
         assert(((begin | end | reinterpret_cast<uintptr_t>(row)) & 7u) == 0u);
         memset(actual, kGuard, sizeof(actual));
         ref_expand(row, begin, end, expected);
-        flint::display::lcd_expand_wide(row, begin, end, actual + 8u);
-        for (unsigned g = 0u; g < 8u; ++g) {
+        flint::display::lcd_expand_wide(row, begin, end, actual + 8u + align);
+        for (unsigned g = 0u; g < 8u + align; ++g) {
             assert(actual[g] == kGuard);
         }
-        assert(memcmp(actual + 8u, expected, end - begin) == 0);
-        for (unsigned g = 8u + (end - begin); g < sizeof(actual); ++g) {
+        assert(memcmp(actual + 8u + align, expected, end - begin) == 0);
+        for (unsigned g = 8u + align + (end - begin); g < sizeof(actual); ++g) {
             assert(actual[g] == kGuard);
         }
     };
 
-    // 1. All-flat rows for every 4-bit gray level 0..15.
+    // 1. All-flat rows for every 4-bit gray level 0..15 across all alignments.
     for (unsigned tone = 0u; tone < 16u; ++tone) {
         memset(row, static_cast<uint8_t>(tone * 17u), sizeof(row));
-        check_window(0u, 256u);
-        check_window(8u, 248u);
-        check_window(64u, 128u);
+        for (unsigned align = 0u; align < 4u; ++align) {
+            check_window(0u, 256u, align);
+            check_window(8u, 248u, align);
+            check_window(64u, 128u, align);
+        }
+    }
+
+    // 1b. Two adjacent flat halves meeting in the middle (exercises x == end after right peel).
+    memset(row, 0x00u, 64u);
+    memset(row + 64u, 0xFFu, 64u);
+    for (unsigned align = 0u; align < 4u; ++align) {
+        check_window(0u, 256u, align);
     }
 
     // 2. Left flat margin + noisy right, noisy left + right flat margin, and both margins.
@@ -110,7 +130,7 @@ void test_lcd_expand_wide_patterns() {
             }
             memset(row, 0xFFu, lm >> 1);
             memset(row + 128u - (rm >> 1), 0x00u, rm >> 1);
-            check_window(0u, 256u);
+            check_window(0u, 256u, (lm + rm) & 3u);
         }
     }
 }
@@ -176,7 +196,30 @@ void test_zram_codec() {
         assert((tag & flint::vm::kZramLenMask) <= 4u + words * 4u);
     }
 
-    // 6. Full compressible page (>896 B nonzero) -> standard LZO stream (<1024 B).
+    // 5b. Sparse spans touching first == 0 and last == 256.
+    memset(page, 0, sizeof(page));
+    for (unsigned i = 0u; i < 10u; ++i) {
+        page[i] = 0x22446688u;
+    }
+    assert((roundtrip(page) & flint::vm::kZramFlagRaw) != 0u);
+    memset(page, 0, sizeof(page));
+    for (unsigned i = 246u; i < 256u; ++i) {
+        page[i] = 0x33557799u;
+    }
+    assert((roundtrip(page) & flint::vm::kZramFlagRaw) != 0u);
+
+    // 6. Exact 900-byte cutoff (>896 B nonzero) -> full-page LZO path, not sparse.
+    memset(page, 0, sizeof(page));
+    for (unsigned i = 0u; i < 225u; ++i) {
+        page[i] = (i % 4u == 0u) ? 0xAAAAAAAAu : 0x55555555u;
+    }
+    {
+        const uint16_t tag = roundtrip(page);
+        assert((tag & flint::vm::kZramFlagRaw) == 0u);
+        assert(tag > 0u && tag < flint::vm::kZramPageSize);
+    }
+
+    // 6b. Full compressible page -> standard LZO stream (<1024 B).
     for (unsigned i = 0u; i < flint::vm::kZramPageWords; ++i) {
         page[i] = (i % 4u == 0u) ? 0xAAAAAAAAu : 0x55555555u;
     }
@@ -192,12 +235,54 @@ void test_zram_codec() {
     }
     assert(roundtrip(page) == (flint::vm::kZramFlagRaw | flint::vm::kZramPageSize));
 
-    // 8. Corrupt framing rejection.
-    uint8_t bad[16]{};
-    assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramPageSize));             // full len without RAW
+    // 7b. Undersized output capacity must fail before touching trailing guard bytes.
+    {
+        constexpr uint8_t kGuard = 0xE7u;
+        // Short raw (<=32 B)
+        memset(page, 0, sizeof(page));
+        page[0] = 0x12345678u;
+        memset(encoded, kGuard, sizeof(encoded));
+        assert(flint::vm::zram_pack(page, encoded, 7u, wrk) == flint::vm::kZramPackError);
+        assert(encoded[7] == kGuard);
+
+        // Medium sparse (64 B): worst_case = 64 + 4 + 64 + 3 = 135; cap = 4 + 134 is too small.
+        memset(page, 0, sizeof(page));
+        for (unsigned i = 0u; i < 16u; ++i) page[i] = next_u32() | 1u;
+        memset(encoded, kGuard, sizeof(encoded));
+        assert(flint::vm::zram_pack(page, encoded, 4u + 134u, wrk) == flint::vm::kZramPackError);
+        assert(encoded[4u + 134u] == kGuard);
+
+        // Full page (>896 B): worst_case = 1024 + 64 + 64 + 3 = 1155; cap = 1154 is too small.
+        for (unsigned i = 0u; i < flint::vm::kZramPageWords; ++i) page[i] = next_u32() | 1u;
+        memset(encoded, kGuard, sizeof(encoded));
+        assert(flint::vm::zram_pack(page, encoded, 1154u, wrk) == flint::vm::kZramPackError);
+        assert(encoded[1154u] == kGuard);
+    }
+
+    // 8. Zero tag with null slot succeeds without dereferencing slot.
+    memset(decoded, 0xCC, sizeof(decoded));
+    assert(flint::vm::zram_unpack(decoded, nullptr, 0u));
+    for (unsigned i = 0u; i < flint::vm::kZramPageSize; ++i) {
+        assert(decoded[i] == 0u);
+    }
+
+    // 9. Corrupt framing & malformed LZO stream rejection.
+    uint8_t bad[32]{};
+    assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramPackError));           // 0xFFFF error tag
+    assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramPageSize));            // full len without RAW
     assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 0u));        // RAW len == 0
     assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 4u));        // RAW len == 4
     assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 1025u));     // RAW len > 1024
+    {
+        const uint16_t hdr[2] = {0u, 0u};
+        memcpy(bad, hdr, sizeof(hdr));
+        assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 8u));    // compressed words == 0
+    }
+    {
+        const uint16_t hdr[2] = {0u, flint::vm::kZramShortRaw};
+        memcpy(bad, hdr, sizeof(hdr));
+        assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 8u));    // raw words == 0
+    }
     {
         const uint16_t hdr[2] = {256u, static_cast<uint16_t>(1u | flint::vm::kZramShortRaw)};
         memcpy(bad, hdr, sizeof(hdr));
@@ -212,6 +297,18 @@ void test_zram_codec() {
         const uint16_t hdr[2] = {0u, static_cast<uint16_t>(2u | flint::vm::kZramShortRaw)};
         memcpy(bad, hdr, sizeof(hdr));
         assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 8u));    // raw length mismatch
+    }
+    {
+        // Truncated/corrupt sparse LZO payload.
+        const uint16_t hdr[2] = {4u, 32u};
+        memcpy(bad, hdr, sizeof(hdr));
+        memset(bad + 4u, 0xFFu, 12u);
+        assert(!flint::vm::zram_unpack(decoded, bad, flint::vm::kZramFlagRaw | 16u));
+    }
+    {
+        // Corrupt full-page LZO stream.
+        memset(bad, 0xFFu, sizeof(bad));
+        assert(!flint::vm::zram_unpack(decoded, bad, 16u));
     }
 }
 

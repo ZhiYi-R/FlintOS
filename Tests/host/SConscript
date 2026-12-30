@@ -19,6 +19,7 @@ cjk_font_h = core_info["make_cjk_header"](
 
 test_base = host_env.Clone()
 test_base.Append(
+    CCFLAGS=["-UNDEBUG"],
     CFLAGS=["-std=gnu11", "-O2"],
     CXXFLAGS=["-std=gnu++20", "-O2"],
 )

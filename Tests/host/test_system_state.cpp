@@ -732,9 +732,16 @@ static void test_power_and_standby() {
     assert(!sys.check_auto_power_off(&woke));
     assert(woke && fake::g_standby_calls == 1);
 
-    // try_sync_and_power_off: SyncFailed, PowerOffFailed, WokeFromStandby, Quit
+    // try_sync_and_power_off: SyncFailed clears low-batt/idle tracking so auto-off
+    // does not immediately re-enter the failure modal on the next tick.
+    fake::g_batt = {2100U, false, true};
+    assert(!sys.check_auto_power_off());
+    fake::g_ticks_ms += 15000U;
+    assert(sys.check_auto_power_off());
     fake::g_sync_status = flint::pal::fs::Status::IoError;
     assert(sys.try_sync_and_power_off() == ShutdownStatus::SyncFailed);
+    assert(!sys.check_auto_power_off());
+    fake::g_batt = {4100U, false, false};
     fake::g_sync_status = flint::pal::fs::Status::Ok;
     fake::g_should_quit = false;
     // Failed cut counts as activity: with the fake clock pushed past the idle
@@ -775,8 +782,7 @@ static void test_ui_clock() {
         assert(!r.session && r.seconds == 42u);
     }
 
-    // 2. Working-then-stalled RTC: once the RTC has advanced at least once,
-    //    a later stall continues smoothly from the last valid wall-clock anchor.
+    // 2. Working-then-stalled RTC with re-lock and second stall.
     {
         UiClock clk;
         auto r = clk.sample(1000u, 86398u);
@@ -789,6 +795,30 @@ static void test_ui_clock() {
         assert(r.session && r.seconds == 3u);
         r = clk.sample(7000u, 10u);
         assert(!r.session && r.seconds == 10u);
+        // Second stall after re-lock continues from the new anchor (10 + 4 = 14).
+        r = clk.sample(11000u, 10u);
+        assert(r.session && r.seconds == 14u);
+    }
+
+    // 3. Invalid RTC at boot (UINT32_MAX) falls back immediately to session uptime.
+    {
+        UiClock clk;
+        auto r = clk.sample(5000u, UINT32_MAX);
+        assert(r.session && r.seconds == 5u);
+        r = clk.sample(7500u, UINT32_MAX);
+        assert(r.session && r.seconds == 7u);
+        r = clk.sample(8000u, 120u);
+        assert(!r.session && r.seconds == 120u);
+    }
+
+    // 4. set_session() called before 3.5 s stall preserves chosen time on fallback.
+    {
+        UiClock clk;
+        auto r = clk.sample(1000u, 500u);
+        assert(!r.session && r.seconds == 500u);
+        clk.set_session(2000u, 7200u);
+        r = clk.sample(4600u, 500u);
+        assert(r.session && r.seconds == 7202u);
     }
 }
 
