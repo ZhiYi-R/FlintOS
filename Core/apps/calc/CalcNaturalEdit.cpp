@@ -977,6 +977,65 @@ bool CalcNaturalEditor::backspace() {
         return true;
     }
 
+    if (pk == NAT_MATRIX) {
+        NatMatrix &m = mats[items[p].data];
+        if (!itemAllSlotsEmpty(p)) {
+            const int r = static_cast<int>(slot) / m.cols;
+            const int c = static_cast<int>(slot) % m.cols;
+            /* Backspace at start of an all-empty trailing row trims that row */
+            if (m.rows > 1 && r == m.rows - 1 && c == 0) {
+                bool row_empty = true;
+                for (int cc = 0; cc < m.cols; ++cc) {
+                    const int16_t cell = m.cells[r * m.cols + cc];
+                    if (cell >= 0 && rows[cell].head >= 0) { row_empty = false; break; }
+                }
+                if (row_empty) {
+                    for (int cc = 0; cc < m.cols; ++cc) {
+                        freeRow(m.cells[r * m.cols + cc]);
+                        m.cells[r * m.cols + cc] = -1;
+                    }
+                    m.rows--;
+                    int16_t dst = m.cells[(m.rows - 1) * m.cols + (m.cols - 1)];
+                    cur_row = dst;
+                    cur_after = rows[dst].tail;
+                    layout_dirty = true;
+                    return true;
+                }
+            }
+            /* Backspace at start of an all-empty trailing column trims that column */
+            if (m.cols > 1 && c == m.cols - 1) {
+                bool col_empty = true;
+                for (int rr = 0; rr < m.rows; ++rr) {
+                    const int16_t cell = m.cells[rr * m.cols + c];
+                    if (cell >= 0 && rows[cell].head >= 0) { col_empty = false; break; }
+                }
+                if (col_empty) {
+                    for (int rr = 0; rr < m.rows; ++rr) {
+                        freeRow(m.cells[rr * m.cols + c]);
+                    }
+                    const uint8_t new_cols = static_cast<uint8_t>(m.cols - 1);
+                    int16_t next_cells[NAT_MAT_MAX_DIM * NAT_MAT_MAX_DIM];
+                    for (int k = 0; k < NAT_MAT_MAX_DIM * NAT_MAT_MAX_DIM; ++k) next_cells[k] = -1;
+                    for (int rr = 0; rr < m.rows; ++rr) {
+                        for (int cc = 0; cc < new_cols; ++cc) {
+                            next_cells[rr * new_cols + cc] = m.cells[rr * m.cols + cc];
+                        }
+                    }
+                    for (int k = 0; k < NAT_MAT_MAX_DIM * NAT_MAT_MAX_DIM; ++k) m.cells[k] = next_cells[k];
+                    m.cols = new_cols;
+                    for (int k = 0; k < m.rows * m.cols; ++k) {
+                        if (m.cells[k] >= 0) rows[m.cells[k]].parent_slot = static_cast<uint8_t>(k);
+                    }
+                    int16_t dst = m.cells[r * m.cols + (m.cols - 1)];
+                    cur_row = dst;
+                    cur_after = rows[dst].tail;
+                    layout_dirty = true;
+                    return true;
+                }
+            }
+        }
+    }
+
     /* Calculus / log / matrix templates: delete entire template if trivially empty */
     bool trivially_empty = itemAllSlotsEmpty(p);
     if (!trivially_empty) {

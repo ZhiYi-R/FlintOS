@@ -1527,6 +1527,90 @@ static bool canConvertNumber(const giac::gen &g, unsigned depth) {
     }
 }
 
+static bool hasComplexNode(const giac::gen &g, unsigned depth) {
+    if (depth == 0) return false;
+    if (g.type == giac::_CPLX) return !giac::is_exactly_zero(*(g._CPLXptr + 1));
+    if (g.type == giac::_SYMB) return hasComplexNode(g._SYMBptr->feuille, depth - 1);
+    if (g.type == giac::_VECT && g._VECTptr != NULL && g._VECTptr->size() <= 8) {
+        for (const giac::gen &item : *g._VECTptr) {
+            if (hasComplexNode(item, depth - 1)) return true;
+        }
+    }
+    return false;
+}
+
+static bool canConvertComplexScalar(const giac::gen &g, unsigned depth) {
+    if (depth == 0) return false;
+    switch (g.type) {
+    case giac::_INT_:
+    case giac::_DOUBLE_:
+        return true;
+    case giac::_CPLX:
+        return canConvertComplexScalar(*(g._CPLXptr), depth - 1) &&
+               canConvertComplexScalar(*(g._CPLXptr + 1), depth - 1);
+    case giac::_IDNT:
+        return g == giac::cst_pi;
+    case giac::_FRAC:
+        return canConvertComplexScalar(g._FRACptr->num, depth - 1) &&
+               canConvertComplexScalar(g._FRACptr->den, depth - 1);
+    case giac::_VECT:
+        if (g._VECTptr == NULL || g._VECTptr->size() > 8) return false;
+        for (const giac::gen &item : *g._VECTptr) {
+            if (!canConvertComplexScalar(item, depth - 1)) return false;
+        }
+        return true;
+    case giac::_SYMB: {
+        const giac::unary_function_ptr &op = g._SYMBptr->sommet;
+        if (op != giac::at_plus && op != giac::at_prod && op != giac::at_pow &&
+            op != giac::at_neg && op != giac::at_inv && op != giac::at_sqrt &&
+            op != giac::at_exp && op != giac::at_ln && op != giac::at_sin &&
+            op != giac::at_cos && op != giac::at_tan && op != giac::at_polar_complex) {
+            return false;
+        }
+        return canConvertComplexScalar(g._SYMBptr->feuille, depth - 1);
+    }
+    default:
+        return false;
+    }
+}
+
+static std::string buildComplexAlternate(const giac::gen &ge, giac::context *ctx,
+                                         bool deg_mode, uint8_t digits, bool scientific) {
+    if (ge.type == giac::_VECT || !hasComplexNode(ge, 6) ||
+        !canConvertComplexScalar(ge, 6) || giac::taille(ge, 24) > 24) {
+        return {};
+    }
+    const bool was_polar = containsPolarComplex(ge, 0);
+    giac::gen fd = giac::evalf(ge, 1, ctx);
+    if (fd.type != giac::_CPLX) return {};
+    const giac::gen &gre = *(fd._CPLXptr);
+    const giac::gen &gim = *(fd._CPLXptr + 1);
+    auto to_double = [](const giac::gen &v, double &out) -> bool {
+        if (v.type == giac::_DOUBLE_) { out = v._DOUBLE_val; return std::isfinite(out); }
+        if (v.type == giac::_INT_)    { out = static_cast<double>(v.val); return true; }
+        return false;
+    };
+    double re_v = 0.0, im_v = 0.0;
+    if (!to_double(gre, re_v) || !to_double(gim, im_v)) return {};
+    const double r = std::hypot(re_v, im_v);
+    if (!std::isfinite(r) || r <= 0.0 || std::fabs(im_v) <= 1e-12 * r) return {};
+
+    if (was_polar) {
+        std::string im_s = displayNumber(giac::gen(std::fabs(im_v)), ctx, digits, scientific);
+        if (std::fabs(re_v) <= 1e-12 * r) {
+            return (im_v < 0.0 ? "-" : "") + im_s + "*i";
+        }
+        std::string re_s = displayNumber(giac::gen(re_v), ctx, digits, scientific);
+        return re_s + (im_v < 0.0 ? "-" : "+") + im_s + "*i";
+    }
+    double th = std::atan2(im_v, re_v);
+    if (deg_mode) th *= 180.0 / 3.14159265358979323846;
+    if (std::fabs(th) < 1e-12) th = 0.0;
+    std::string r_s = displayNumber(giac::gen(r), ctx, digits, scientific);
+    std::string th_s = displayNumber(giac::gen(th), ctx, digits, scientific);
+    return "polar_complex(" + r_s + "," + th_s + ")";
+}
+
 // Only an exact power of ten can use this shorthand. In particular
 // never replace another long integer with rounded, copyable text.
 static void shortenExactPower(std::string &text) {
@@ -1903,6 +1987,10 @@ void CalcEngine::runEvalJob() {
                     !lostComponent(ge,decimal)) {
                     alternate = displayNumber(decimal, ctx, m_display_digits, m_scientific);
                 }
+            }
+            if (alternate.empty() && !decimal_range && matrix == MatrixPreview::None &&
+                !m_aborted && !giac::ctrl_c && !giac::interrupted) {
+                alternate = buildComplexAlternate(ge, ctx, m_req_deg, m_display_digits, m_scientific);
             }
         }
 

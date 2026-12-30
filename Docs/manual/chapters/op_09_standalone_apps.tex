@@ -1,0 +1,87 @@
+% ============================================================================
+% 第 9 章：独立专业应用（EE / Solver / Matrix / Prob / Ref）
+% ============================================================================
+\chapter{独立专业应用与跨应用联动}
+
+FlintOS 桌面以 2$\times$4 网格提供 7 个独立计算应用（桌面按数字键 \key{1}–\key{7} 直达），各应用均在进入时动态分配状态并在退出时释放，不增加常驻静态 RAM 占用。应用内部均支持按 \key{VIEWS} 打开页签切换器、按 \shiftcombo{F1}–\shiftcombo{F4} 直切页签、按 \key{HOME} 返回桌面，以及通过 \code{->Calc} / \code{系统图} 软键完成跨应用数据接力（\code{AppHandoff}）。
+
+\section{电子工程工作台（EE，桌面 \key{3}）}
+
+EE 应用包含 4 个页签（\shiftcombo{F1}–\shiftcombo{F4} 切换）：
+\begin{enumerate}
+  \item \textbf{公式（Formulas）}：196 条电子工程公式库与反向求解器，操作见第 7 章。
+  \item \textbf{系统（Systems）}：8 阶 $s$ 域波特图、根轨迹、奈奎斯特图及二阶阶跃响应指标，操作见第 6 章。
+  \item \textbf{框图（Block）}：面向控制理论与信号流图考题的系统框图自动化简工具。
+  \item \textbf{电路（Circuit）}：不依赖 CAS 的毫秒级电路、相量与传输线计算工具。
+\end{enumerate}
+
+\subsection{系统框图梅森增益自动化简（Block）}
+
+框图模型支持最多 12 个节点与 24 条有向支路（增益可为符号 \code{G1}、\code{H2} 或具体 $s$ 域表达式 \code{K/(s*(s+2))}）。屏幕上部自动沿主干水平排版，上方弧线绘制前馈支路、下方弧线绘制反馈支路，并区分比较点与引出点。
+
+\begin{itemize}[itemsep=0.1em, topsep=0.2em]
+  \item \textbf{编辑操作}：\softkey{F1}\;\texttt{+串联} 向主干尾部追加串联支路；\softkey{F2}\;\texttt{+反馈} 录入任意起止节点与符号（\code{+}/\code{-}）的反馈或前馈支路；\key{$\uparrow$}/\key{$\downarrow$} 选中支路后按 \key{ENTER} 编辑增益，按 \key{BS} 删除。
+  \item \textbf{内置 8 组经典考题模板（\softkey{F3}\;\texttt{模板}）}：单位/非单位单闭环、嵌套双闭环、交错双反馈、带扰动 $N(s)$ 系统（可切输入输出节点求 $C/R$、$C/N$、$E/R$）、前馈复合控制、双通路并联、含自环信号流图，以及可直接跳波特图的三阶具体 $s$ 域闭环。
+  \item \textbf{节点切换与化简}：按 \softkey{F4}\;\texttt{节点} 切换输入/输出节点对；按 \softkey{F5}\;\texttt{化简} 执行梅森增益公式求解：先即时给出全部前向通路 $P_k$、独立回路 $L_i$ 与互不接触回路组（可在结果页查看分步明细），随后异步调用 Giac \code{normal()} 输出化简后传函（超过 24 回路时自动改用节点线性方程求解）。在结果页按 \softkey{F3} 送入 Calc，按 \softkey{F4} 将具体 $s$ 域传函直接送入「系统」页绘图。
+\end{itemize}
+
+\subsection{电路与微波速算（Circuit）}
+
+按 \softkey{F1} 轮换 5 组零 CAS 计算工具（输入支持 SI 后缀与 \code{a+bj} / \code{r@deg} 复数写法）：
+\begin{enumerate}
+  \item \textbf{相量运算}：计算 $Z_1+Z_2$、$Z_1-Z_2$、$Z_1 Z_2$、$Z_1/Z_2$、$Z_1 \parallel Z_2$，同步显示直角与极坐标 $r\angle\theta^\circ$。
+  \item \textbf{RLC 谐振}：输入 $R, L, C$ 及串/并联模式，即时给出 $f_0$、$\omega_0$、品质因数 $Q$、带宽 $\text{BW}$ 及上下截止频率 $f_L, f_H$。
+  \item \textbf{无耗传输线}：输入 $Z_0, Z_L, l/\lambda$，即时求反射系数 $|\Gamma|\angle\theta_\Gamma$、驻波比 $\text{VSWR}$、回波损耗 $\text{RL(dB)}$ 与输入阻抗 $Z_{\text{in}}$。
+  \item \textbf{Y-$\Delta$ 阻抗互换}：支持复阻抗星形/三角形网络双向转换。
+  \item \textbf{分压与 E24 速配}：由 $V_{\text{in}}, V_{\text{out}}, R_1$ 反算 $R_2$ 并给出最近 E24 标称电阻与误差。
+\end{enumerate}
+
+\section{独立求解器（Solver，桌面 \key{4}）}
+
+按 \shiftcombo{F1}–\shiftcombo{F4} 或 \key{VIEWS} 切换 4 个求解模式：
+\begin{itemize}[itemsep=0.1em, topsep=0.2em]
+  \item \textbf{多项式求根（Poly）}：支持 2–8 次实系数多项式（降幂输入系数），采用本地 Aberth-Ehrlich 算法毫秒级求出全部实根与共轭复根，并显示最大残差 $|P(r)|$。
+  \item \textbf{复数线性方程组（Lin）}：支持 2$\times$2 至 5$\times$5 增广矩阵 $[A\mid b]$，单元格支持 \code{a+bj}、\code{r@deg} 与 SI 后缀（适用于交流节点电压法与网孔电流法），采用本地复数高斯主元消去，直接给出每个未知量的直角与相量极坐标解。
+  \item \textbf{非线性方程（Nonlin）}：调用 Giac \code{fsolve}（带初值）或 \code{solve} 求符号/数值解，按 \key{ON/C} 可随时中断。
+  \item \textbf{常微分方程（ODE）}：同时提供 Giac \code{desolve} 解析解与本地二阶常系数方程 RK4 数值样点表（支持按初值 $y(0), y'(0)$ 快速校验过渡过程）。
+\end{itemize}
+
+\section{独立矩阵工具（Matrix，桌面 \key{5}）}
+
+直接读写与 Calc 共享的 \code{M1..M9}（最大 5$\times$5），并扩展支持复数（\code{3+4j}）与符号 \code{s}（如状态矩阵 $A$）。编辑器提供增/减行列与复数快速录入，按 \softkey{F1}\;\texttt{工具} 打开 2$\times$5 编号运算网格（按 \key{1}–\key{0} 执行）：
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{@{}C{10mm}L{34mm}C{10mm}X@{}}
+  \toprule
+  \tableheaderrow \thcell{编号} & \thcell{运算} & \thcell{编号} & \thcell{运算} \\
+  \midrule
+  \key{1} & 行列式 \code{det(M)} & \key{6} & 特征向量 \code{eigenvects(M)} \\
+  \rowcolor{exRowAlt}
+  \key{2} & 逆矩阵 \code{inv(M)} & \key{7} & \textbf{状态预解矩阵} \code{inv(s*idn(n)-M)} \\
+  \key{3} & 行最简 \code{rref(M)} & \key{8} & 特征多项式 \code{pcar(M,s)} \\
+  \rowcolor{exRowAlt}
+  \key{4} & 矩阵乘 \code{M*M\_b} & \key{9} & 转置/共轭转置 \code{tran(M)} \\
+  \key{5} & 特征值 \code{eigenvals(M)} & \key{0} & 秩与迹 \code{[rank(M),trace(M)]} \\
+  \bottomrule
+\end{tabularx}
+\end{center}
+计算完成后可在结果页将结果送回 Calc 编辑区。
+
+\section{概率与统计（Prob，桌面 \key{6}）}
+
+全部运算采用本地双精度数值实现（无需等待 CAS），包含 3 个页签：
+\begin{enumerate}
+  \item \textbf{分布（Dist）}：3$\times$3 网格选择 9 种分布——正态 $N(\mu,\sigma^2)$（同步给出 $\Phi(z)$、通信误码率右尾函数 $Q(z)=\tfrac{1}{2}\operatorname{erfc}(z/\sqrt{2})$ 及反函数 $Q^{-1}(p)$）、学生 $t$、卡方 $\chi^2$、$F$、二项、泊松、指数、均匀、几何分布。按 \softkey{F2} 在正向（PDF/PMF、CDF、上尾）与逆向（分位数 $F^{-1}(p)$ / $Q^{-1}(p)$）之间切换。
+  \item \textbf{检验（Test）}：按 \softkey{F1} 切换 5 种假设检验——单样本 $Z$ 检验、单样本 $t$ 检验、双样本 Welch $t$ 检验、单样本比例 $Z$ 检验与方差卡方检验，输出检验统计量、自由度、单双侧 $p$ 值、置信区间及拒绝/接受结论。
+  \item \textbf{统计（Stat）}：以逗号分隔录入样本 $X$（及可选配对样本 $Y$），实时给出样本量 $n$、均值、样本/总体标准差、五数概括（Min/$Q_1$/Med/$Q_3$/Max）；输入 $Y$ 时自动计算最小二乘线性回归 $y=ax+b$、相关系数 $r$ 与 $R^2$，按 \softkey{F3} 将均值或回归方程送入 Calc。
+\end{enumerate}
+
+\section{工程速查（Ref，桌面 \key{7}）}
+
+全部采用本地实时计算，包含 4 个页签：
+\begin{enumerate}
+  \item \textbf{进制与位运算（Base）}：同屏显示 \code{DEC / HEX / OCT / BIN}，\softkey{F1} 切换位宽与符号（\code{U8/S8/U16/S16/U32/S32/U64/S64}），\softkey{F2} 切换运算（\code{A, AND, OR, XOR, NOT, <<, >>, ROL, ROR, ADD, SUB}），支持 \code{0x}/\code{0b}/\code{0o} 与十进制输入。
+  \item \textbf{IEEE-754 与时钟分频（FP32）}：单精度浮点与 32 位十六进制双向编解码（拆分显示符号位 $S$、阶码 $E$、尾数 $M$ 与 \code{Normal/Subnorm/Zero/Inf/NaN} 类型）；按 \softkey{F1} 切至 UART/定时器分频模式，输入系统主频、目标波特率/频率与过采样倍数，给出最佳整数分频值与实际相对误差百分比。
+  \item \textbf{dB 与常用单位（dB/RF）}：按 \softkey{F1} 切换四组工具——dBm 与负载阻抗 $Z_0$ 换算功率/$V_{\text{rms}}$/$V_{\text{pp}}$/dB$\mu$V、频率与介电常数 $\varepsilon_r$ 换算波长 $\lambda,\lambda/2,\lambda/4$ 与相速 $v_p$、电压/功率线性倍数与 dB 双向换算，以及温度与角度互转。
+  \item \textbf{物理常数（Const）}：收录 16 项电子工程与物理常用常数（$c, q_e, k_B, V_T(300\text{K}), h, \hbar, \varepsilon_0, \mu_0, \eta_0, m_e, m_p, N_A, R_g, g_0, \text{Np}\to\text{dB}, kT_0$），按 \key{ENTER} 或 \softkey{F5} 一键送入 Calc。
+\end{enumerate}

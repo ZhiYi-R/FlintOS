@@ -32,10 +32,13 @@
 
 Core layer and frontends under `Core/` and `Frontends/`:
 
-- `Gray4bpp`, `Mono1bpp`, and `RGB565` rendering with standard, `131×64` compact, and `320×240` touch frontends covering `Apps`, `Files`, text viewer, `Term`, `Sys`, `Set`, and `Info`;
+- `Gray4bpp`, `Mono1bpp`, and `RGB565` rendering with standard, `131×64` compact, and `320×240` touch frontends; 2×4 desktop launcher for 7 standalone apps plus `Files`, text viewer, `Term`, `Sys`, `Set`, and `Info`;
 - Bilingual English / Chinese UI with live switching in Settings, using 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables generated from GNU Unifont at build time;
-- Native **Calc**: 2D natural math editing and rendering, `SHIFT+F1` template palette, symbolic CAS, 2D explicit/implicit plotting, $s$-domain plots for Bode, Root Locus, and Nyquist, list statistics, and 196 EE formulas;
-- Standalone **3D Surface Plotter `SurfaceApp`** with hidden-line removal and 2×2 Bayer ordered dithering on 1bpp;
+- Native **Calc**: 2D natural math editing and rendering, `SHIFT+F1` template palette, symbolic CAS, `F<>D` rectangular/polar complex toggle, 2D explicit/implicit plotting, and list statistics;
+- Standalone **3D Surface Plotter (`SurfaceApp`)** with hidden-line removal and 2×2 Bayer ordered dithering on 1bpp;
+- Standalone **EE Workbench (`EeApp`)**: 196 EE formulas with reverse solver, 8th-order $s$-domain Bode/Root Locus/Nyquist + 2nd-order step metrics, Mason's gain formula block diagram reducer (8 exam presets + node-equation fallback), and zero-CAS circuit/phasor/RLC/transmission-line tools;
+- Standalone **Solver (`SolverApp`)** & **Matrix (`MatrixApp`)**: degree 2–8 polynomial complex roots, 2×2–5×5 complex AC linear systems, nonlinear & ODE/RK4 solving; `M1–M9` real/complex/symbolic `s` matrix editor with 10 operations including state-space resolvent `(sI-A)^-1`;
+- Standalone **Probability & Stats (`ProbApp`)** & **Engineering Reference (`RefApp`)**: 9 distributions (including comm $Q(x)/Q^{-1}(p)$), 5 hypothesis tests with CIs, 1/2-var CSV stats & regression; 8–64 bit base/bit ops, IEEE-754 float32 codec, UART/timer divider, dBm/wavelength/dB converters, and 16 EE constants, all linked via `AppHandoff`;
 - USB HID **FHID v2** protocol and foreground `RemoteCalc` service for remote evaluation, telemetry, file management, flashing, and backups; see [Docs/FHID.md](./Docs/FHID.md);
 - Dual-slot `SystemConfig` persistence with board-declared contrast bounds, key legends, and capability flags;
 - Pruned Giac 1.4.9 and LibTomMath compiled from source via Git submodules;
@@ -169,7 +172,7 @@ Individual targets: `reg_verify`, `check-memory-layout`, `check-mmu-asm`, `host-
 - `reg_verify`: compiles `static_assert` checks for the typed register model;
 - `check-memory-layout`: verifies `sys.elf` `.data`/`.bss` stays clear of the Giac slab range `0x02000000..0x02006FFF` and contains no `RWX` `LOAD` segments;
 - `check-mmu-asm`: checks OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits `[6:3]`;
-- `host-tests`: runs 12 host tests covering flash bounds, FatFs mount state, VROM mappings, gray/mono bilingual UI rendering, 2D natural math editing, EE formulas, $s$-domain plots, `TurboGovernor`, `SystemState`, `SurfaceState`, `CalcState`, FHID v2, and `RemoteCalc`;
+- `host-tests`: runs 20 host tests covering flash bounds, FatFs mount state, VROM mappings, bootloader codecs, gray/mono bilingual UI rendering, 2D natural math editing, EE formulas, $s$-domain plots, Mason block diagram reduction, `EE`/`Solver`/`Matrix`/`Prob`/`Ref`/`Surface`/`Calc`/`System` state machines, `TurboGovernor`, FHID v2, and `RemoteCalc`;
 - `edb-host`: builds the legacy EDB tool on non-Windows hosts.
 
 ## Basic use

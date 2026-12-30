@@ -288,6 +288,43 @@ static void test_smart_backspace_and_empty_slots() {
     assert(ed.moveDown());
     assert(ed.insertText("+1"));
     assert_giac(ed, "x^2+1");
+
+    // Matrix: backspace trims an accidentally added empty trailing row or column
+    ed.clear();
+    assert(ed.insertMatrix(2, 2));
+    assert(ed.insertChar('1'));
+    assert(ed.moveRight());
+    assert(ed.insertChar('2'));
+    assert(ed.moveRight());
+    assert(ed.insertChar('3'));
+    assert(ed.moveRight());
+    assert(ed.insertChar('4'));
+    assert(ed.insertMatrixRow());
+    assert(ed.backspace()); // trims empty 3rd row
+    assert_giac(ed, "[[1,2],[3,4]]");
+    assert(ed.insertMatrixCol());
+    assert(ed.backspace()); // trims empty 3rd col
+    assert_giac(ed, "[[1,2],[3,4]]");
+
+    // Lists and function calls allow unrestricted inner editing & unwrapping
+    ed.clear();
+    assert(ed.insertParen(1)); // [...]
+    assert(ed.insertText("1,2,3"));
+    assert(ed.closeParen(1));
+    assert(ed.backspace()); // enters list at end
+    assert(ed.backspace()); // deletes '3'
+    assert(ed.backspace()); // deletes ','
+    assert_giac(ed, "[1,2]");
+
+    // Structural protection: backspacing at start of non-empty fraction numerator preserves denominator
+    ed.clear();
+    assert(ed.insertChar('1'));
+    assert(ed.insertFraction(true));
+    assert(ed.insertChar('2'));
+    assert(ed.moveUp());   // into numerator
+    assert(ed.moveLeft()); // start of numerator
+    assert(ed.backspace()); // jumps before fraction without destroying '2'
+    assert_giac(ed, "1/2");
 }
 
 static void test_reverse_parser_roundtrips() {

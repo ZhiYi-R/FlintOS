@@ -27,29 +27,26 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \node[anchor=east, text=exLcdBg, font=\ttfamily\bfseries\scriptsize] at (10.10, 4.80)
       {S \quad 1.4V \quad 18:30};
 
-    \fill[exLcdFrame!16!exLcdBg, rounded corners=2pt] (0.20,2.66) rectangle (5.00,4.34);
-    \draw[exLcdFrame, line width=1.2pt, rounded corners=2pt] (0.20,2.66) rectangle (5.00,4.34);
-    \node[anchor=west, text=exLcdFrame, font=\sffamily\bfseries\small] at (0.42, 3.82) {计算器（Calc）};
-    \node[anchor=west, text=exLcdFrame!80, font=\sffamily\scriptsize] at (0.42, 3.12) {符号与绘图};
-    \draw[exLcdFrame, line width=0.6pt] (3.85,3.00) rectangle (4.78,4.02);
-    \node[text=exLcdFrame, font=\ttfamily\scriptsize] at (4.315, 3.51) {$\int f\,dx$};
+    \fill[exLcdFrame!16!exLcdBg, rounded corners=2pt] (0.20,2.66) rectangle (2.56,4.34);
+    \draw[exLcdFrame, line width=1.2pt, rounded corners=2pt] (0.20,2.66) rectangle (2.56,4.34);
+    \node[anchor=north west, text=exLcdFrame!75, font=\ttfamily\tiny] at (0.26, 4.28) {1};
+    \node[text=exLcdFrame, font=\sffamily\bfseries\footnotesize] at (1.38, 3.68) {计算器};
+    \node[text=exLcdFrame!80, font=\ttfamily\scriptsize] at (1.38, 3.06) {Calc};
 
-    \fill[white!45!exLcdBg, rounded corners=2pt] (0.20,0.78) rectangle (5.00,2.46);
-    \draw[exLcdFrame!80, line width=0.6pt, rounded corners=2pt] (0.20,0.78) rectangle (5.00,2.46);
-    \node[anchor=west, text=exLcdFrame, font=\sffamily\bfseries\small] at (0.42, 1.94) {3D绘图（3D Plot）};
-    \node[anchor=west, text=exLcdFrame!80, font=\sffamily\scriptsize] at (0.42, 1.24) {三维曲面};
-    \draw[exLcdFrame!80, line width=0.5pt] (3.88,1.12) -- (4.32,1.98) -- (4.78,1.22) -- cycle;
-
-    \foreach \rx/\ry/\zh/\en in {
-      5.24/2.66/文件/Files,
-      7.74/2.66/终端/Term,
-      5.24/0.78/系统/Sys,
-      7.74/0.78/设置/Set
+    \foreach \rx/\ry/\num/\zh/\en in {
+      2.69/2.66/2/3D绘图/3D,
+      5.18/2.66/3/电子工程/EE,
+      7.67/2.66/4/求解器/Solve,
+      0.20/0.78/5/矩阵/Matrix,
+      2.69/0.78/6/概率统计/Prob,
+      5.18/0.78/7/工程速查/Ref,
+      7.67/0.78/8/文件/Files
     }{
-      \fill[white!45!exLcdBg, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.30,\ry+1.68);
-      \draw[exLcdFrame!80, line width=0.6pt, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.30,\ry+1.68);
-      \node[text=exLcdFrame, font=\sffamily\bfseries\footnotesize] at (\rx+1.15, \ry+1.06) {\zh};
-      \node[text=exLcdFrame!75, font=\ttfamily\scriptsize] at (\rx+1.15, \ry+0.48) {\en};
+      \fill[white!45!exLcdBg, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.36,\ry+1.68);
+      \draw[exLcdFrame!80, line width=0.6pt, rounded corners=2pt] (\rx,\ry) rectangle (\rx+2.36,\ry+1.68);
+      \node[anchor=north west, text=exLcdFrame!70, font=\ttfamily\tiny] at (\rx+0.06, \ry+1.62) {\num};
+      \node[text=exLcdFrame, font=\sffamily\bfseries\footnotesize] at (\rx+1.18, \ry+1.04) {\zh};
+      \node[text=exLcdFrame!75, font=\ttfamily\scriptsize] at (\rx+1.18, \ry+0.44) {\en};
     }
 
     \draw[exLcdFrame, line width=0.6pt] (0,0.60) -- (10.24,0.60);
@@ -63,7 +60,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 4.80) -- (11.15, 4.80)
       node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {14\,px 状态栏};
     \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 2.56) -- (11.15, 2.56)
-      node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {98\,px 内容区（3$\times$2）};
+      node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {98\,px 内容区（2$\times$4）};
     \draw[{Latex[length=1.4mm]}-, exMuted, thin] (10.55, 0.30) -- (11.15, 0.30)
       node[anchor=west, font=\sffamily\scriptsize, text=exSlate] {15\,px F1--F6 软键栏};
   \end{tikzpicture}
@@ -75,7 +72,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 
 \section{应用（Apps）启动器}
 
-\softkey{F1}\;\texttt{应用} 页以 3 列 $\times$ 2 行卡片排列系统入口：左侧两张大卡片分别启动\textbf{计算器（Calc）}与\textbf{3D绘图（3D Plot）}，右侧 2$\times$2 卡片分别进入文件、终端、系统与设置。使用方向键移动焦点并按 \key{ENTER} 打开；在桌面任意页面按 \key{APPS} 可直接进入计算器，在应用页按数字键 \key{3} 可直接启动 3D 绘图。
+\softkey{F1}\;\texttt{应用} 页以 2 行 $\times$ 4 列编号卡片排列 8 个常用入口：\key{1} \textbf{计算器（Calc）}、\key{2} \textbf{3D绘图（3D）}、\key{3} \textbf{电子工程（EE）}、\key{4} \textbf{求解器（Solver）}、\key{5} \textbf{矩阵（Matrix）}、\key{6} \textbf{概率统计（Prob）}、\key{7} \textbf{工程速查（Ref）} 与 \key{8} \textbf{文件（Files）}。使用方向键移动焦点并按 \key{ENTER} 打开，或直接按数字键 \key{1}–\key{8} 启动对应项；在桌面任意页面按 \key{APPS} 可直接进入计算器，按 \key{F2}–\key{F6} 可直达文件、终端、系统、设置与关于页面。
 
 若 Calc 正在执行耗时计算而用户按 \key{HOME} 返回桌面，计算会在后台继续运行，应用页底部显示 \code{计算中 | APPS:返回} 与 \code{ON:取消 | 完成后切换应用}。此时按 \key{APPS} 可切回 Calc 查看结果，按 \key{ON/C} 可中止该次计算后再打开其他应用。
 
