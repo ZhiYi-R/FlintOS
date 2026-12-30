@@ -4,8 +4,8 @@
 
 1. **《FlintOS 操作手册》**（`operation-manual.tex` -> `FlintOS-HP39GII-Operation-Manual.pdf`，以 HP 39GII 为参考硬件）
    - 硬件规格、三档动态电压频率调节（DVFS）、虚拟内存与 NAND 分区、物理键盘与 ALPHA 映射
-   - SCons 编译、EDB 更新、ROM HID 恢复、USB MSC、维护菜单与 USB 充电安全说明
-   - 双语桌面六个主页面（Apps / Files / Term / Sys / Set / Info）、USB CDC 通道与崩溃日志
+   - SCons 编译、FHID v2 USB HID 更新、ROM HID 恢复、维护模式、维护菜单与 USB 充电安全说明
+   - 双语桌面六个主页面（Apps / Files / Term / Sys / Set / Info）、FHID v2 / 硬件 UART 调试与崩溃日志
    - Calc 计算器、2D 自然数学编辑、2D 显式/隐函数绘图与分析、NUM 数值表
    - $s$域频域绘图（Bode / 根轨迹 / Nyquist）、列表统计回归、电子工程公式求解器与独立 3D 曲面应用
 2. **《FlintOS 函数手册》**（`function-manual.tex` -> `FlintOS-HP39GII-Function-Manual.pdf`，涵盖内置 CAS、绘图引擎与电子工程公式参考）

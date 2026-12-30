@@ -38,12 +38,10 @@ Relevant build flags:
 
 `Scripts/prime_tool.py` is a native Linux USB client:
 
-- Recovery mode (`BXCBOOT0`, `03f0:0441`): uses `usbdevfs` to access only the first 1 MiB boot slot, leaving `PRIME_MASTER.DAT`, `PRIME_APP.DAT`, and `BXCBOOT0` itself untouched;
-- FlintOS runtime (FHID v1 over `hidraw`):
-  - `cafe:4005`: Stage-2 Loader pure HID interface;
-  - `cafe:4004`: Stage-3 OS pure HID interface.
+- Recovery mode `BXCBOOT0` (`03f0:0441`): accesses the first 1 MiB boot slot over `usbdevfs`;
+- FlintOS HID (`hidraw`): `cafe:400a` for Stage-2 Loader and `cafe:4009` for Stage-3 OS.
 
-If your user lacks access to `/dev/hidraw*` or USB devices, run with `sudo` or add udev rules for `03f0:0441`, `cafe:4004`, and `cafe:4005`.
+On Linux, run with `sudo` or add udev rules for `03f0:0441`, `cafe:4009`, and `cafe:400a`. You can also use FlintOS Manager on Linux, Windows, or macOS.
 
 ## First-time installation
 
@@ -64,7 +62,7 @@ python3 Scripts/prime_tool.py rec-flash build/Prime/RevC/FlintOS-prime-revc-boot
 python3 Scripts/prime_tool.py rec-flash build/Prime/RevC/FlintOS-prime-revc-bootloader.rom
 ```
 
-The device reboots into Stage-2 Loader (`cafe:4005`). If a valid Stage-3 image is present it boots automatically; hold `Symb` or `Apps` during boot to stay in the Stage-2 Loader menu.
+The device reboots into Stage-2 Loader (`cafe:400a`). If a valid Stage-3 image is present it boots automatically; hold `Symb` or `Apps` during boot to stay in the Stage-2 Loader menu.
 
 ### 3. (Optional) Format FAT16 volume
 

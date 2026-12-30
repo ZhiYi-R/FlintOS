@@ -18,8 +18,8 @@
   \endfoot
   卸电池 + \key{ON/C} + USB & 硬件断电态 & 进入 STMP3770 片内 ROM HID 恢复模式（\code{066F:3770}） \\
   \rowcolor{exRowAlt}
-  开机按住 \key{F2} & Bootloader & 进入 USB MSC（U 盘）模式；按 \key{VIEWS} 退出 \\
-  开机按住 \key{F3} & Bootloader & 中断启动，停留在 EDB 刷机界面 \\
+  开机按住 \key{F2} & Bootloader & 进入 USB HID 维护模式（\code{CAFE:4008}）；按 \key{VIEWS} 同步并重启 \\
+  开机按住 \key{F3} & Bootloader & 中断启动，进入 USB HID 维护模式（\code{CAFE:4008}） \\
   \rowcolor{exRowAlt}
   开机按住 \key{HOME}/\key{VIEWS} & System 启动 & 单次跳过「开机自启 Calc」，直接进入桌面 \\
   \keycombo{ON}{F5} & 全局（Bootloader） & 打开设备维护菜单（清空用户数据 / 擦除整片闪存 / 重启） \\
@@ -28,7 +28,6 @@
   \keycombo{ON}{F3} & 全局（Bootloader） & 电池下同步 FTL 与 RTC 后关机；USB 5V 下进入熄屏待机 \\
   \rowcolor{exRowAlt}
   \keycombo{ON}{+} / \keycombo{ON}{-} & 全局（Bootloader） & 步进调节 LCD 硬件对比度（0..127，不写入配置） \\
-  \keycombo{ON}{F2} & 全局（CDC 38400） & 延时 1\,s 通过 USB CDC 输出 256$\times$127 灰度截屏 \\
   \shiftcombo{ON/C} & 桌面 / Calc / 3D & 电池下保存配置、同步 FTL 后关机；USB 5V 下进入熄屏待机 \\
   \rowcolor{exRowAlt}
   \key{HOME} & Calc / 3D / 桌面 & 返回桌面「应用（Apps）」页 \\
@@ -90,7 +89,7 @@
 
 \chapter{持久化文件与备份说明}
 
-FlintOS 用户分区采用 FatFs（2048\,B 扇区，GBK 编码，长文件名最长 255 字符，根目录为 \pathstr{/}）。在 USB MSC 模式下可见表~\ref{tab:fs-paths} 中的系统持久化文件。
+FlintOS 用户分区采用 FatFs（2048\,B 扇区，UTF-8 长文件名最长 255 字符，根目录为 \pathstr{/}），在 FlintOS Manager 的文件管理页中可见表~\ref{tab:fs-paths} 中的系统持久化文件。
 
 \begin{table}[htbp]
   \centering
@@ -110,4 +109,4 @@ FlintOS 用户分区采用 FatFs（2048\,B 扇区，GBK 编码，长文件名最
   \end{tabularx}
 \end{table}
 
-执行 \keycombo{ON}{F5} 中的 \code{Clear System Data} 或重装固件前，可通过开机按住 \key{F2} 进入 USB MSC 模式，将 \pathstr{/flintos\_config.json}、\pathstr{/calc\_vars.txt} 与 \pathstr{/calc\_history.txt} 拷贝至电脑备份；重新格式化后再放回根目录即可恢复原有设置、变量、矩阵、列表与历史记录。
+执行 \keycombo{ON}{F5} 中的 \code{Clear System Data} 或重装固件前，可通过 FlintOS Manager 下载备份 \pathstr{/flintos\_config.json}、\pathstr{/calc\_vars.txt} 与 \pathstr{/calc\_history.txt}；重新格式化后将 \pathstr{/calc\_vars.txt} 与 \pathstr{/calc\_history.txt} 上传回根目录即可恢复变量、矩阵、列表与历史记录，\pathstr{/flintos\_config.json} 需在设置页重新配置。

@@ -113,7 +113,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 \begin{itemize}
   \item \textbf{文本预览上限}：最多读取文件前 4096 字节（4\,KiB），超出时在末行提示 \code{[仅预览前 4K: <总大小>]}；不可打印字符与非 ASCII 字节显示为圆点 \code{.}。
   \item \textbf{目录规模}：单目录最多载入 256 项，单路径上限 2048 字节，文件名总缓存 4096 字节（长文件名最长 255 字符）。
-  \item \textbf{文件编辑与批量整理}：文件页仅支持浏览、预览与删除；新建目录、重命名或编辑文件请开机按住 \key{F2} 进入 USB MSC 模式在电脑端完成。
+  \item \textbf{文件编辑与批量整理}：文件页仅支持浏览、预览与删除；新建目录、重命名、上传或下载文件请在系统运行状态下连接 USB，使用 \textbf{FlintOS Manager} 通过 FHID v2 文件管理器完成。
 \end{itemize}
 \end{notebox}
 
@@ -137,7 +137,7 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
     \cmd{free} & 显示堆内存已用/总容量、ZRAM 物理占用与压缩比、片上堆与 Swap 堆大小及 \code{swap:on/off} 状态。 \\
     \cmd{sys} & 显示 CPU 频率、核心温度、电池电压（纯 USB 时显示 \code{USB}）、省电模式与 RTC 时间。 \\
     \rowcolor{exRowAlt}
-    \cmd{ps} & 将 FreeRTOS 任务列表与栈占用输出至 UART 及 USB CDC（9600 bps），屏幕仅显示任务总数。 \\
+    \cmd{ps} & 将 FreeRTOS 任务列表与栈占用输出至硬件调试 UART，屏幕仅显示任务总数。 \\
     \cmd{df} & 显示 FatFs 分区已用、总计与剩余容量（KiB）。 \\
     \rowcolor{exRowAlt}
     \cmd{ls [dir]} & 列出目录内容（默认 \pathstr{/}，缺少前导 \code{/} 时自动补全），最多显示 64 项，目录标 \code{[D]}。 \\
@@ -191,23 +191,23 @@ FlintOS 桌面采用 4bpp（16 级灰度）双缓冲渲染，支持在设置中�
 
 系统设置与 Calc 偏好（角度制、精确/近似模式、2D 显示与自然输入、有效位数等）共用根目录下的 \pathstr{/flintos\_config.json} 与 \pathstr{/flintos\_config.bak} 两个交替写入的配置文件，每次保存递增 32 位序号并刷新缓存；若写入中途断电，下次启动会自动回退至上一完整副本。
 
-\section{关于（Info）、USB CDC 调试与崩溃排查}
+\section{关于（Info）、USB 调试与崩溃排查}
 
 \softkey{F6}\;\texttt{关于} 页展示固件构建标识、UTC 编译时间以及常用桌面与 Bootloader 快捷键速查。
 
 \flintscreenshotpair{screen_sys.png}{系统状态监控（Sys）}{screen_info.png}{关于与快捷键速查（Info）}{FlintOS 系统监控页与关于页实机画面}{fig:screen-sys-info}
 
-\subsection{USB CDC-ACM 虚拟串口通道}
+\subsection{USB HID 与硬件 UART 调试}
 
-连接 USB 后除 MSC 磁盘与 FHID v1 HID 接口外，主机会识别到一个 CDC-ACM 虚拟串口（\code{VID:PID = CAFE:4007}），Bootloader 按打开串口时的波特率路由至三个通道：
+HP 39GII 通过单个 USB HID 接口 \code{CAFE:4008} 与主机通信：
 \begin{itemize}
-  \item \textbf{9600 bps}：System 标准输出与错误输出通道，可接收终端 \cmd{ps} 打印的 FreeRTOS 任务统计；
-  \item \textbf{14400 bps}：OSLoader 系统日志通道（周期输出电池、温度与内存信息），并接受主机发送的文本命令 \cmd{getstatus}、\cmd{poweroff} 与 \cmd{clearall}；
-  \item \textbf{38400 bps}：截屏通道——主机打开该波特率监听后，在计算器按 \keycombo{ON}{F2}，1 秒后传出 256$\times$127 的 32,512 字节 8-bit 原始灰度画面。
+  \item \textbf{系统模式}：支持实时遥测、远程计算、电源控制与用户分区文件读写；
+  \item \textbf{维护模式}：开机按住 \key{F2} 或 \key{F3} 进入，支持固件烧录、NAND 备份、块 31..159 恢复与只读文件浏览；
+  \item \textbf{硬件 UART}：Bootloader、System 内核日志及终端 \cmd{ps} 输出走板载串口。
 \end{itemize}
 
 \subsection{崩溃日志与系统 Panic 处理}
 
-发生断言失败、硬件异常或意外中止时，屏幕进入黑底 \code{!!System Crash!!} 界面，显示当前任务名与 \code{PC}/\code{LR} 寄存器，并将含完整寄存器与 256 字节栈转储的日志保存至 \pathstr{/crash/crash\_<时间戳>\_<序号>.log}（随后可通过 USB MSC 导出）。发生内存耗尽（\code{!!Out of Memory!!}）或栈溢出时跳过写盘，直接提示开启虚拟内存后按 \keycombo{ON}{F6} 重启。
+发生断言失败、硬件异常或意外中止时，屏幕进入黑底 \code{!!System Crash!!} 界面，显示当前任务名与 \code{PC}/\code{LR} 寄存器，并将含完整寄存器与 256 字节栈转储的日志保存至 \pathstr{/crash/crash\_<时间戳>\_<序号>.log}，可通过 FlintOS Manager 导出。发生内存耗尽（\code{!!Out of Memory!!}）或栈溢出时跳过写盘，直接提示开启虚拟内存后按 \keycombo{ON}{F6} 重启。
 
 若 Bootloader 捕获到未定义指令、非法地址访问、ZRAM 耗尽或 Flash I/O 错误，屏幕显示 \code{System Panic!} 与寄存器转储，可按 \keycombo{ON}{F6} 重启或按 \keycombo{ON}{F5} 进入维护菜单恢复。

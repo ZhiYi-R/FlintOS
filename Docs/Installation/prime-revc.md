@@ -38,12 +38,10 @@ build/Prime/RevC/FlintOS-prime-revc.elf               # Stage-3 调试 ELF
 
 `Scripts/prime_tool.py` 是面向 Linux 的原生 USB 工具：
 
-- 恢复模式（`BXCBOOT0`，`03f0:0441`）：通过 `usbdevfs` 读写前 1 MiB 引导槽，不触碰 `PRIME_MASTER.DAT` / `PRIME_APP.DAT` 及 `BXCBOOT0` 本身；
-- FlintOS 运行态（FHID v1，`hidraw`）：
-  - `cafe:4005`：Stage-2 Loader 纯 HID 接口；
-  - `cafe:4004`：Stage-3 OS 纯 HID 接口。
+- 恢复模式 `BXCBOOT0`（`03f0:0441`）：通过 `usbdevfs` 读写前 1 MiB 引导槽；
+- FlintOS HID（`hidraw`）：`cafe:400a` 为 Stage-2 Loader，`cafe:4009` 为 Stage-3 OS。
 
-如果当前用户没有 `/dev/hidraw*` 或 USB 设备访问权限，可先用 `sudo` 运行或为 `03f0:0441`、`cafe:4004`、`cafe:4005` 配置 udev 规则。
+Linux 若缺少 `/dev/hidraw*` 或 USB 访问权限，可用 `sudo` 运行或为 `03f0:0441`、`cafe:4009`、`cafe:400a` 配置 udev 规则。也可直接使用桌面工具 FlintOS Manager。
 
 ## 首次安装
 
@@ -64,7 +62,7 @@ python3 Scripts/prime_tool.py rec-flash build/Prime/RevC/FlintOS-prime-revc-boot
 python3 Scripts/prime_tool.py rec-flash build/Prime/RevC/FlintOS-prime-revc-bootloader.rom
 ```
 
-刷入完成后设备会自动重启并进入 Stage-2 Loader（`cafe:4005`）。如已有 Stage-3 镜像则会自动引导；开机时按住 `Symb` 或 `Apps` 可停留在 Stage-2 Loader 菜单。
+刷入完成后设备会自动重启并进入 Stage-2 Loader（`cafe:400a`）。如已有 Stage-3 镜像则会自动引导；开机时按住 `Symb` 或 `Apps` 可停留在 Stage-2 Loader 菜单。
 
 ### 3. （可选）初始化 FAT16 数据区
 

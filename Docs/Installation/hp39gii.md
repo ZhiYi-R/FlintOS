@@ -35,7 +35,7 @@ build/hp39gii/System/FlintOS-hp39gii-sys.elf          # System 调试 ELF
 
 ## Linux udev 规则
 
-免 `sudo` 访问 USB 恢复设备（`066F:3770`）：
+免 `sudo` 访问 ROM 恢复设备 `066F:3770` 与 FlintOS USB HID 设备 `CAFE:4008`：
 
 ```bash
 sudo cp 99-hp39gii.rules /etc/udev/rules.d/
@@ -43,30 +43,28 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-## 已安装 FlintOS 或 ExistOS
+## 更新固件
 
-连接计算器后执行：
+* **已安装新版 FlintOS**：开机按住 `F2` 或 `F3` 进入维护模式，或在 FlintOS Manager 中发送重启至 Bootloader，随后刷新设备列表并选中 Bootloader 刷写 `OSLoader.sb` 与 `FlintOS.sys`。
+* **从原版 ExistOS 或旧版 EDB 固件升级**：
 
 ```bash
 scons edb_flash_loader
 scons edb_flash_sys
 ```
 
-`flint-edb` 同时兼容 FlintOS 与原版 ExistOS 的 USB 设备。
+## 首次安装与救砖
 
-## 未安装可运行固件（HID 恢复）
-
-1. 卸下所有电池，使计算器完全断电；
-2. 按住 `ON/C` 同时连接 USB；
-3. 确认电脑识别到 VID:PID `066F:3770` 的 HID 设备；
-4. 运行 `scons flash` 通过 `sbloader` 将 `OSLoader.sb` 载入 RAM；
-5. OSLoader 启动后，再运行 `edb_flash_loader` 与 `edb_flash_sys` 写入 Flash。
+1. 卸下全部电池，使计算器断电；
+2. 按住 `ON/C` 并连接 USB，确认出现 `066F:3770` HID 设备；
+3. 运行 `scons flash` 或在 FlintOS Manager 中执行 BootROM RAM 启动，将 `OSLoader.sb` 载入 RAM；
+4. `OSLoader.sb` 启动时按住 `F3` 进入维护模式，刷新设备列表后用 FlintOS Manager 写入 `OSLoader.sb` 与 `FlintOS.sys`。
 
 ## 初次启动
 
-首次启动时系统提示格式化 Flash 数据区，确认后进入主界面（会清空现有用户数据）。从旧版 ExistOS 升级时会自动读取 `/existos_config.json`（及 `.bak`），并在下次保存时迁移至 `/flintos_config.json`。
+首次启动时系统提示格式化 Flash 数据区，确认后进入主界面并清空旧数据。从 ExistOS 升级时会自动读取 `/existos_config.json` 与 `.bak`，下次保存时迁移到 `/flintos_config.json`。
 
-## 系统快捷键与内部存储
+## 快捷键与文件管理
 
 ```text
 ON + F5    清除数据 / 格式化 / 恢复菜单
@@ -74,7 +72,7 @@ ON + +     提高屏幕对比度
 ON + -     降低屏幕对比度
 ```
 
-开机前或开机瞬间按住 `F2` 进入 USB MSC 模式并连接电脑，内部存储将识别为 U 盘。断开前先安全弹出。
+开机按住 `F2` 或 `F3` 进入 Bootloader 维护模式，可进行固件烧录、NAND 备份、系统区恢复与只读文件浏览，按 `VIEWS` 退出重启。系统正常运行时直接连 USB，即可在 FlintOS Manager 中读写内部文件。
 
 ## USB 充电
 

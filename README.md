@@ -36,7 +36,7 @@
 - 中/英双语界面，构建时从 GNU Unifont 生成 12×12 4bpp 抗锯齿与 16×16 1bpp CJK 字形表；
 - 原生 **Calc**：2D 自然数学编辑与排版、`SHIFT+F1` 模板面板、符号计算、2D 显式/隐函数绘图、$s$域频域绘图（Bode、根轨迹与 Nyquist）、列表统计回归与 196 条电子工程公式求解器；
 - 独立 **3D 曲面绘图 `SurfaceApp`**：支持隐藏线消隐，1bpp 下使用 2×2 Bayer 有序抖动；
-- 统一 **FHID v1** USB HID 协议与前台 `RemoteCalc` 服务，支持跨机型远程计算、设备信息查询与 OTA 刷写；
+- 基于 USB HID 的 **FHID v2** 协议与前台 `RemoteCalc` 服务，支持跨机型远程计算、设备信息查询、文件管理及固件刷写与备份，协议见 [Docs/FHID.md](./Docs/FHID.md)；
 - 双槽 `SystemConfig` 配置持久化，对比度范围、按键文案与能力标志由各平台 PAL 在编译期声明；
 - 裁剪版 Giac 1.4.9 与 LibTomMath 以 Git Submodule 方式从源码编译；
 - 使用 **SCons 4.0+** 构建固件、主机工具与回归测试。
@@ -49,14 +49,14 @@ HP 39GII 移植，位于 `Ports/hp39gii/`：
 - NAND/GPMI 驱动、dhara FTL 与 FatFs `FF_FS_TINY`；
 - FreeRTOS 多任务调度与 `vTaskResumeAllFast()`；
 - MMU 虚拟内存、ZRAM 压缩交换与 VROM 前 24 KB 热点页常驻；
-- TinyUSB 复合设备 `CAFE:4007`，提供 CDC 调试串口、MSC 大容量存储与 FHID v1 HID 接口；
+- TinyUSB HID 接口 `CAFE:4008`：系统下支持状态查询、远程计算与文件读写，维护模式下支持固件刷写、只读文件浏览及 NAND 备份与恢复；底层日志走硬件 UART；
 - 内联 C++ LLAPI/SWI 系统服务接口；
 - USB 镍氢充电默认在编译期关闭，见 [HP 39GII 安装说明](./Docs/Installation/hp39gii.md#usb-充电)。
 
 HP Prime Rev.C 移植，位于 `Ports/Prime/RevC/`：
 
 - 基于 Samsung S3C2416 的 Stage-2 Loader 与 Stage-3 OS，搭配 `Frontends/prime/` 下的 `320×240 RGB565` 触控前端；
-- 两个阶段均使用纯 USB HID FHID v1 协议，PID 分别为 `CAFE:4005` 与 `CAFE:4004`。主机侧通过 Linux `hidraw` 工具 `Scripts/prime_tool.py` 查询状态、RAM 启动、OTA 刷写、只读导出 NAND、格式化及远程计算。
+- Stage-2 Loader 与 Stage-3 OS 均使用 USB HID 接口，PID 分别为 `CAFE:400A` 与 `CAFE:4009`，可通过 FlintOS Manager 或 `Scripts/prime_tool.py` 刷写固件、RAM 启动、导出 NAND、格式化 FAT16、管理文件及远程计算。
 
 ## 构建
 
@@ -167,8 +167,8 @@ scons -j$(nproc) check
 - `reg_verify`：编译类型化寄存器模型的 `static_assert` 校验；
 - `check-memory-layout`：检查 `sys.elf` 的 `.data`/`.bss` 不与 Giac 固定分配区 `0x02000000..0x02006FFF` 重叠，且无 `RWX` `LOAD` 段；
 - `check-mmu-asm`：检查 OSLoader 的 CP15 c1/c2 读-改-写序列及 ARM926EJ-S CP15 c1 的 SBO 控制位 `[6:3]`；
-- `host-tests`：运行 12 项主机测试，覆盖闪存范围、FatFs 挂载状态、VROM 映射、灰度/单色双语 UI、2D 自然数学编辑器、EE 公式、$s$域频域绘图、`TurboGovernor`、`SystemState`、`SurfaceState`、`CalcState` 与 FHID v1 / `RemoteCalc`；
-- `edb-host`：在非 Windows 主机上编译原生 EDB 刷写工具。
+- `host-tests`：运行 12 项主机测试，覆盖闪存范围、FatFs 挂载状态、VROM 映射、灰度/单色双语 UI、2D 自然数学编辑器、EE 公式、$s$域频域绘图、`TurboGovernor`、`SystemState`、`SurfaceState`、`CalcState`、FHID v2 协议与 `RemoteCalc`；
+- `edb-host`：在非 Windows 主机上编译旧版 EDB 工具。
 
 ## 基本使用
 

@@ -35,7 +35,7 @@ build/hp39gii/System/FlintOS-hp39gii-sys.elf          # System debug ELF
 
 ## Linux udev rule
 
-To access the ROM HID recovery device (`066F:3770`) without `sudo`:
+To access the ROM recovery device `066F:3770` and FlintOS HID device `CAFE:4008` without `sudo`:
 
 ```bash
 sudo cp 99-hp39gii.rules /etc/udev/rules.d/
@@ -43,30 +43,28 @@ sudo udevadm control --reload-rules
 sudo udevadm trigger
 ```
 
-## FlintOS or ExistOS already installed
+## Updating firmware
 
-Connect the calculator and run:
+* **Running FlintOS**: hold `F2` or `F3` during boot (or send reboot-to-bootloader from FlintOS Manager) to enter maintenance mode, refresh the device list, and flash `OSLoader.sb` and `FlintOS.sys` from FlintOS Manager.
+* **Upgrading from ExistOS or older EDB firmware**:
 
 ```bash
 scons edb_flash_loader
 scons edb_flash_sys
 ```
 
-`flint-edb` supports both FlintOS and legacy ExistOS devices.
-
-## No working firmware (HID recovery)
+## First-time install and recovery
 
 1. Remove all batteries so the calculator is powered off;
-2. Hold `ON/C` while connecting USB;
-3. Confirm a HID device with VID:PID `066F:3770` appears;
-4. Run `scons flash` to load `OSLoader.sb` into RAM via `sbloader`;
-5. Once OSLoader boots, run `edb_flash_loader` and `edb_flash_sys` to write Flash.
+2. Hold `ON/C` while plugging in USB and confirm `066F:3770` appears;
+3. Run `scons flash` or use BootROM RAM boot in FlintOS Manager to load `OSLoader.sb` into RAM;
+4. Hold `F3` as `OSLoader.sb` starts to enter maintenance mode, then refresh and flash `OSLoader.sb` and `FlintOS.sys` from FlintOS Manager.
 
 ## First boot
 
-The first boot prompts to format the Flash data partition (erases existing user data). Upgrading from ExistOS automatically reads `/existos_config.json` (or `.bak`) and migrates to `/flintos_config.json` on the next save.
+The first boot prompts to format the Flash data partition. Upgrading from ExistOS reads `/existos_config.json` and `.bak`, migrating to `/flintos_config.json` on the next save.
 
-## System shortcuts and internal storage
+## Shortcuts and file access
 
 ```text
 ON + F5    erase data / format / recovery menu
@@ -74,7 +72,7 @@ ON + +     increase LCD contrast
 ON + -     decrease LCD contrast
 ```
 
-Hold `F2` before or immediately after power-on to enter USB MSC mode and connect to a host computer. Safely eject before disconnecting.
+Hold `F2` or `F3` at power-on to enter Bootloader maintenance mode for flashing, NAND backup/restore, and read-only file browsing; press `VIEWS` to reboot. In OS mode, plug in USB and manage files directly in FlintOS Manager.
 
 ## USB charging
 

@@ -36,7 +36,7 @@ Core layer and frontends under `Core/` and `Frontends/`:
 - Bilingual English / Chinese UI with live switching in Settings, using 12×12 4bpp anti-aliased and 16×16 1bpp CJK glyph tables generated from GNU Unifont at build time;
 - Native **Calc**: 2D natural math editing and rendering, `SHIFT+F1` template palette, symbolic CAS, 2D explicit/implicit plotting, $s$-domain plots for Bode, Root Locus, and Nyquist, list statistics, and 196 EE formulas;
 - Standalone **3D Surface Plotter `SurfaceApp`** with hidden-line removal and 2×2 Bayer ordered dithering on 1bpp;
-- Unified **FHID v1** USB HID protocol and foreground `RemoteCalc` service for remote evaluation, device info queries, and OTA flashing;
+- USB HID **FHID v2** protocol and foreground `RemoteCalc` service for remote evaluation, telemetry, file management, flashing, and backups; see [Docs/FHID.md](./Docs/FHID.md);
 - Dual-slot `SystemConfig` persistence with board-declared contrast bounds, key legends, and capability flags;
 - Pruned Giac 1.4.9 and LibTomMath compiled from source via Git submodules;
 - **SCons 4.0+** build for firmware, host tools, and host regression tests.
@@ -49,14 +49,14 @@ HP 39GII port under `Ports/hp39gii/`:
 - NAND/GPMI driver, dhara FTL, and FatFs `FF_FS_TINY`;
 - FreeRTOS multitasking with `vTaskResumeAllFast()`;
 - MMU virtual memory, ZRAM compressed swap, and first-24 KB VROM hot-page pinning;
-- TinyUSB composite device `CAFE:4007`: CDC debug console, MSC mass-storage mode, and FHID v1 HID interface;
+- TinyUSB HID interface `CAFE:4008`: telemetry, remote evaluation, and file read/write in OS mode; flashing, read-only file browsing, and NAND backup/restore in maintenance mode; kernel logs on hardware UART;
 - Inline C++ LLAPI/SWI system service interface;
 - USB NiMH charging is disabled at compile time by default; see the [HP 39GII installation guide](./Docs/Installation/hp39gii_en.md#usb-charging).
 
 HP Prime Rev.C port under `Ports/Prime/RevC/`:
 
 - Samsung S3C2416 Stage-2 Loader and Stage-3 OS paired with the `320×240 RGB565` touch frontend under `Frontends/prime/`;
-- Both stages expose pure USB HID FHID v1 with PIDs `CAFE:4005` and `CAFE:4004`, driven by the Linux `hidraw` client `Scripts/prime_tool.py` for device info, RAM boot, OTA flashing, read-only NAND dumps, FAT formatting, and remote evaluation.
+- Both Stage-2 Loader (`CAFE:400A`) and Stage-3 OS (`CAFE:4009`) use USB HID, driven by FlintOS Manager or `Scripts/prime_tool.py` for flashing, RAM boot, NAND dumps, FAT16 formatting, file management, and remote evaluation.
 
 ## Build
 
@@ -167,8 +167,8 @@ Individual targets: `reg_verify`, `check-memory-layout`, `check-mmu-asm`, `host-
 - `reg_verify`: compiles `static_assert` checks for the typed register model;
 - `check-memory-layout`: verifies `sys.elf` `.data`/`.bss` stays clear of the Giac slab range `0x02000000..0x02006FFF` and contains no `RWX` `LOAD` segments;
 - `check-mmu-asm`: checks OSLoader CP15 c1/c2 read-modify-write sequences and ARM926EJ-S CP15 c1 SBO bits `[6:3]`;
-- `host-tests`: runs 12 host tests covering flash bounds, FatFs mount state, VROM mappings, gray/mono bilingual UI rendering, 2D natural math editing, EE formulas, $s$-domain plots, `TurboGovernor`, `SystemState`, `SurfaceState`, `CalcState`, and FHID v1 / `RemoteCalc`;
-- `edb-host`: builds the native EDB flashing tool on non-Windows hosts.
+- `host-tests`: runs 12 host tests covering flash bounds, FatFs mount state, VROM mappings, gray/mono bilingual UI rendering, 2D natural math editing, EE formulas, $s$-domain plots, `TurboGovernor`, `SystemState`, `SurfaceState`, `CalcState`, FHID v2, and `RemoteCalc`;
+- `edb-host`: builds the legacy EDB tool on non-Windows hosts.
 
 ## Basic use
 
