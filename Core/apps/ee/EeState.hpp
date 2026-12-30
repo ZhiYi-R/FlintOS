@@ -151,7 +151,6 @@ struct EeState {
     CasJob cas_job = CasJob::None;
     bool engine_failed = false;
 
-    // --- Tab 0: Formulas ---
     FormulaView f_view = FormulaView::CatGrid;
     flint::ui::GridMenuState f_cat_grid{};
     uint8_t f_cat = EE_CAT_ALL;
@@ -169,13 +168,11 @@ struct EeState {
     char f_last_expr[CALC_EXPR_MAX]{};
     bool f_solve_ok = false;
 
-    // --- Tab 1: Systems ---
     SystemsView s_view = SystemsView::Plot;
     EeSysSession *sys = nullptr;  // Allocated on demand
     flint::ui::FormState<1, 96> s_tf_form{};
     flint::ui::GridMenuState s_preset_grid{};
 
-    // --- Tab 2: Block Diagram Auto-Reducer ---
     BlockView b_view = BlockView::Diagram;
     BlockGraph b_graph{};
     BlockDiagramLayout b_layout{};
@@ -191,7 +188,6 @@ struct EeState {
     char b_giac_out[CALC_OUT_MAX]{};
     bool b_giac_ok = false;
 
-    // --- Tab 3: Circuit / Phasor / RLC / TransLine / Divider ---
     CircuitTool c_tool = CircuitTool::Phasor;
     PhasorOp c_phasor_op = PhasorOp::Parallel;
     bool c_rlc_parallel = false;

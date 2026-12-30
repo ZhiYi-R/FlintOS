@@ -7,7 +7,7 @@
    - SCons 编译、FHID v2 USB HID 更新、ROM HID 恢复、维护模式、维护菜单与 USB 充电安全说明
    - 双语桌面（2×4 应用网格与 Files / Term / Sys / Set / Info 页面）、FHID v2 / 硬件 UART 调试与崩溃日志
    - Calc 计算器、2D 自然数学编辑、2D 显式/隐函数绘图与 NUM 数值表、3D 曲面绘图
-   - 独立电子工程工作台（EE：公式、$s$ 域频域绘图、系统框图梅森化简、电路相量）、独立求解器（Solver）、矩阵（Matrix）、概率统计（Prob）与工程速查（Ref）
+   - EE（公式、$s$ 域频域绘图、框图梅森化简、电路相量）、Solver 求解器、Matrix 矩阵、Prob 概率统计与 Ref 工程速查
 2. **《FlintOS 函数手册》**（`function-manual.tex` -> `FlintOS-Function-Manual.pdf`，涵盖内置 CAS、绘图引擎与电子工程公式参考）
    - Xcas 运算语法、内置常量、内置核心命令与 173 项关键字
    - Calc 目录 125 项命令与 20 项快捷模板说明

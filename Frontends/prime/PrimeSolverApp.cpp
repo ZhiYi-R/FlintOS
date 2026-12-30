@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeSolverApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink touch frontend for standalone Solver App.
+ * @brief HP Prime 320x240 RGB565 touch frontend for Solver App.
  */
 
 #include "PrimeSolverApp.h"

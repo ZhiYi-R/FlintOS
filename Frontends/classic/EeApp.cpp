@@ -236,8 +236,6 @@ void drawFormFields(UI_Display *d, const flint::ui::FormState<N, Cap> &form,
     }
 }
 
-// --- Tab 0: Formulas Renderer ---
-
 const char *formulaCatTitle(int idx, bool zh) noexcept {
     return calcEeCatName(static_cast<uint8_t>(idx), zh);
 }
@@ -326,8 +324,6 @@ void drawFormulas(UI_Display *d, EeState &st) noexcept {
                  "->Calc", e->plot_f1 ? (zh ? "绘图" : "Plot") : "",
                  "", zh ? "返回" : "Back", 0);
 }
-
-// --- Tab 1: Systems Renderer (Bode / Root Locus / Nyquist / Info) ---
 
 const char *sysPresetTitle(int idx, bool zh) noexcept {
     const SysTfPreset *p = calcSysPresetGet(idx);
@@ -598,8 +594,6 @@ void drawSystems(UI_Display *d, EeState &st) noexcept {
     drawSystemsPlot(d, st);
 }
 
-// --- Tab 2: Block Diagram Auto-Reducer Renderer ---
-
 const char *blockTmplTitle(int idx, bool zh) noexcept {
     const BlockTemplateInfo *t = block_template_info(idx);
     if (!t) return "";
@@ -850,8 +844,6 @@ void drawBlock(UI_Display *d, EeState &st) noexcept {
     drawBlockDiagram(d, st);
 }
 
-// --- Tab 3: Circuit / Phasor / RLC / TransLine / Divider Renderer ---
-
 void drawCircuit(UI_Display *d, EeState &st) noexcept {
     const bool zh = st.chinese;
     // Tool header strip
@@ -894,7 +886,6 @@ void drawCircuit(UI_Display *d, EeState &st) noexcept {
     st.c_form.ensure_visible(static_cast<uint8_t>(vis_f));
     drawFormFields(d, st.c_form, labels, units, form_y, vis_f);
 
-    // Live zero-CAS result box
     const int ry = form_y + (st.c_form.count < vis_f ? st.c_form.count : vis_f) * (kCompact ? 11 : 14) + 2;
     const int rh = kSoftY - ry - 1;
     if (rh >= 11) {

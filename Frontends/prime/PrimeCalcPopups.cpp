@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeCalcPopups.cpp
- * @brief Paper & Ink popup suite (all CalcPopup views + List Stats) with unified geometry & touch handling.
+ * @brief HP Prime Calc popup views and list statistics.
  */
 #include "PrimeCalcInternal.hpp"
 

@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeDisplay.hpp
- * @brief 320x240 RGB565 Paper & Ink touch renderer for HP Prime frontend.
+ * @brief 320x240 RGB565 touch renderer for HP Prime frontend.
  */
 #pragma once
 
@@ -30,7 +30,7 @@ inline constexpr uint16_t scaleRgb565(uint16_t c, uint32_t scale256) noexcept {
     return static_cast<uint16_t>((r << 11) | (g << 5) | b);
 }
 
-// Paper & Ink Swiss palette calibrated directly onto RGB565 lattice (neutral ink, zero tint cast).
+// Neutral light-surface RGB565 palette.
 inline constexpr uint16_t kColWhite        = rgb565_raw(31, 63, 31);  // #FFFFFF elevated card / modal / softkey
 inline constexpr uint16_t kColPaper        = rgb565_raw(30, 61, 29);  // #F7F7EF warm paper page background
 inline constexpr uint16_t kColAltRow       = rgb565_raw(29, 59, 28);  // #EFEFE6 subtle warm tint / zebra
@@ -45,7 +45,7 @@ inline constexpr uint16_t kColText         = rgb565_raw(4, 8, 4);     // #212021
 inline constexpr uint16_t kColInk          = rgb565_raw(3, 6, 3);     // #191819 heading / active ink
 inline constexpr uint16_t kColBlack        = rgb565_raw(0, 0, 0);     // #000000
 
-// Single Swiss accent: Cobalt Blue (#1F5FD6 family)
+// Primary accent color.
 inline constexpr uint16_t kColAccent       = rgb565(31, 95, 214);     // #195DD6 cobalt primary
 inline constexpr uint16_t kColAccentSoft   = rgb565(228, 238, 253);   // #E6EFFF light cobalt wash
 inline constexpr uint16_t kColAccentBorder = rgb565(138, 174, 236);   // #8CAEED soft cobalt border
@@ -59,7 +59,7 @@ inline constexpr uint16_t kColDangerDark   = rgb565(168, 32, 28);     // #AD2018
 inline constexpr uint16_t kColShift        = rgb565(220, 140, 20);    // #DE8C10 HP amber SH badge
 inline constexpr uint16_t kColSuccess      = rgb565(24, 138, 68);     // #188A44 healthy / active
 
-// Scientific curves (matches Paper & Ink plot direction)
+// Plot curve colors.
 inline constexpr uint16_t kColCurve[4] = {
     rgb565(31, 95, 214),   // f1: Cobalt Blue
     rgb565(217, 74, 43),   // f2: Vermilion

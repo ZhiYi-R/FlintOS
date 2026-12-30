@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeMatrixApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink touch frontend for standalone Matrix App.
+ * @brief HP Prime 320x240 RGB565 touch frontend for Matrix App.
  */
 
 #include "PrimeMatrixApp.h"

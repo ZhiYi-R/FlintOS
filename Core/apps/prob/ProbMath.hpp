@@ -1,7 +1,6 @@
 /**
  * @file Core/apps/prob/ProbMath.hpp
- * @brief High-precision zero-CAS probability distributions, special functions
- *        (erfc, regularized incomplete Beta & Gamma), Q(x)/Q^-1(p), and quantiles.
+ * @brief Probability distributions, incomplete Beta/Gamma, Q(x), and quantiles.
  */
 #pragma once
 
@@ -95,7 +94,7 @@ inline double betainc(double a, double b, double x) noexcept {
     return 1.0 - bt * betacf(b, a, 1.0 - x) / b;
 }
 
-// --- Normal & Comm Q(x) ---
+// Normal and communication Q(x)
 inline double norm_pdf(double x, double mu, double sig) noexcept {
     if (!(sig > 0.0)) return NAN;
     const double z = (x - mu) / sig;
@@ -109,7 +108,7 @@ inline double comm_q(double z) noexcept {
     return 0.5 * erfc(z / kSqrt2);
 }
 
-// Acklam rational approximation + 2 Halley/Newton polish steps (~1e-14 accuracy).
+// Standard normal quantile via 64-step bisection on [-12, 12].
 inline double norm_inv_std(double p) noexcept {
     if (!(p > 0.0 && p < 1.0)) return NAN;
     double lo = -12.0, hi = 12.0;
@@ -124,7 +123,6 @@ inline double comm_q_inv(double p) noexcept {
     return norm_inv_std(1.0 - p);
 }
 
-// --- Student-t ---
 inline double t_pdf(double x, double df) noexcept {
     if (!(df > 0.0)) return NAN;
     return exp(lgamma(0.5 * (df + 1.0)) - lgamma(0.5 * df)) /
@@ -136,7 +134,6 @@ inline double t_cdf(double x, double df) noexcept {
     return (x >= 0.0) ? (1.0 - 0.5 * ib) : (0.5 * ib);
 }
 
-// --- Chi-Square ---
 inline double chisq_pdf(double x, double df) noexcept {
     if (!(df > 0.0) || x < 0.0) return 0.0;
     if (x == 0.0) return (df < 2.0) ? INFINITY : ((df == 2.0) ? 0.5 : 0.0);
@@ -149,7 +146,6 @@ inline double chisq_cdf(double x, double df) noexcept {
     return gammainc_p(0.5 * df, 0.5 * x);
 }
 
-// --- F-Distribution ---
 inline double f_pdf(double x, double d1, double d2) noexcept {
     if (!(d1 > 0.0 && d2 > 0.0) || x <= 0.0) return 0.0;
     const double a = 0.5 * d1, b = 0.5 * d2;
@@ -163,7 +159,6 @@ inline double f_cdf(double x, double d1, double d2) noexcept {
     return betainc(0.5 * d1, 0.5 * d2, (d1 * x) / (d1 * x + d2));
 }
 
-// --- Discrete: Binomial, Poisson, Geometric ---
 inline double binom_pmf(int k, int n, double p) noexcept {
     if (n < 0 || !(p >= 0.0 && p <= 1.0) || k < 0 || k > n) return 0.0;
     if (p == 0.0) return (k == 0) ? 1.0 : 0.0;

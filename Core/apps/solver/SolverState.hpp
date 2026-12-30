@@ -16,10 +16,10 @@
 namespace flint::solver {
 
 enum class SolverTab : uint8_t {
-    Poly   = 0,  // 2..8th order polynomial complex roots (zero-CAS)
-    Linear = 1,  // 2x2..5x5 real/complex phasor linear system (zero-CAS)
-    Nonlin = 2,  // Nonlinear equation(s) via Giac fsolve/solve
-    Ode    = 3,  // Circuit ODE: symbolic desolve OR zero-CAS 2nd-order RK4 table
+    Poly   = 0,  // Degree 2..8 polynomial roots
+    Linear = 1,  // 2x2..5x5 real/complex linear system
+    Nonlin = 2,  // Nonlinear equation via Giac fsolve/solve
+    Ode    = 3,  // Symbolic desolve or 2nd-order RK4 table
     Count  = 4,
 };
 
@@ -56,7 +56,6 @@ struct SolverState {
     enum class CasJob : uint8_t { None = 0, NonlinSolve, OdeDesolve };
     CasJob cas_job = CasJob::None;
 
-    // --- Tab 0: Polynomial roots (degree 2..8, zero-CAS Aberth-Ehrlich) ---
     uint8_t poly_deg = 2U;  // 2..8
     flint::ui::FormState<9, 20> poly_form{};  // a_n .. a_0
     bool poly_show_res = false;
@@ -65,7 +64,6 @@ struct SolverState {
     int poly_res_scroll = 0;
     SysCplx poly_roots[SYS_MAX_DEG]{};
 
-    // --- Tab 1: Complex Linear System A*x = b (2..5 vars, zero-CAS Gaussian elim) ---
     uint8_t lin_n = 2U;  // 2..5
     uint8_t lin_r = 0U;
     uint8_t lin_c = 0U;  // 0..lin_n (lin_n = RHS b_r)
@@ -78,13 +76,11 @@ struct SolverState {
     flint::ee::Cplx lin_x[kLinMaxN]{};
     flint::ee::Cplx lin_det{};
 
-    // --- Tab 2: Nonlinear solver (fsolve / solve via Giac) ---
     bool nonlin_symbolic = false;  // false = fsolve, true = solve
     flint::ui::FormState<3, 64> nonlin_form{};  // 0: Eq, 1: Var, 2: Guess
     char nonlin_out[CALC_OUT_MAX]{};
     bool nonlin_ok = false;
 
-    // --- Tab 3: Circuit ODE (Symbolic desolve OR Zero-CAS 2nd-order RK4) ---
     bool ode_rk4_mode = false;
     // Symbolic form: 0=ODE, 1=IC, 2=Var
     flint::ui::FormState<3, 64> ode_sym_form{};

@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeCalcPlots.cpp
- * @brief 320x190 RGB565 Paper & Ink scientific plot renderers (2D functions, Bode, Root Locus, Nyquist).
+ * @brief 320x190 RGB565 2D plot renderer.
  */
 #include "PrimeCalcInternal.hpp"
 
@@ -208,7 +208,7 @@ void drawPlotMode(PrimeDisplay *disp, CalcState *st) {
         }
     }
 
-    // Principal X/Y axes in crisp 1px ink with 3px ticks.
+    // Principal X/Y axes (1px ink with 3px ticks).
     int axis_x = -1, axis_y = -1;
     if (st->plot_x_min <= 0.0 && st->plot_x_max >= 0.0) {
         axis_x = kPlotX0 + static_cast<int>(lround((-st->plot_x_min) / dx * (kPlotW - 1)));

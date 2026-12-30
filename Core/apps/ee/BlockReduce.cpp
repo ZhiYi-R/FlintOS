@@ -499,7 +499,7 @@ bool build_node_eq_query(const MergedEdge *edges, uint8_t edge_count,
 static constexpr BlockTemplateInfo kTemplates[] = {
     {
         "Single Loop", "单闭环负反馈",
-        "Classic G(s) with feedback H(s)", "经典单回路负反馈 G/(1+GH)"
+        "Forward G(s) with feedback H(s)", "单回路负反馈 G/(1+GH)"
     },
     {
         "Nested Loops", "嵌套双闭环",
@@ -507,7 +507,7 @@ static constexpr BlockTemplateInfo kTemplates[] = {
     },
     {
         "Crossed Loops", "交错双反馈",
-        "Hu Shousong crossed feedback exam classic", "胡寿松经典交错反馈大题"
+        "Crossed dual feedback loops", "交错双反馈回路"
     },
     {
         "Disturbance N", "带扰动输入闭环",
@@ -523,7 +523,7 @@ static constexpr BlockTemplateInfo kTemplates[] = {
     },
     {
         "3-Order s-TF", "三阶具体s域闭环",
-        "Concrete s-domain loop ready for Bode/RL", "具体s域传函,化简后直通Bode/根轨迹"
+        "Numeric s-domain loop for Bode/RL", "具体s域闭环传函,可直接绘图"
     },
     {
         "Self-Loop SFG", "含自环信号流图",

@@ -1,6 +1,6 @@
 /**
  * @file Core/apps/ref/RefMath.hpp
- * @brief Zero-CAS bit/base arithmetic, IEEE-754 codec, RF/dB/wavelength, and EE constants.
+ * @brief Bit/base arithmetic, IEEE-754 codec, RF/dB/wavelength, and EE constants.
  */
 #pragma once
 

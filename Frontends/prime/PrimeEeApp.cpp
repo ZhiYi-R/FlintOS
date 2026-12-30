@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeEeApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink touch frontend for standalone EE App.
+ * @brief HP Prime 320x240 RGB565 touch frontend for EE App.
  */
 
 #include "PrimeEeApp.h"
@@ -196,8 +196,6 @@ void drawFormFields(PrimeDisplay *d, const flint::ui::FormState<N, Cap> &form,
     }
 }
 
-// --- Tab 0: Formulas ---
-
 const char *formulaCatTitle(int idx, bool zh) noexcept {
     return calcEeCatName(static_cast<uint8_t>(idx), zh);
 }
@@ -285,8 +283,6 @@ void drawFormulas(PrimeDisplay *d, EeState &st, int pressed_sk) noexcept {
                          "", zh ? "返回" : "Back"};
     d->drawSoftkeyBar(sk, 0, false, pressed_sk);
 }
-
-// --- Tab 1: Systems (Color Bode / Root Locus / Nyquist / Info) ---
 
 const char *sysPresetTitle(int idx, bool zh) noexcept {
     const SysTfPreset *p = calcSysPresetGet(idx);
@@ -564,8 +560,6 @@ void drawSystems(PrimeDisplay *d, EeState &st, int pressed_sk) noexcept {
     drawSystemsPlot(d, st, pressed_sk);
 }
 
-// --- Tab 2: Block Diagram Auto-Reducer (Color Spine Schematic + Mason Steps) ---
-
 const char *blockTmplTitle(int idx, bool zh) noexcept {
     const BlockTemplateInfo *t = block_template_info(idx);
     if (!t) return "";
@@ -809,8 +803,6 @@ void drawBlock(PrimeDisplay *d, EeState &st, int pressed_sk) noexcept {
     }
     drawBlockDiagram(d, st, pressed_sk);
 }
-
-// --- Tab 3: Circuit / Phasor / RLC / TransLine / Divider ---
 
 void drawCircuit(PrimeDisplay *d, EeState &st, int pressed_sk) noexcept {
     const bool zh = st.chinese;

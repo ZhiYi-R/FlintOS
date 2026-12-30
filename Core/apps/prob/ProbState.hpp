@@ -1,6 +1,6 @@
 /**
  * @file Core/apps/prob/ProbState.hpp
- * @brief Standalone Probability & Statistics App state machine (100% zero-CAS).
+ * @brief Probability & Statistics App state machine.
  */
 #pragma once
 
@@ -103,7 +103,6 @@ struct ProbState {
     char toast[64]{};
     uint32_t toast_until_ms = 0U;
 
-    // --- Tab 0: Distributions ---
     bool d_picking = true;
     flint::ui::GridMenuState d_grid{};
     DistKind d_kind = DistKind::Normal;
@@ -111,12 +110,10 @@ struct ProbState {
     flint::ui::FormState<3, 24> d_form{};
     DistResult d_res{};
 
-    // --- Tab 1: Hypothesis Tests ---
     HypTestKind t_kind = HypTestKind::TTest1;
     flint::ui::FormState<6, 20> t_form{};
     HypTestResult t_res{};
 
-    // --- Tab 2: Quick 1-Var / 2-Var Stats ---
     flint::ui::FormState<2, 96> s_form{};  // 0: X list, 1: optional Y list
     StatsSummary s_res{};
     double s_xs[32]{};

@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeCalcApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink Calc, Symb, and Table frontend.
+ * @brief HP Prime 320x240 RGB565 Calc, Symb, and Table frontend.
  */
 #include "PrimeCalcApp.h"
 #include "PrimeCalcInternal.hpp"
@@ -682,7 +682,7 @@ void drawCalcMode(PrimeDisplay *disp, PrimeCalcView &view) {
                 }
             }
 
-            // Output result: baseline-aligned 2D math or crisp plain scalar / error text
+            // Output result: baseline-aligned 2D math or plain scalar / error text
             const int res_y = in_y + lay.in_h + 3;
             const int res_x = 22;
             const int res_w = card_right - 32;

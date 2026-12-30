@@ -179,8 +179,6 @@ void EeState::toggle_tab_picker() noexcept {
     dirty = true;
 }
 
-// --- Formulas ---
-
 void EeState::formula_select_cat(uint8_t cat_id) noexcept {
     f_cat = (cat_id < EE_CAT_COUNT) ? cat_id : EE_CAT_ALL;
     f_query[0] = '\0';
@@ -299,8 +297,6 @@ bool EeState::formula_open_plot(uint32_t now_ms) noexcept {
     exit_state = EeExit::Handoff;
     return true;
 }
-
-// --- Systems ---
 
 bool EeState::ensure_sys() noexcept {
     if (sys) return true;
@@ -436,8 +432,6 @@ void EeState::sys_send_to_calc() noexcept {
     flint::services::handoff::send_calc_expr(sys->expr);
     exit_state = EeExit::Handoff;
 }
-
-// --- Block Diagram Auto-Reducer ---
 
 void EeState::block_load_tmpl(int idx) noexcept {
     if (!block_load_template(idx, b_graph)) return;
@@ -616,8 +610,6 @@ bool EeState::block_send_to_bode(uint32_t now_ms) noexcept {
     return sys_load_expr(tf, now_ms, true);
 }
 
-// --- Circuit Tools (Zero-CAS) ---
-
 void EeState::circuit_select_tool(CircuitTool tool) noexcept {
     c_tool = tool;
     if (tool == CircuitTool::Phasor) {
@@ -729,8 +721,6 @@ bool EeState::circuit_send_to_calc() noexcept {
     exit_state = EeExit::Handoff;
     return true;
 }
-
-// --- Lazy Giac CAS Engine ---
 
 bool EeState::ensure_engine(uint32_t now_ms) noexcept {
     if (engine && engine->isRunning()) return true;

@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeCalcInternal.hpp
- * @brief Internal shared types and declarations for the Paper & Ink HP Prime Calc frontend.
+ * @brief Internal shared types and declarations for the HP Prime Calc frontend.
  */
 #pragma once
 
@@ -19,7 +19,7 @@ inline constexpr int kPlotX1 = kW - 1;
 inline constexpr int kPlotY0 = kContentY;
 inline constexpr int kPlotY1 = kContentY + kContentH - 1;
 
-// Standardized 2D Pretty popup interior bounds (320x240 Paper & Ink layout).
+// 2D Pretty popup interior bounds (320x240 layout).
 inline constexpr int kPrettyBoxX = 10;
 inline constexpr int kPrettyBoxY = kContentY + 6;
 inline constexpr int kPrettyBoxW = kW - 20;
@@ -93,7 +93,7 @@ inline int menuFirst(int sel) noexcept {
     return (s < 0) ? 0 : s;
 }
 
-// Unified Paper & Ink popup frame: alpha scrim, rounded white card, 2px top accent bar, 24px header, optional close button.
+// Shared popup frame: alpha scrim, rounded white card, 2px top accent bar, 24px header, optional close button.
 void drawPopupFrame(PrimeDisplay *disp, int mx, int my, int mw, int mh,
                     const char *title, const char *right_hint = nullptr,
                     bool has_close = true, bool danger = false, bool close_pressed = false);

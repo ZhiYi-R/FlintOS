@@ -32,13 +32,13 @@
 
 硬件无关核心与前端，位于 `Core/`、`Frontends/`：
 
-- `Gray4bpp`、`Mono1bpp` 与 `RGB565` 渲染，提供标准、`131×64` 紧凑与 `320×240` 触控前端，2×4 桌面集成 7 个独立计算应用与 `Files`、`Term`、`Sys`、`Set`、`Info` 页面；
+- `Gray4bpp`、`Mono1bpp` 与 `RGB565` 渲染，提供标准、`131×64` 紧凑与 `320×240` 触控前端，主桌面采用 2×4 应用网格并包含 `Files`、`Term`、`Sys`、`Set`、`Info` 页面；
 - 中/英双语界面，构建时从 GNU Unifont 生成 12×12 4bpp 抗锯齿与 16×16 1bpp CJK 字形表；
-- 原生 **Calc**：2D 自然数学编辑与排版、`SHIFT+F1` 模板面板、符号计算、`F<>D` 复数直角/极坐标切换、2D 显式/隐函数绘图与列表统计回归；
-- 独立 **3D 曲面绘图（`SurfaceApp`）**：支持隐藏线消隐，1bpp 下使用 2×2 Bayer 有序抖动；
-- 独立 **电子工程工作台（`EeApp`）**：196 条专业课公式反解、8 阶 $s$ 域 Bode/根轨迹/Nyquist 与二阶阶跃指标、系统框图梅森增益自动化简（含 8 组控制考题模板与节点方程回退），以及零 CAS 电路/相量/RLC/传输线速算；
-- 独立 **求解器（`SolverApp`）与矩阵（`MatrixApp`）**：2–8 次多项式复根、2×2–5×5 复数交流线性方程组、非线性方程与 ODE/RK4 求解；`M1–M9` 复数与符号 `s` 矩阵编辑及 10 项工具（含状态预解矩阵 `(sI-A)^-1`）；
-- 独立 **概率统计（`ProbApp`）与工程速查（`RefApp`）**：9 种概率分布（含通信 $Q(x)/Q^{-1}(p)$）、5 种假设检验与置信区间、CSV 统计与线性回归；8–64 位进制/位运算、IEEE-754 单精度编解码、UART/定时器分频、dBm/波长/dB 换算与 16 项物理常数；支持跨应用 `AppHandoff` 跳转；
+- **Calc**：2D 自然数学编辑与排版、`SHIFT+F1` 模板面板、符号计算、`F<>D` 复数直角与极坐标切换、2D 显式/隐函数绘图与列表统计回归；
+- **3D 曲面绘图**：显式曲面渲染与隐藏线消隐，1bpp 下使用 2×2 Bayer 有序抖动；
+- **EE**：196 条电子工程公式反解、8 阶 $s$ 域 Bode/根轨迹/Nyquist 与二阶阶跃指标、系统框图梅森增益化简（含 8 组预设与节点方程回退），以及相量、RLC 谐振、传输线与分压计算；
+- **Solver 与 Matrix**：2–8 次多项式复根、2×2–5×5 复数线性方程组、非线性方程与 ODE/RK4；`M1–M9` 复数与符号 `s` 矩阵编辑及 10 项矩阵运算，含状态预解矩阵 `(sI-A)^-1`；
+- **Prob 与 Ref**：9 种概率分布、通信 $Q(x)/Q^{-1}(p)$、5 种假设检验与置信区间、CSV 统计与线性回归；8–64 位进制与位运算、IEEE-754 单精度编解码、UART/定时器分频、dBm/波长/dB 换算与 16 项物理常数；支持在各应用与 Calc 之间传递表达式；
 - 基于 USB HID 的 **FHID v2** 协议与前台 `RemoteCalc` 服务，支持跨机型远程计算、设备信息查询、文件管理及固件刷写与备份，协议见 [Docs/FHID.md](./Docs/FHID.md)；
 - 双槽 `SystemConfig` 配置持久化，对比度范围、按键文案与能力标志由各平台 PAL 在编译期声明；
 - 裁剪版 Giac 1.4.9 与 LibTomMath 以 Git Submodule 方式从源码编译；
@@ -172,7 +172,7 @@ scons -j$(nproc) check
 - `reg_verify`：编译类型化寄存器模型的 `static_assert` 校验；
 - `check-memory-layout`：检查 `sys.elf` 的 `.data`/`.bss` 不与 Giac 固定分配区 `0x02000000..0x02006FFF` 重叠，且无 `RWX` `LOAD` 段；
 - `check-mmu-asm`：检查 OSLoader 的 CP15 c1/c2 读-改-写序列及 ARM926EJ-S CP15 c1 的 SBO 控制位 `[6:3]`；
-- `host-tests`：运行 20 项主机测试，覆盖闪存范围、FatFs 挂载状态、VROM 映射、Bootloader 编解码、灰度/单色双语 UI、2D 自然数学编辑器、EE 公式、$s$域频域绘图、系统框图梅森化简、`EE`/`Solver`/`Matrix`/`Prob`/`Ref`/`Surface`/`Calc`/`System` 状态机、`TurboGovernor`、FHID v2 协议与 `RemoteCalc`；
+- `host-tests`：运行 20 项主机测试，覆盖闪存范围、FatFs 挂载状态、VROM 映射、Bootloader 编解码、双语 UI、2D 自然数学编辑器、EE 公式、$s$ 域频域绘图、梅森框图化简、各应用状态机、`TurboGovernor`、FHID v2 协议与 `RemoteCalc`；
 - `edb-host`：在非 Windows 主机上编译旧版 EDB 工具。
 
 ## 基本使用

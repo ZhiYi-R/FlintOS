@@ -44,7 +44,6 @@ struct RefState {
     bool chinese = false;
     bool dirty = true;
 
-    // --- Tab 0: Base & Bit Ops ---
     BitWidth b_width = BitWidth::U32;
     BitOp b_op = BitOp::And;
     flint::ui::FormState<2, 24> b_form{};  // A, B
@@ -52,7 +51,6 @@ struct RefState {
     uint64_t b_res_u = 0U;
     int64_t b_res_s = 0;
 
-    // --- Tab 1: IEEE-754 & UART/Timer Divider ---
     bool i_uart_mode = false;
     flint::ui::FormState<1, 24> i_fp_form{};
     bool i_fp_valid = false;
@@ -63,14 +61,12 @@ struct RefState {
     double i_uart_actual = 0.0;
     double i_uart_err_pct = 0.0;
 
-    // --- Tab 2: dB / RF / Unit Converter ---
     DbTool u_tool = DbTool::RfPower;
     flint::ui::FormState<2, 20> u_form{};
     bool u_valid = false;
     double u_v0 = 0.0, u_v1 = 0.0, u_v2 = 0.0, u_v3 = 0.0;
     char u_calc_export[48]{};
 
-    // --- Tab 3: Constants ---
     int c_sel = 0;
     int c_scroll = 0;
 

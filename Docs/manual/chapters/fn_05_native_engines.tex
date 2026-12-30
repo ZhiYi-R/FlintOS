@@ -91,13 +91,13 @@ $s$ 域有理传递函数解析器独立于 Giac，支持最高 8 阶分子与 8
   r = \frac{\sum_{i=1}^{n}(x_i-\bar{x})(y_i-\bar{y})}{\sqrt{\sum (x_i-\bar{x})^2 \sum (y_i-\bar{y})^2}}
 \]
 
-\section{独立专业应用本地数值引擎规范}
+\section{EE、Solver、Prob 与 Ref 本地数值算法}
 
-除上述绘图与列表引擎外，独立专业应用包含四套零 CAS（纯 C++/IEEE-754 双精度）本地数值模块：
+除绘图与列表统计外，其余应用中的本地计算模块全部采用双精度浮点或 64 位整数实现，不调用 Giac：
 \begin{itemize}[itemsep=0.12em, topsep=0.2em]
-  \item \textbf{EE 系统框图与电路相量引擎}：框图化简（\code{BlockReduce}）支持最多 12 节点、24 支路、16 前向通路、24 独立回路，先合并平行边并按梅森增益公式即时构造分步式 $P_k, L_i, \Delta, \Delta_k$，随后交 Giac \code{normal()} 化简（超 24 回路时自动退化为 Giac 节点线性方程求解）；电路模块本地完成相量复数运算、串/并联 RLC（$f_0, \omega_0, Q, \text{BW}, f_L, f_H$）、无耗传输线（$\Gamma, \text{VSWR}, \text{RL}, Z_{\text{in}}$）、Y-$\Delta$ 复阻抗变换及分压 E24 速配。
-  \item \textbf{Solver 本地数值内核}：2–8 次实系数多项式采用 Aberth-Ehrlich 同步迭代求全部实/复根并计算最大残差 $|P(r)|$；2$\times$2–5$\times$5 复数交流线性方程组采用复数部分主元高斯消去；二阶常系数 ODE 提供定步长四阶龙格--库塔（RK4）数值样点预览。
-  \item \textbf{Prob 分布与假设检验内核}：基于误差函数 \code{erfc}、级数与 Lentz 连分式实现的正则不完全 Gamma $P(a,x)$ 与正则不完全 Beta $I_x(a,b)$，结合区间扩展二分反演，本地计算 9 种分布（正态及通信 $Q(z)/Q^{-1}(p)$、$t$、$\chi^2$、$F$、二项、泊松、指数、均匀、几何）的 PDF/PMF、CDF、上尾与分位数，以及 5 种假设检验统计量、$p$ 值与置信区间。
-  \item \textbf{Ref 位运算、IEEE-754 与射频内核}：支持 8/16/32/64 位有/无符号补码与 11 种位/算术运算、IEEE-754 单精度位域双向编解码（识别 \code{Normal/Subnorm/Zero/Inf/NaN}）、UART/定时器整数分频误差、dBm/$Z_0$/$V_{\text{rms}}$/dB$\mu$V 与频率/波长/dB 双向换算。
+  \item \textbf{EE 框图与电路相量}：框图求解器支持最多 12 节点、24 支路、16 条前向通路与 24 个独立回路，先合并平行边再按梅森增益公式构造分步式 $P_k, L_i, \Delta, \Delta_k$，随后交 Giac \code{normal()} 化简；回路数超过 24 时自动改用 Giac 节点线性方程组。电路模块本地计算相量复数运算、串/并联 RLC（$f_0, \omega_0, Q, \text{BW}, f_L, f_H$）、无耗传输线（$\Gamma, \text{VSWR}, \text{RL}, Z_{\text{in}}$）、Y-$\Delta$ 复阻抗变换与分压 E24 推荐。
+  \item \textbf{Solver 数值求解}：2–8 次实系数多项式采用 Aberth-Ehrlich 迭代求全部实根与共轭复根，并计算最大残差 $|P(r)|$；2$\times$2–5$\times$5 复数线性方程组采用复数部分主元高斯消去；二阶常系数 ODE 提供定步长四阶龙格--库塔（RK4）数值表。
+  \item \textbf{Prob 分布与假设检验}：基于 \code{erfc}、级数与 Lentz 连分式实现正则不完全 Gamma $P(a,x)$ 与正则不完全 Beta $I_x(a,b)$，配合区间扩展二分求逆，计算 9 种分布（正态及 $Q(z)/Q^{-1}(p)$、$t$、$\chi^2$、$F$、二项、泊松、指数、均匀、几何）的密度/分布律、累积概率与分位数，以及 5 种假设检验统计量、$p$ 值与置信区间。
+  \item \textbf{Ref 进制、IEEE-754 与射频换算}：支持 8/16/32/64 位有/无符号补码与 11 种位运算、IEEE-754 单精度位域双向编解码（区分 \code{Normal/Subnorm/Zero/Inf/NaN}）、UART/定时器整数分频误差、dBm/$Z_0$/$V_{\text{rms}}$/dB$\mu$V 与频率/波长/dB 换算。
 \end{itemize}
 \endgroup

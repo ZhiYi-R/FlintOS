@@ -172,8 +172,6 @@ void SolverState::open_tab(SolverTab next_tab) noexcept {
     dirty = true;
 }
 
-// --- Tab 0: Poly ---
-
 void SolverState::poly_set_deg(uint8_t deg) noexcept {
     if (deg < 2U) deg = 2U;
     if (deg > SYS_MAX_DEG) deg = SYS_MAX_DEG;
@@ -264,8 +262,6 @@ bool SolverState::poly_send_to_bode() noexcept {
     exit_state = SolverExit::Handoff;
     return true;
 }
-
-// --- Tab 1: Complex Linear System ---
 
 void SolverState::lin_set_size(uint8_t n) noexcept {
     if (n < 2U) n = 2U;
@@ -373,8 +369,6 @@ bool SolverState::lin_send_to_calc() noexcept {
     return true;
 }
 
-// --- Tab 2: Nonlinear ---
-
 bool SolverState::nonlin_begin_solve(uint32_t now_ms) noexcept {
     const char *eq = nonlin_form.field(0U);
     const char *var = nonlin_form.field(1U);
@@ -413,8 +407,6 @@ bool SolverState::nonlin_send_to_calc() noexcept {
     exit_state = SolverExit::Handoff;
     return true;
 }
-
-// --- Tab 3: Circuit ODE (Symbolic desolve & Zero-CAS RK4) ---
 
 bool SolverState::ode_begin_desolve(uint32_t now_ms) noexcept {
     const char *ode = ode_sym_form.field(0U);
@@ -503,8 +495,6 @@ bool SolverState::ode_send_to_calc() noexcept {
     }
     return false;
 }
-
-// --- Lazy CAS Engine ---
 
 bool SolverState::ensure_engine(uint32_t now_ms) noexcept {
     if (engine && engine->isRunning()) return true;

@@ -1,6 +1,6 @@
 /**
  * @file Core/apps/ref/RefState.cpp
- * @brief Zero-CAS Engineering Reference App state machine implementation.
+ * @brief Engineering Reference App state machine implementation.
  */
 
 #include "RefState.hpp"

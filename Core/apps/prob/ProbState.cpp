@@ -1,6 +1,6 @@
 /**
  * @file Core/apps/prob/ProbState.cpp
- * @brief Zero-CAS Probability & Statistics App state machine implementation.
+ * @brief Probability & Statistics App state machine implementation.
  */
 
 #include "ProbState.hpp"
@@ -118,8 +118,6 @@ void ProbState::open_tab(ProbTab next_tab) noexcept {
     tab_picker_sel = static_cast<uint8_t>(next_tab);
     dirty = true;
 }
-
-// --- Tab 0: Distributions ---
 
 void ProbState::dist_open(DistKind k) noexcept {
     d_kind = k;
@@ -360,8 +358,6 @@ bool ProbState::dist_send_to_calc() noexcept {
     return true;
 }
 
-// --- Tab 1: Hypothesis Tests ---
-
 void ProbState::test_select(HypTestKind k) noexcept {
     t_kind = k;
     switch (k) {
@@ -519,8 +515,6 @@ bool ProbState::test_send_to_calc() noexcept {
     exit_state = ProbExit::Handoff;
     return true;
 }
-
-// --- Tab 2: 1-Var / 2-Var Stats ---
 
 void ProbState::stats_recompute() noexcept {
     s_res = {};

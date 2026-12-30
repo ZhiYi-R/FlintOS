@@ -1,7 +1,6 @@
 /**
  * @file Core/apps/ee/CircuitPhasor.hpp
- * @brief Zero-CAS rapid EE exam calculators: phasors, complex impedances,
- *        series/parallel RLC resonance, lossless transmission line, and E24 divider.
+ * @brief Phasor, impedance, RLC resonance, transmission line, and divider math.
  */
 #pragma once
 

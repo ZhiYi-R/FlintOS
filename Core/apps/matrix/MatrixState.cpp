@@ -345,8 +345,6 @@ bool MatrixState::send_result_to_bode(uint32_t now_ms) noexcept {
     return true;
 }
 
-// --- Lazy CAS Engine ---
-
 bool MatrixState::ensure_engine(uint32_t now_ms) noexcept {
     if (engine && engine->isRunning()) return true;
     if (!engine) {

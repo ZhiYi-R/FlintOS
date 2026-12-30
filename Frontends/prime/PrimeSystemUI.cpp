@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeSystemUI.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink desktop UI with complete touch interaction.
+ * @brief HP Prime 320x240 RGB565 desktop UI.
  */
 #include "PrimeUI.h"
 #include "PrimeCalcApp.h"
@@ -65,7 +65,7 @@ static int g_set_prev_x1[8]{};
 static int g_set_next_x0[8]{};
 static int g_set_next_x1[8]{};
 
-// Paper & Ink terminal buffer at crisp 6x12 font inside 312x182 card.
+// Terminal buffer (6x12 font inside 312x182 card).
 constexpr int kTermCols = 50;
 constexpr int kTermRows = 13;
 static char g_term_buf[kTermRows][kTermCols + 1]{};
@@ -75,7 +75,7 @@ static bool g_term_inited = false;
 static char g_term_in[80]{};
 static int g_term_in_len = 0;
 
-// Paper & Ink 2x4 touch card grid geometry (content y=22..211).
+// 2x4 touch card grid geometry (content y=22..211).
 constexpr int kGridCols  = 4;
 constexpr int kGridX0    = 7;
 constexpr int kGridY0    = 28;
@@ -217,7 +217,7 @@ void drawTopBar() {
     g_disp.fillRect(0, kTopY, kW, kTopH - 1, kColPaper);
     g_disp.drawHLine(0, kW - 1, kTopY + kTopH - 1, kColBorder);
 
-    // Right-to-left status cluster in crisp 12px font.
+    // Right-to-left status cluster (12px font).
     int rx = kW - 8;
     char hm[8];
     SystemState::format_time_hm(hm, sizeof(hm));

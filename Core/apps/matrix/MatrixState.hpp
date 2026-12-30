@@ -35,7 +35,7 @@ enum class MatrixTool : uint8_t {
     Mul,           // 4: M * M_b
     EigVal,        // 5: eigenvals(M)
     EigVec,        // 6: eigenvects(M)
-    Resolvent,     // 7: normal(inv(s*idn(n)-M)) — State-Space!
+    Resolvent,     // 7: normal(inv(s*idn(n)-M))
     RankTrace,     // 8: [rank(M), trace(M)]
     Hermitian,     // 9: tran(conj(M))
     CharPoly,      // 0: pcar(M, s)

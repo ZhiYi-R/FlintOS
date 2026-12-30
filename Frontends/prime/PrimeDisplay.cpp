@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeDisplay.cpp
- * @brief 320x240 RGB565 Paper & Ink renderer with rounded primitives, icons, keycaps, and touch softkeys.
+ * @brief 320x240 RGB565 renderer with primitives, icons, keycaps, and touch softkeys.
  */
 #include "PrimeDisplay.hpp"
 

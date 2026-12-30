@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeSurfaceApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink 3D surface plotting frontend.
+ * @brief HP Prime 320x240 RGB565 3D surface plotting frontend.
  */
 #include "PrimeSurfaceApp.h"
 #include "PrimeDisplay.hpp"

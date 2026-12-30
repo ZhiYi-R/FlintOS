@@ -1,6 +1,6 @@
 /**
  * @file Frontends/prime/PrimeProbApp.cpp
- * @brief HP Prime 320x240 RGB565 Paper & Ink touch frontend for standalone Prob App.
+ * @brief HP Prime 320x240 RGB565 touch frontend for Prob App.
  */
 
 #include "PrimeProbApp.h"
