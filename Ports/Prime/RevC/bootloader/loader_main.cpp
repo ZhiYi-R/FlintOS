@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/bootloader/loader_main.cpp
- * @brief HP Prime Rev.C Stage-2 Loader: USB 2.0 RAM-boot (FLS2) + read-only FAT16 dual-boot.
+ * @brief HP Prime Rev.C Stage-2 Loader: USB 2.0 HID (FHID v2) + FAT16 dual-boot.
  */
 #include <stddef.h>
 #include <stdint.h>
@@ -11,7 +11,9 @@
 #include "ff.h"
 #include "flint_splash.h"
 #include "font_ascii.h"
+#include "protocol/FlintHidFatReader.hpp"
 #include "protocol/FlintHidProtocol.hpp"
+#include "protocol/FlintHidService.hpp"
 #include "s3c2416_regs.hpp"
 #include "s3c2416_usb.hpp"
 #include "s3c2416_board.hpp"
@@ -35,7 +37,7 @@ constexpr uint32_t kLoaderBase = 0x31C00000UL;
 constexpr uint32_t kIdentArch  = 0x004A3556UL;  // "V5J\0"
 constexpr uint32_t kIdentCpu   = 0x36313432UL;  // "2416"
 
-constexpr uint32_t kNandChunkMax   = 4096U;    // 4 KiB per HID NAND_READ request
+constexpr uint32_t kNandChunkMax   = 4096U;    // Local NAND/image copy scratch chunk
 
 // RGB565 ink-on-paper palette matching HP 39GII / FlintOS Prime style
 constexpr uint16_t kColBg     = 0xFFFFU;  // #FFFFFF
@@ -62,22 +64,13 @@ struct PrimePreamble {
 
 // Static BSS buffers (in 0x31D00000..0x31EBFFFF)
 FATFS s_fatfs;
-uint8_t s_nand_xfer_buf[kNandChunkMax + sizeof(FhidNandReadRespHdr)];
+uint8_t s_nand_xfer_buf[kNandChunkMax];
 
 bool s_nand_ok = false;
 bool s_fat_ok = false;
 uint32_t s_flintos_size = 0U;
 uint32_t s_stock_size = 0U;
 
-// Active FHID OTA transfer state
-bool s_ota_active = false;
-uint8_t s_ota_target = 0U;
-uint32_t s_ota_load_addr = 0U;
-uint32_t s_ota_total_size = 0U;
-uint32_t s_ota_expected_crc = 0U;
-uint32_t s_ota_next_offset = 0U;
-uint32_t s_ota_running_crc = 0U;
-uint32_t s_ota_next_ui = 0U;
 char s_status[48] = "Ready (USB HID)";
 
 bool send_report_cb(const uint8_t report[kFhidReportSize], void *) {
@@ -313,46 +306,341 @@ uint32_t probe_rom_size(const char *path) {
 }
 
 uint32_t collect_caps() {
-    uint32_t caps = kCapInfo | kCapRamBoot | kCapNandRead | kCapNandSelfTest |
-                    kCapReboot | kCapPowerOff | kCapRebootBootloader;
+    uint32_t caps = kCapInfo | kCapRamBoot | kCapReboot | kCapPowerOff | kCapRebootBootloader;
     if (usb::is_high_speed()) caps |= kCapUsbHighSpeed;
-    if (s_fat_ok) caps |= kCapFatMounted;
+    if (s_nand_ok) caps |= kCapNandRead | kCapNandSelfTest;
+    if (s_fat_ok) caps |= kCapFatMounted | wire::kCapFileRead;
     if (s_flintos_size > 0U) caps |= kCapHasFlintOsRom;
     if (s_stock_size > 0U) caps |= kCapHasStockRom;
     if (nand::is_writable()) {
-        caps |= kCapNandWritable | kCapOtaFlash | kCapFormatFat;
+        caps |= kCapNandWritable | kCapFormatFat;
+        if (s_fat_ok) caps |= kCapOtaFlash;
     }
     return caps;
 }
 
-void send_ota_ack(uint8_t seq, FhidStatus st, uint32_t next_off, uint32_t crc) {
-    FhidOtaAckResp ack{};
-    ack.status = static_cast<uint8_t>(st);
-    ack.next_offset = next_off;
-    ack.running_crc32 = crc;
-    FhidPacket pkt{};
-    const uint8_t flags = static_cast<uint8_t>(
-        kFhidFlagFirst | kFhidFlagLast | (st != FhidStatus::Ok ? kFhidFlagError : 0U));
-    init_packet(pkt, static_cast<uint8_t>(static_cast<uint8_t>(FhidCmd::OtaData) | kFhidRespBit),
-                seq, flags, &ack, sizeof(ack));
-    (void)usb::write_report(reinterpret_cast<const uint8_t *>(&pkt));
+// FHID v2 stream provider state. Large response/scratch storage lives in StreamService BSS.
+enum class ImageStreamKind : uint8_t { None = 0, NandRead, SystemImage, RamImage, FileRead };
+
+ImageStreamKind s_stream_kind = ImageStreamKind::None;
+uint32_t s_stream_base = 0U;
+uint32_t s_stream_size = 0U;
+uint32_t s_boot_entry = 0U;
+ImageStreamKind s_boot_kind = ImageStreamKind::None;
+wire::FlintHidFatReader s_file_reader;
+
+bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expected_crc,
+                            uint32_t &out_rb_crc, wire::Status &out_err);
+bool boot_from_fat(const char *path, const char *label,
+                   bool use_splash = false, bool splash_already_drawn = false);
+
+wire::Status stream_open_cb(void *, const wire::OpenRequest &req, uint32_t &actual_size) {
+    if (s_stream_kind != ImageStreamKind::None) return wire::Status::Busy;
+
+    if (req.resource == wire::Resource::File && req.access == wire::Access::Read) {
+        if (!s_fat_ok) return wire::Status::IoErr;
+        const wire::Status st = s_file_reader.open(req, actual_size);
+        if (st == wire::Status::Ok) s_stream_kind = ImageStreamKind::FileRead;
+        return st;
+    }
+    if (req.key_size != 0U) return wire::Status::BadArg;
+
+    if (req.resource == wire::Resource::Nand && req.access == wire::Access::Read) {
+        if (!s_nand_ok || req.flags != 0U || req.crc != 0U) return wire::Status::BadArg;
+        const uint32_t total = nand::virtual_size_bytes();
+        if (req.base > total || req.size > total - req.base) return wire::Status::BadArg;
+        s_stream_kind = ImageStreamKind::NandRead;
+        s_stream_base = req.base;
+        s_stream_size = req.size;
+        actual_size = req.size;
+        return wire::Status::Ok;
+    }
+
+    if ((req.resource == wire::Resource::SystemImage || req.resource == wire::Resource::RamImage) &&
+        req.access == wire::Access::Write) {
+        if (req.flags != 0U || req.base != 0U || req.size < 32U ||
+            req.size > kDramLimit - kDramBase) {
+            return wire::Status::BadArg;
+        }
+        if (req.resource == wire::Resource::SystemImage) {
+#ifdef FLINT_PRIME_NAND_RO
+            return wire::Status::Unsupported;
+#else
+            if (!s_fat_ok || !nand::is_writable()) return wire::Status::IoErr;
+#endif
+        }
+        s_file_reader.reset();
+        s_stream_kind = req.resource == wire::Resource::SystemImage ? ImageStreamKind::SystemImage : ImageStreamKind::RamImage;
+        s_stream_base = kDramBase;
+        s_stream_size = req.size;
+        actual_size = req.size;
+        set_status("Receiving image over HID...");
+        render_ui(true, 0U, req.size);
+        return wire::Status::Ok;
+    }
+    return wire::Status::Unsupported;
 }
 
-void send_commit_resp(FhidStatus st, uint32_t v0 = 0U, uint32_t v1 = 0U) {
-    FhidOtaCommitResp resp{};
-    resp.status = static_cast<uint8_t>(st);
-    resp.value0 = v0;
-    resp.value1 = v1;
-    FhidPacket pkt{};
-    const uint8_t flags = static_cast<uint8_t>(
-        kFhidFlagFirst | kFhidFlagLast | (st != FhidStatus::Ok ? kFhidFlagError : 0U));
-    init_packet(pkt, static_cast<uint8_t>(static_cast<uint8_t>(FhidCmd::OtaCommit) | kFhidRespBit),
-                0U, flags, &resp, sizeof(resp));
-    (void)usb::write_report(reinterpret_cast<const uint8_t *>(&pkt));
+wire::Status stream_read_cb(void *, uint32_t offset, uint8_t *out, uint16_t count, uint32_t &flags) {
+    flags = 0U;
+    if (s_stream_kind == ImageStreamKind::FileRead) return s_file_reader.read(offset, out, count, flags);
+    if (s_stream_kind != ImageStreamKind::NandRead || out == nullptr) return wire::Status::BadArg;
+    return nand::read_virtual(s_stream_base + offset, count, out) ? wire::Status::Ok : wire::Status::IoErr;
+}
+
+wire::Status stream_write_cb(void *, uint32_t offset, const uint8_t *data, uint16_t count) {
+    if ((s_stream_kind != ImageStreamKind::SystemImage && s_stream_kind != ImageStreamKind::RamImage) ||
+        data == nullptr || offset > s_stream_size || count > s_stream_size - offset) {
+        return wire::Status::BadArg;
+    }
+    memcpy(reinterpret_cast<uint8_t *>(s_stream_base + offset), data, count);
+    if ((offset / 65536U) != ((offset + count) / 65536U) || offset + count == s_stream_size) {
+        draw_progress(offset + count, s_stream_size, "Receiving image over HID...");
+    }
+    return wire::Status::Ok;
+}
+
+wire::Status stream_close_cb(void *, wire::Close action) {
+    if (s_stream_kind == ImageStreamKind::None) return wire::Status::NotFound;
+    if (s_stream_kind == ImageStreamKind::FileRead) {
+        s_stream_kind = ImageStreamKind::None;
+        return s_file_reader.close();
+    }
+    if (action == wire::Close::Abort) {
+        s_stream_kind = ImageStreamKind::None;
+        set_status("Transfer aborted");
+        render_ui(false);
+        return wire::Status::Ok;
+    }
+
+    if (s_stream_kind == ImageStreamKind::NandRead) {
+        s_stream_kind = ImageStreamKind::None;
+        return wire::Status::Ok;
+    }
+
+    PrimePreamble pre{};
+    memcpy(&pre, reinterpret_cast<const void *>(s_stream_base), sizeof(pre));
+    uint32_t entry = 0U;
+    if (!validate_preamble(pre, s_stream_size, entry)) {
+        s_stream_kind = ImageStreamKind::None;
+        return wire::Status::InvalidImage;
+    }
+
+    if (s_stream_kind == ImageStreamKind::RamImage && pre.load_addr != s_stream_base) {
+        s_stream_kind = ImageStreamKind::None;
+        return wire::Status::InvalidImage;
+    }
+
+    if (s_stream_kind == ImageStreamKind::SystemImage) {
+        uint32_t rb_crc = 0U;
+        wire::Status flash_err = wire::Status::Ok;
+        const uint32_t image_crc = crc32_ieee(0U, reinterpret_cast<const uint8_t *>(s_stream_base), s_stream_size);
+        if (!flash_image_and_verify(s_stream_base, s_stream_size, image_crc, rb_crc, flash_err)) {
+            s_stream_kind = ImageStreamKind::None;
+            return flash_err;
+        }
+    }
+
+    s_boot_entry = entry;
+    s_boot_kind = s_stream_kind;
+    s_stream_kind = ImageStreamKind::None;
+    return wire::Status::Ok;
+}
+
+void stream_boot_cb(void *) {
+    usb::flush_tx(100U);
+    if (s_boot_kind == ImageStreamKind::SystemImage) {
+        uart::puts("[S2] Booting flashed FHID image...\n");
+        (void)boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, false);
+        return;
+    }
+    if (s_boot_kind == ImageStreamKind::RamImage) {
+        usb::shutdown();
+        uart::puts("[S2] Jumping to FHID RAM image...\n");
+        loader_jump_to_os(s_boot_entry);
+    }
+}
+
+wire::StreamService s_stream_service(wire::StreamOps{
+    nullptr,
+    stream_open_cb,
+    stream_read_cb,
+    stream_write_cb,
+    stream_close_cb,
+    stream_boot_cb,
+});
+wire::Server s_wire_server;
+
+void fill_bootloader_info(FhidDeviceInfo &info) {
+    memset(&info, 0, sizeof(info));
+    info.proto_ver = wire::kProtocolVersion;
+    info.model_id = static_cast<uint8_t>(FhidModel::HpPrimeRevC);
+    info.stage = static_cast<uint8_t>(FhidStage::Bootloader);
+    info.caps = collect_caps();
+    info.cpu_hz = board::armclk_hz();
+    info.hclk_hz = board::hclk_hz();
+    info.pclk_hz = board::pclk_hz();
+    info.batt_mv = board::battery_mv();
+    info.nand_virt_bytes = nand::virtual_size_bytes();
+    info.flintos_rom_size = s_flintos_size;
+    info.stock_rom_size = s_stock_size;
+    info.uptime_ms = timer::ticks_ms();
+    info.dram_base = kDramBase;
+    info.dram_limit = kDramLimit;
+    info.loader_base = kLoaderBase;
+    copy_cstr(info.fw_version, sizeof(info.fw_version), BUILD_STAMP);
+    copy_cstr(info.platform_name, sizeof(info.platform_name), "HP Prime Rev.C BL");
+}
+
+void handle_power_v2(const wire::Request &req) {
+    if (s_stream_service.active()) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Busy);
+        return;
+    }
+    if (req.size != 1U || req.data[0] < static_cast<uint8_t>(wire::PowerAction::Reboot) ||
+        req.data[0] > static_cast<uint8_t>(wire::PowerAction::Off)) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+        return;
+    }
+    const auto action = static_cast<wire::PowerAction>(req.data[0]);
+    if (!wire::respond(send_report_cb, nullptr, req, wire::Status::Ok)) return;
+    if (action == wire::PowerAction::Reboot) {
+        usb::flush_tx(100U);
+        usb::shutdown();
+        board::reboot();
+    }
+    if (action == wire::PowerAction::Off) {
+        usb::flush_tx(100U);
+        usb::shutdown();
+        board::power_off();
+    }
+}
+
+void handle_disk_info_v2(const wire::Request &req) {
+    if (req.size != 0U) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+        return;
+    }
+    const uint32_t total = nand::virtual_size_bytes();
+    if (!s_nand_ok || total == 0U || (total % nand::kBlockSize) != 0U) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::IoErr);
+        return;
+    }
+    uint8_t body[13]{};
+    wire::store32(body, total / nand::kBlockSize);
+    wire::store32(body + 4, nand::kBlockSize / nand::kPageSize);
+    wire::store32(body + 8, nand::kPageSize);
+    body[12] = 1U;
+    (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Ok, body, sizeof(body));
+}
+
+void handle_disk_format_v2(const wire::Request &req) {
+    if (s_stream_service.active()) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Busy);
+        return;
+    }
+#ifdef FLINT_PRIME_NAND_RO
+    (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Unsupported);
+    return;
+#else
+    if (req.size != 4U || wire::load32(req.data) != kFormatFatMagic) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+        return;
+    }
+    if (!s_nand_ok || !nand::is_writable()) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::IoErr);
+        return;
+    }
+    s_file_reader.reset();
+    s_flintos_size = 0U;
+    s_stock_size = 0U;
+    set_status("Formatting FAT16...");
+    render_ui(false);
+    (void)f_mount(nullptr, "0:", 0);
+    const MKFS_PARM opt{FM_FAT | FM_SFD, 2U, 0U, 512U, 8192U};
+    const FRESULT fr = f_mkfs("0:", &opt, s_nand_xfer_buf, 4096U);
+    const bool sync_ok = nand::sync() && nand::invalidate_cache();
+    s_fat_ok = (fr == FR_OK) && sync_ok && (f_mount(&s_fatfs, "0:", 1) == FR_OK);
+    s_flintos_size = s_fat_ok ? probe_rom_size("0:/FLINTOS.ROM") : 0U;
+    s_stock_size = s_fat_ok ? probe_rom_size("0:/STOCK_OS.ROM") : 0U;
+    set_status(s_fat_ok ? "FAT16 formatted" : "FAT16 format failed");
+    render_ui(false);
+    uint8_t body[4]{};
+    wire::store32(body, nand::sector_count());
+    (void)wire::respond(send_report_cb, nullptr, req, s_fat_ok ? wire::Status::Ok : wire::Status::IoErr,
+                        body, sizeof(body));
+#endif
+}
+
+void handle_disk_self_test_v2(const wire::Request &req) {
+    if (s_stream_service.active()) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Busy);
+        return;
+    }
+    if (req.size != 0U) {
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+        return;
+    }
+    nand::NandDiag diag{};
+    const bool ok = nand::self_test_tail_block(diag);
+    (void)wire::respond(send_report_cb, nullptr, req, ok ? wire::Status::Ok : wire::Status::IoErr,
+                        &diag, sizeof(diag));
+}
+
+void handle_wire_request(const wire::Request &req) {
+    if (s_stream_service.dispatch(req, send_report_cb, nullptr)) return;
+    switch (req.command) {
+    case wire::Command::Hello: {
+        if (req.size != 0U) {
+            (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+            return;
+        }
+        FhidDeviceInfo info{};
+        fill_bootloader_info(info);
+        (void)wire::send_hello(send_report_cb, nullptr, req, info);
+        return;
+    }
+    case wire::Command::Info: {
+        if (req.size != 0U) {
+            (void)wire::respond(send_report_cb, nullptr, req, wire::Status::BadArg);
+            return;
+        }
+        FhidDeviceInfo info{};
+        fill_bootloader_info(info);
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Ok, &info, sizeof(info));
+        return;
+    }
+    case wire::Command::FileList:
+        if (!s_fat_ok) {
+            (void)wire::respond(send_report_cb, nullptr, req, wire::Status::IoErr);
+        } else if (s_stream_service.active()) {
+            (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Busy);
+        } else {
+            (void)s_file_reader.list(req, send_report_cb, nullptr);
+        }
+        return;
+    case wire::Command::Power: handle_power_v2(req); return;
+    case wire::Command::DiskInfo: handle_disk_info_v2(req); return;
+    case wire::Command::DiskFormat: handle_disk_format_v2(req); return;
+    case wire::Command::DiskSelfTest: handle_disk_self_test_v2(req); return;
+    default:
+        (void)wire::respond(send_report_cb, nullptr, req, wire::Status::Unsupported);
+        return;
+    }
+}
+
+void reset_wire_state() {
+    s_wire_server.reset();
+    s_stream_service.reset();
+    s_file_reader.reset();
+}
+
+void wire_dispatch_thunk(const wire::Request &req, void *) {
+    handle_wire_request(req);
 }
 
 bool boot_from_fat(const char *path, const char *label,
-                   bool use_splash = false, bool splash_already_drawn = false) {
+                   bool use_splash, bool splash_already_drawn) {
     if (!s_fat_ok) {
         set_status("FAT16 not mounted");
         render_ui(false);
@@ -441,24 +729,26 @@ bool boot_from_fat(const char *path, const char *label,
 }
 
 bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expected_crc,
-                            uint32_t &out_rb_crc, FhidStatus &out_err) {
+                            uint32_t &out_rb_crc, wire::Status &out_err) {
 #ifdef FLINT_PRIME_NAND_RO
     (void)load_addr; (void)img_size; (void)expected_crc;
     out_rb_crc = 0U;
-    out_err = FhidStatus::Unsupported;
+    out_err = wire::Status::Unsupported;
     return false;
 #else
     if (!s_fat_ok || !nand::is_writable()) {
         out_rb_crc = 0U;
-        out_err = FhidStatus::IoErr;
+        out_err = wire::Status::IoErr;
         return false;
     }
 
+    s_file_reader.reset();
+    s_flintos_size = 0U;
     FIL fil;
     if (f_open(&fil, "0:/FLINTOS.ROM", FA_CREATE_ALWAYS | FA_WRITE) != FR_OK) {
         set_status("Flash open failed");
         render_ui(false);
-        out_err = FhidStatus::IoErr;
+        out_err = wire::Status::IoErr;
         return false;
     }
 
@@ -475,7 +765,7 @@ bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expe
             f_close(&fil);
             set_status("Flash write failed");
             render_ui(false);
-            out_err = FhidStatus::IoErr;
+            out_err = wire::Status::IoErr;
             return false;
         }
         done += bw;
@@ -487,21 +777,21 @@ bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expe
     if (fr_sync != FR_OK || fr_close != FR_OK || !nand::sync() || !nand::invalidate_cache()) {
         set_status("Flash sync failed");
         render_ui(false);
-        out_err = FhidStatus::IoErr;
+        out_err = wire::Status::IoErr;
         return false;
     }
 
     if (f_open(&fil, "0:/FLINTOS.ROM", FA_READ) != FR_OK) {
         set_status("Verify open failed");
         render_ui(false);
-        out_err = FhidStatus::IoErr;
+        out_err = wire::Status::IoErr;
         return false;
     }
     if (static_cast<uint32_t>(f_size(&fil)) != img_size) {
         f_close(&fil);
         set_status("Verify size mismatch");
         render_ui(false);
-        out_err = FhidStatus::IoErr;
+        out_err = wire::Status::IoErr;
         return false;
     }
 
@@ -518,7 +808,7 @@ bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expe
             f_close(&fil);
             set_status("Verify read failed");
             render_ui(false);
-            out_err = FhidStatus::IoErr;
+            out_err = wire::Status::IoErr;
             return false;
         }
         rb_crc = crc32_ieee(rb_crc, s_nand_xfer_buf, br);
@@ -528,271 +818,19 @@ bool flash_image_and_verify(uint32_t load_addr, uint32_t img_size, uint32_t expe
     f_close(&fil);
 
     out_rb_crc = rb_crc;
-    if (expected_crc != 0U && rb_crc != expected_crc) {
+    if (rb_crc != expected_crc) {
         set_status("Verify CRC mismatch");
         render_ui(false);
-        out_err = FhidStatus::CrcErr;
+        out_err = wire::Status::CrcErr;
         return false;
     }
 
     s_flintos_size = img_size;
     set_status("FLINTOS.ROM flashed & verified");
     render_ui(true, img_size, img_size);
-    out_err = FhidStatus::Ok;
+    out_err = wire::Status::Ok;
     return true;
 #endif
-}
-
-void handle_fhid_packet(const FhidPacket &pkt) {
-    const uint8_t cmd = pkt.cmd;
-    switch (static_cast<FhidCmd>(cmd)) {
-    case FhidCmd::Ping: {
-        FhidPingResp resp{};
-        resp.status = static_cast<uint8_t>(FhidStatus::Ok);
-        resp.model_id = static_cast<uint8_t>(FhidModel::HpPrimeRevC);
-        resp.stage = static_cast<uint8_t>(FhidStage::Bootloader);
-        resp.proto_ver = kFhidProtoVer16;
-        resp.caps = collect_caps();
-        FhidPacket out{};
-        init_packet(out, static_cast<uint8_t>(cmd | kFhidRespBit), pkt.seq,
-                    kFhidFlagFirst | kFhidFlagLast, &resp, sizeof(resp));
-        (void)usb::write_report(reinterpret_cast<const uint8_t *>(&out));
-        return;
-    }
-
-    case FhidCmd::GetInfo: {
-        FhidDeviceInfo info{};
-        info.proto_ver = kFhidProtoVer16;
-        info.model_id = static_cast<uint8_t>(FhidModel::HpPrimeRevC);
-        info.stage = static_cast<uint8_t>(FhidStage::Bootloader);
-        info.caps = collect_caps();
-        info.cpu_hz = board::armclk_hz();
-        info.hclk_hz = board::hclk_hz();
-        info.pclk_hz = board::pclk_hz();
-        info.batt_mv = board::battery_mv();
-        info.nand_virt_bytes = nand::virtual_size_bytes();
-        info.storage_total_kb = nand::sector_count() / 2U;
-        info.flintos_rom_size = s_flintos_size;
-        info.stock_rom_size = s_stock_size;
-        info.dram_base = kDramBase;
-        info.dram_limit = kDramLimit;
-        info.loader_base = kLoaderBase;
-        copy_cstr(info.fw_version, sizeof(info.fw_version), BUILD_STAMP);
-        copy_cstr(info.platform_name, sizeof(info.platform_name), "HP Prime Rev.C");
-        (void)send_message_resp(send_report_cb, nullptr, cmd, FhidStatus::Ok, &info, sizeof(info));
-        return;
-    }
-
-    case FhidCmd::OtaBegin: {
-        if (pkt.payload_len < sizeof(FhidOtaBeginReq)) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg);
-            return;
-        }
-        FhidOtaBeginReq req{};
-        memcpy(&req, pkt.payload, sizeof(req));
-        const uint32_t load_addr = (req.load_addr != 0U) ? req.load_addr : kDramBase;
-        if (load_addr < kDramBase || load_addr >= kDramLimit ||
-            req.total_size < 32U || req.total_size > (kDramLimit - load_addr)) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg, load_addr, req.total_size);
-            return;
-        }
-#ifdef FLINT_PRIME_NAND_RO
-        if (req.target == kOtaTargetFlashOs) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Unsupported);
-            return;
-        }
-#endif
-        s_ota_active = true;
-        s_ota_target = req.target;
-        s_ota_load_addr = load_addr;
-        s_ota_total_size = req.total_size;
-        s_ota_expected_crc = req.expected_crc32;
-        s_ota_next_offset = 0U;
-        s_ota_running_crc = 0U;
-        s_ota_next_ui = 65536U;
-        set_status("Receiving OS over HID...");
-        render_ui(true, 0U, s_ota_total_size);
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Ok, load_addr, s_ota_total_size);
-        return;
-    }
-
-    case FhidCmd::OtaData: {
-        if (!s_ota_active || pkt.payload_len < 4U) {
-            send_ota_ack(pkt.seq, FhidStatus::BadArg, s_ota_next_offset, s_ota_running_crc);
-            return;
-        }
-        uint32_t offset = 0U;
-        memcpy(&offset, pkt.payload, 4);
-        const uint32_t data_len = pkt.payload_len - 4U;
-        if (offset != s_ota_next_offset || data_len > (s_ota_total_size - s_ota_next_offset)) {
-            send_ota_ack(pkt.seq, FhidStatus::BadArg, s_ota_next_offset, s_ota_running_crc);
-            return;
-        }
-        uint8_t *dst = reinterpret_cast<uint8_t *>(s_ota_load_addr + offset);
-        memcpy(dst, pkt.payload + 4, data_len);
-        s_ota_running_crc = crc32_ieee(s_ota_running_crc, dst, data_len);
-        s_ota_next_offset += data_len;
-
-        if (s_ota_next_offset >= s_ota_next_ui || s_ota_next_offset == s_ota_total_size) {
-            draw_progress(s_ota_next_offset, s_ota_total_size, "Receiving OS over HID...");
-            s_ota_next_ui = s_ota_next_offset + 65536U;
-        }
-        if ((pkt.flags & kFhidFlagLast) != 0U || s_ota_next_offset == s_ota_total_size) {
-            send_ota_ack(pkt.seq, FhidStatus::Ok, s_ota_next_offset, s_ota_running_crc);
-        }
-        return;
-    }
-
-    case FhidCmd::OtaCommit: {
-        if (!s_ota_active || pkt.payload_len < sizeof(FhidOtaCommitReq)) {
-            send_commit_resp(FhidStatus::BadArg, s_ota_next_offset, s_ota_total_size);
-            return;
-        }
-        FhidOtaCommitReq req{};
-        memcpy(&req, pkt.payload, sizeof(req));
-        if (s_ota_next_offset != s_ota_total_size) {
-            send_commit_resp(FhidStatus::BadArg, s_ota_next_offset, s_ota_total_size);
-            return;
-        }
-        const uint32_t exp_crc = (req.expected_crc32 != 0U) ? req.expected_crc32 : s_ota_expected_crc;
-        if (exp_crc != 0U && exp_crc != s_ota_running_crc) {
-            send_commit_resp(FhidStatus::CrcErr, s_ota_running_crc, exp_crc);
-            return;
-        }
-
-        PrimePreamble pre{};
-        memcpy(&pre, reinterpret_cast<const void *>(s_ota_load_addr), sizeof(pre));
-        uint32_t valid_entry = 0U;
-        if (!validate_preamble(pre, s_ota_total_size, valid_entry)) {
-            send_commit_resp(FhidStatus::PreambleErr, pre.load_addr, pre.entrypoint);
-            return;
-        }
-        const uint32_t entry = (req.entry_override != 0U) ? req.entry_override : valid_entry;
-        if (entry < pre.load_addr + 32U || entry >= pre.load_addr + pre.copy_size) {
-            send_commit_resp(FhidStatus::BadArg, entry, pre.copy_size);
-            return;
-        }
-
-        s_ota_active = false;
-        if (req.action == kOtaCommitBootRam) {
-            send_commit_resp(FhidStatus::Ok, entry, s_ota_running_crc);
-            usb::flush_tx(100U);
-            usb::shutdown();
-            set_status("Booting...");
-            render_ui(false);
-            uart::puts("[S2] Jumping to HID RAM-loaded OS...\n");
-            loader_jump_to_os(entry);
-        }
-
-        uint32_t rb_crc = 0U;
-        FhidStatus err = FhidStatus::Ok;
-        if (!flash_image_and_verify(s_ota_load_addr, s_ota_total_size, s_ota_running_crc, rb_crc, err)) {
-            send_commit_resp(err, rb_crc, s_ota_running_crc);
-            return;
-        }
-
-        send_commit_resp(FhidStatus::Ok, rb_crc, s_ota_total_size);
-        if (req.action == kOtaCommitFlashAndBoot) {
-            usb::flush_tx(100U);
-            usb::shutdown();
-            uart::puts("[S2] Jumping to flashed OS...\n");
-            loader_jump_to_os(entry);
-        }
-        return;
-    }
-
-    case FhidCmd::NandRead: {
-        if (pkt.payload_len < sizeof(FhidNandReadReq)) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg);
-            return;
-        }
-        FhidNandReadReq req{};
-        memcpy(&req, pkt.payload, sizeof(req));
-        if (!s_nand_ok || req.len == 0U || req.len > kNandChunkMax) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg, req.vaddr, req.len);
-            return;
-        }
-        uint8_t *data_dst = s_nand_xfer_buf + sizeof(FhidNandReadRespHdr);
-        if (!nand::read_virtual(req.vaddr, req.len, data_dst)) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::IoErr, req.vaddr, req.len);
-            return;
-        }
-        FhidNandReadRespHdr hdr{};
-        hdr.crc32 = crc32_ieee(0U, data_dst, req.len);
-        hdr.len = req.len;
-        memcpy(s_nand_xfer_buf, &hdr, sizeof(hdr));
-        (void)send_message_resp(send_report_cb, nullptr, cmd, FhidStatus::Ok,
-                                s_nand_xfer_buf, sizeof(hdr) + req.len);
-        return;
-    }
-
-    case FhidCmd::NandSelfTest: {
-        nand::NandDiag diag{};
-        const bool ok = nand::self_test_tail_block(diag);
-        (void)send_message_resp(send_report_cb, nullptr, cmd,
-                                ok ? FhidStatus::Ok : FhidStatus::IoErr,
-                                &diag, sizeof(diag));
-        return;
-    }
-
-    case FhidCmd::FormatFat: {
-#ifdef FLINT_PRIME_NAND_RO
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Unsupported);
-        return;
-#else
-        if (pkt.payload_len < sizeof(FhidFormatFatReq)) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg);
-            return;
-        }
-        FhidFormatFatReq req{};
-        memcpy(&req, pkt.payload, sizeof(req));
-        if (req.magic != kFormatFatMagic) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::BadArg, req.magic);
-            return;
-        }
-        if (!s_nand_ok || !nand::is_writable()) {
-            (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::IoErr);
-            return;
-        }
-        set_status("Formatting FAT16...");
-        render_ui(false);
-
-        (void)f_mount(nullptr, "0:", 0);
-        const MKFS_PARM opt{FM_FAT | FM_SFD, 2U, 0U, 512U, 8192U};
-        const FRESULT fr = f_mkfs("0:", &opt, s_nand_xfer_buf, 4096U);
-        const bool sync_ok = nand::sync() && nand::invalidate_cache();
-        s_fat_ok = (fr == FR_OK) && sync_ok && (f_mount(&s_fatfs, "0:", 1) == FR_OK);
-        s_flintos_size = s_fat_ok ? probe_rom_size("0:/FLINTOS.ROM") : 0U;
-        s_stock_size = s_fat_ok ? probe_rom_size("0:/STOCK_OS.ROM") : 0U;
-        set_status(s_fat_ok ? "FAT16 formatted" : "FAT16 format failed");
-        render_ui(false);
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq,
-                               s_fat_ok ? FhidStatus::Ok : FhidStatus::IoErr,
-                               static_cast<uint32_t>(fr), nand::sector_count());
-        return;
-#endif
-    }
-
-    case FhidCmd::Reboot:
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Ok);
-        usb::flush_tx(100U);
-        usb::shutdown();
-        board::reboot();
-
-    case FhidCmd::PowerOff:
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Ok);
-        usb::flush_tx(100U);
-        usb::shutdown();
-        board::power_off();
-
-    case FhidCmd::RebootBootloader:
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Ok, 1U);
-        return;
-
-    default:
-        (void)send_status_resp(send_report_cb, nullptr, cmd, pkt.seq, FhidStatus::Unsupported, cmd);
-        return;
-    }
 }
 
 void process_key(const flint::pal::KeyEvent &ev) {
@@ -905,7 +943,7 @@ extern "C" void loader_main(void) {
             prev_vbus = cur_vbus;
             if (cur_vbus) usb::init(usb::Mode::Stage2Loader);
             else          usb::shutdown();
-            s_ota_active = false;
+            reset_wire_state();
             if (!cur_vbus && auto_boot_armed) {
                 auto_boot_armed = false;
                 if (!boot_from_fat("0:/FLINTOS.ROM", "Loading FLINTOS.ROM...", true, true)) {
@@ -921,8 +959,10 @@ extern "C" void loader_main(void) {
             const bool cfg = usb::is_configured();
             const bool hs = usb::is_high_speed();
             if (cfg != prev_cfg || hs != prev_hs) {
+                const bool dropped_cfg = prev_cfg && !cfg;
                 prev_cfg = cfg;
                 prev_hs = hs;
+                if (dropped_cfg) reset_wire_state();
                 if (cfg) {
                     if (!splash_mode) board::set_led_rgb(false, true, false);
                     set_status("USB HID Ready");
@@ -933,11 +973,10 @@ extern "C" void loader_main(void) {
             }
 
             if (cfg) {
-                while (usb::try_read_report(report)) {
-                    FhidPacket pkt{};
-                    if (!parse_packet(report, pkt)) continue;
-                    enter_loader_ui();
-                    handle_fhid_packet(pkt);
+                size_t wire_size = 0U;
+                while (usb::try_read_report(report, wire_size)) {
+                    if (wire_size == wire::kReportSize) enter_loader_ui();
+                    s_wire_server.receive(report, wire_size, send_report_cb, wire_dispatch_thunk, nullptr);
                 }
             }
         }

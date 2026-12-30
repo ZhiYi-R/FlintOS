@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/runtime/prime_usb_ctl.hpp
- * @brief Stage-3 FlintOS USB control task (FLS2 ping/info/reboot-to-BL/poweroff).
+ * @brief Stage-3 FlintOS pure USB HID control task (FHID v2).
  */
 #pragma once
 

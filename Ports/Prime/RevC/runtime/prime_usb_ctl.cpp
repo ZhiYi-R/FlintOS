@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/runtime/prime_usb_ctl.cpp
- * @brief Stage-3 FlintOS pure USB HID control task (VID 0xCAFE / PID 0x4004, FHID v1).
+ * @brief Stage-3 FlintOS USB HID control task (VID 0xCAFE / PID 0x4009, FHID v2).
  */
 #include "prime_usb_ctl.hpp"
 
@@ -38,19 +38,13 @@ bool ops_send_report(const uint8_t report[kFhidReportSize], void *) {
     return usb::write_report(report);
 }
 
-bool ops_is_connected(void *) {
-    return board::usb_vbus_present() && usb::is_configured();
-}
-
-void ops_poll_and_sleep(uint32_t ms, void *) {
-    usb::poll_events();
-    if (ms > 0U) vTaskDelay(pdMS_TO_TICKS(ms));
-}
-
 void ops_fill_info(FhidDeviceInfo &info, void *) {
     uint32_t caps = kCapInfo | kCapRemoteCalc | kCapReboot | kCapPowerOff | kCapRebootBootloader;
     if (usb::is_high_speed()) caps |= kCapUsbHighSpeed;
-    if (prime_revc_fat_is_mounted() != 0) caps |= kCapFatMounted;
+    if (prime_revc_fat_is_mounted() != 0) {
+        caps |= kCapFatMounted | wire::kCapFileRead;
+        if (nand::is_writable()) caps |= wire::kCapFileWrite;
+    }
     if (nand::is_writable()) caps |= kCapNandWritable;
 
     flint::pal::sysinfo::MemStats ms{};
@@ -98,20 +92,27 @@ void ops_power_off(void *) {
     board::power_off();
 }
 
+bool ops_file_read_enabled(void *) {
+    return prime_revc_fat_is_mounted() != 0;
+}
+
+bool ops_file_write_enabled(void *) {
+    return prime_revc_fat_is_mounted() != 0 && nand::is_writable();
+}
+
 void usb_task(void *) {
     const FhidOsPlatformOps ops{
         .ctx = nullptr,
         .model = FhidModel::HpPrimeRevC,
         .send_report = ops_send_report,
-        .is_connected = ops_is_connected,
-        .poll_and_sleep = ops_poll_and_sleep,
         .fill_info = ops_fill_info,
         .reboot = ops_reboot,
         .reboot_bootloader = ops_reboot_bootloader,
         .power_off = ops_power_off,
-        .calc_timeout_ms = nullptr,
+        .file_read_enabled = ops_file_read_enabled,
+        .file_write_enabled = ops_file_write_enabled,
     };
-    FlintHidOsService service(ops);
+    static FlintHidOsService service(ops);
 
     bool prev_vbus = false;
     bool prev_cfg = false;
@@ -133,17 +134,30 @@ void usb_task(void *) {
         }
 
         usb::poll_events();
-        const bool cfg = usb::is_configured();
+        bool cfg = usb::is_configured();
         if (cfg != prev_cfg) {
             prev_cfg = cfg;
-            if (!cfg) service.reset();
+            service.reset();
         }
 
-        if (cfg && usb::try_read_report(report)) {
-            service.handle_report(report);
+        size_t wire_size = 0U;
+        bool did_work = false;
+        for (int burst = 0; burst < 16 && cfg && usb::try_read_report(report, wire_size); ++burst) {
+            did_work = true;
+            service.handle_report(report, wire_size);
+            usb::poll_events();
+            cfg = usb::is_configured();
+            if (cfg != prev_cfg) {
+                prev_cfg = cfg;
+                service.reset();
+            }
         }
 
-        vTaskDelay(1);
+        if (did_work) {
+            taskYIELD();
+        } else {
+            vTaskDelay(1);
+        }
     }
 }
 

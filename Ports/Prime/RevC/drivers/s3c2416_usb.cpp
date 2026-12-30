@@ -1,6 +1,6 @@
 /**
  * @file Ports/Prime/RevC/drivers/s3c2416_usb.cpp
- * @brief Polling S3C2416 HS-UDC (0x49800000) pure USB HID driver (FHID v1).
+ * @brief Polling S3C2416 HS-UDC (0x49800000) pure USB HID driver (FHID v2 transport).
  *
  * Register sequence matches the hardware-verified HP Prime G1 init in newRPL
  * (target_prime1/usbdriver.c). Exposes a single vendor-defined HID interface
@@ -66,7 +66,7 @@ const uint8_t kDeviceDescStage2[18] = {
     0x00, 0x00, 0x00,           // Class/SubClass/Protocol (at interface)
     kEp0Mps,                    // bMaxPacketSize0
     kVidLo, kVidHi,             // idVendor  = 0xCAFE
-    kPidS2Lo, kPidS2Hi,         // idProduct = 0x4005 (Prime Bootloader HID)
+    kPidS2Lo, kPidS2Hi,         // idProduct = 0x400A (Prime Bootloader HID)
     0x00, 0x02,                 // bcdDevice = 2.00
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
@@ -78,7 +78,7 @@ const uint8_t kDeviceDescOs[18] = {
     0x00, 0x00, 0x00,           // Class/SubClass/Protocol (at interface)
     kEp0Mps,                    // bMaxPacketSize0
     kVidLo, kVidHi,             // idVendor  = 0xCAFE
-    kPidOsLo, kPidOsHi,         // idProduct = 0x4004 (Prime OS HID)
+    kPidOsLo, kPidOsHi,         // idProduct = 0x4009 (Prime OS HID)
     0x00, 0x02,                 // bcdDevice = 2.00
     1, 2, 3,                    // iManufacturer, iProduct, iSerialNumber
     1,                          // bNumConfigurations
@@ -578,7 +578,8 @@ void poll_events() {
 bool is_configured() { return s_configured; }
 bool is_high_speed() { return s_high_speed; }
 
-bool try_read_report(uint8_t out[kFhidReportSize]) {
+bool try_read_report(uint8_t out[kFhidReportSize], size_t &wire_size) {
+    wire_size = 0U;
     if (!s_initialized || !s_configured || !out) return false;
 
     regs::USB2_IR = 2U;
@@ -604,10 +605,8 @@ bool try_read_report(uint8_t out[kFhidReportSize]) {
             ++got;
         }
     }
-    if (got < kFhidReportSize) {
-        memset(out + got, 0, kFhidReportSize - got);
-    }
     regs::USB2_EIR = 0x04U;
+    wire_size = got;
     return true;
 }
 

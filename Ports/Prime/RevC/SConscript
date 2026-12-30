@@ -294,6 +294,7 @@ loader_thumb_srcs = [
     "Ports/Prime/RevC/drivers/s3c2416_uart.cpp",
     "fonts/vgafont.cpp",
     "External/FatFs/source/ff.c",
+    "External/FatFs/source/ffunicode.c",
 ]
 
 loader_objs = (
