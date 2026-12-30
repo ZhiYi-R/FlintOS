@@ -142,6 +142,9 @@ uint8_t *CachePageVRAM = &CachePageTotal[PAGE_SIZE * NUM_CACHEPAGE_VROM];
 uint8_t ZRAM[ZRAM_SIZE] __attribute__((aligned(4)));
 
 static_assert(ZRAM_SIZE <= (65535u * 4u), "ZRAM 4-byte aligned offset must fit in uint16_t");
+#if MEM_COMPRESSION_ALGORITHM == MINILZO
+static_assert(PAGE_SIZE == flint::vm::kZramPageSize, "ZRAM codec assumes 1 KiB PAGE_SIZE");
+#endif
 static uint16_t ZRAMOffset_Tab[ZRAM_COMPRESSED_SIZE / PAGE_SIZE];
 static uint16_t ZRAMCompressedSize_Tab[ZRAM_COMPRESSED_SIZE / PAGE_SIZE];
 static uint32_t zram_staging_buf[PAGE_SIZE / sizeof(uint32_t)] __attribute__((aligned(32)));
@@ -844,9 +847,12 @@ void vmMgr_ReleaseAllPage() {
     mmu_invalidate_icache();
     mmu_unmap_all_vm();
 
-    // _boot already zeroed all of .dma_bss; only re-zero CachePageTotal on reset.
+    // _boot already zeroed all of .dma_bss; reset ZRAM pool/tables and cache on VM restart.
     if (vmMgrInit) {
         memset(CachePageTotal, 0, sizeof(CachePageTotal));
+        tlsf_pool = tlsf_create_with_pool(ZRAM, sizeof(ZRAM));
+        memset(ZRAMOffset_Tab, 0, sizeof(ZRAMOffset_Tab));
+        memset(ZRAMCompressedSize_Tab, 0, sizeof(ZRAMCompressedSize_Tab));
     }
     memset(CachePageInfoVRAM, 0, sizeof(CachePageInfoVRAM));
     memset(CachePageInfoVROM, 0, sizeof(CachePageInfoVROM));
@@ -937,6 +943,7 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
             if (reload_DFLPT_seg(currentFault.FaultMemAddr >> 20) == 2) {
                 vTaskResume(currentFault.FaultTask);
                 g_vm_in_pagefault = false;
+                swapping = 0;
                 continue;
             }
 #endif
@@ -949,6 +956,8 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                 if (currentFault.FSR == FSR_DATA_ACCESS_UNMAP_DAB) {
                     printf("DAB\n");
                 }
+                g_vm_in_pagefault = false;
+                swapping = 0;
                 continue;
             }
 
@@ -977,7 +986,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                     VM_CACHE_ENABLE,
                                     VM_BUFFER_ENABLE);
                                 vTaskResume(currentFault.FaultTask);
-                                g_vm_in_pagefault = false;
                                 break;
                             }
 
@@ -1012,7 +1020,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                 VM_BUFFER_ENABLE);
 
                             vTaskResume(currentFault.FaultTask);
-                            g_vm_in_pagefault = false;
                             break;
                         }
 
@@ -1044,7 +1051,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                     VM_BUFFER_ENABLE);
                             }
                             vTaskResume(currentFault.FaultTask);
-                            g_vm_in_pagefault = false;
                             break;
                         }
 
@@ -1084,7 +1090,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                         vrom_demote_if_needed();
 
                         vTaskResume(currentFault.FaultTask);
-                        g_vm_in_pagefault = false;
                         break;
                     }
 
@@ -1096,22 +1101,18 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                         if (ret == -2) {
                             currentFault.FSR = FSR_ZRAM_OOM;
                             taskAccessFaultAddr(&currentFault, "ZRAM OUT OF MEMORY");
-                            g_vm_in_pagefault = false;
                             break;
                         } else if (ret == -3) {
                             currentFault.FSR = FSR_SWAP_NOTENABLE;
                             taskAccessFaultAddr(&currentFault, "SWAP NOT ENABLE");
-                            g_vm_in_pagefault = false;
                             break;
                         } else if (ret == -4) {
                             currentFault.FSR = FSR_FTL_IO;
                             taskAccessFaultAddr(&currentFault, "SWAP PAGE WRITE FAILED");
-                            g_vm_in_pagefault = false;
                             break;
                         } else if (ret == -5) {
                             currentFault.FSR = FSR_ZRAM_CORRUPT;
                             taskAccessFaultAddr(&currentFault, "ZRAM COMPRESS ERROR");
-                            g_vm_in_pagefault = false;
                             break;
                         }
                         VramSlot_t &vslot = CachePageInfoVRAM[vramCur];
@@ -1123,20 +1124,26 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                 mmu_drain_buffer();
                             }
                             mmu_unmap_page(vslot.mapToVirtAddr);
+                            vslot.mapToVirtAddr = 0u;
+                            vslot.dirty = 0u;
+                            vslot.onPart = 0xFFu;
                         }
-                        vslot.mapToVirtAddr = currentFault.FaultMemAddr & ~(PAGE_SIZE - 1u);
-                        vslot.onPart = static_cast<uint8_t>(mapinfo->part);
-                        vslot.onSector = mapinfo->PartStartSector + ((currentFault.FaultMemAddr - mapinfo->VMemStartAddr) & 0xFFFFFC00u) / 2048u;
-                        vslot.sectorOffset = ((currentFault.FaultMemAddr / 1024u) % 2u) ? 1024u : 0u;
-                        vslot.dirty = 0u;
-                        vram_hash_insert(vslot.mapToVirtAddr, vramCur);
-                        const uint32_t zram_ind = (vslot.onSector * 2048u + vslot.sectorOffset) / PAGE_SIZE;
+                        const uint32_t fault_va = currentFault.FaultMemAddr & ~(PAGE_SIZE - 1u);
+                        const uint32_t on_sector = mapinfo->PartStartSector + ((currentFault.FaultMemAddr - mapinfo->VMemStartAddr) & 0xFFFFFC00u) / 2048u;
+                        const uint16_t sector_off = ((currentFault.FaultMemAddr / 1024u) % 2u) ? 1024u : 0u;
+                        const uint32_t zram_ind = (on_sector * 2048u + sector_off) / PAGE_SIZE;
                         bool map_rw = false;
+                        uint8_t dirty = 0u;
                         if (zram_ind < (ZRAM_COMPRESSED_SIZE / PAGE_SIZE)) {
                             void *zptr = zram_slot_ptr(zram_ind);
                             if (zptr != nullptr) {
 #if MEM_COMPRESSION_ALGORITHM == MINILZO
                                 const uint16_t tag = ZRAMCompressedSize_Tab[zram_ind];
+                                if (tag == 0u) {
+                                    currentFault.FSR = FSR_ZRAM_CORRUPT;
+                                    taskAccessFaultAddr(&currentFault, "ZRAM CORRUPT TAG");
+                                    break;
+                                }
                                 if (tag == (flint::vm::kZramFlagRaw | PAGE_SIZE)) {
                                     memcpy(reinterpret_cast<void *>(paddr), zptr, PAGE_SIZE);
                                 } else {
@@ -1146,7 +1153,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                             tag)) {
                                         currentFault.FSR = FSR_ZRAM_CORRUPT;
                                         taskAccessFaultAddr(&currentFault, "ZRAM DECOMPRESS ERROR");
-                                        g_vm_in_pagefault = false;
                                         break;
                                     }
                                     memcpy(reinterpret_cast<void *>(paddr), zram_staging_buf, PAGE_SIZE);
@@ -1155,31 +1161,39 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                                 memcpy(reinterpret_cast<void *>(paddr), zptr, PAGE_SIZE);
 #endif
                             } else {
-                                // First touch of a zero page: zero-fill and map RW directly.
                                 memset(reinterpret_cast<void *>(paddr), 0, PAGE_SIZE);
+#if MEM_COMPRESSION_ALGORITHM == MINILZO
+                                // Under MiniLZO an unmodified zero page packs to tag=0 (0 bytes),
+                                // so mapping RW directly avoids a redundant write-fault trap.
                                 map_rw = true;
-                                vslot.dirty = 1u;
+                                dirty = 1u;
+#endif
                             }
                         } else {
                             if (mem_swap_enable) {
                                 int read_result = Ftl::readSector(
-                                    vslot.onSector, 1, reinterpret_cast<uint8_t *>(compress_buffer));
+                                    on_sector, 1, reinterpret_cast<uint8_t *>(compress_buffer));
                                 if (read_result != 0) {
                                     currentFault.FSR = FSR_FTL_IO;
                                     taskAccessFaultAddr(&currentFault, "SWAP PAGE READ FAILED");
-                                    g_vm_in_pagefault = false;
                                     break;
                                 }
                                 memcpy(reinterpret_cast<uint8_t *>(paddr),
-                                       reinterpret_cast<uint8_t *>(compress_buffer) + vslot.sectorOffset,
+                                       reinterpret_cast<uint8_t *>(compress_buffer) + sector_off,
                                        PAGE_SIZE);
                             } else {
                                 currentFault.FSR = FSR_SWAP_NOTENABLE;
                                 taskAccessFaultAddr(&currentFault, "SWAP NOT ENABLE");
-                                g_vm_in_pagefault = false;
                                 break;
                             }
                         }
+
+                        vslot.mapToVirtAddr = fault_va;
+                        vslot.onPart = static_cast<uint8_t>(mapinfo->part);
+                        vslot.onSector = on_sector;
+                        vslot.sectorOffset = sector_off;
+                        vslot.dirty = dirty;
+                        vram_hash_insert(fault_va, vramCur);
 
                         mmu_map_page(
                             vslot.mapToVirtAddr,
@@ -1191,7 +1205,6 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                         if (currentFault.FSR == FSR_DATA_ACCESS_UNMAP_PAB)
                             mmu_invalidate_icache_mva(vslot.mapToVirtAddr, PAGE_SIZE);
                         vTaskResume(currentFault.FaultTask);
-                        g_vm_in_pagefault = false;
                         break;
 
                     } break;
@@ -1319,11 +1332,9 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
 
                             g_page_vram_fault_cnt++;
                             vTaskResume(currentFault.FaultTask);
-                            g_vm_in_pagefault = false;
                         } else {
                             printf("search_vram_cache_page_by_vaddr failed\n");
                             taskAccessFaultAddr(&currentFault, "VRAM cache miss.");
-                            g_vm_in_pagefault = false;
                         }
 #else
 
@@ -1370,6 +1381,7 @@ void __attribute__((optimize("-Os"))) vmMgr_task() {
                 taskAccessFaultAddr(&currentFault, "Unhandled fault FSR.");
                 break;
             }
+            g_vm_in_pagefault = false;
             swapping = 0;
         }
     }

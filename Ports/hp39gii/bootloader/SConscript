@@ -47,6 +47,7 @@ LOADER_CPPPATH = [
 COMMON_ARM_FLAGS = [
     "-mtune=arm926ej-s",
     "-mcpu=arm926ej-s",
+    "-mthumb-interwork",
     "-mlittle-endian",
     "-mfloat-abi=soft",
 ]

@@ -83,10 +83,14 @@ inline void lcd_expand(const uint8_t *row, unsigned x, unsigned end, uint8_t *d)
 
 using spanword_t = uint32_t __attribute__((may_alias));
 
-inline const spanword_t *lcd_flat_edge(const spanword_t *p,
-                                       const spanword_t *end,
-                                       uint32_t tone,
-                                       bool reverse) {
+// Always inlined into ARM-mode lcd_expand_wide so Thumb TUs never emit a
+// standalone Thumb copy containing ARM-only ldmia/ldmdb/cmpeq inline asm.
+namespace detail {
+__attribute__((always_inline)) inline const spanword_t *lcd_flat_edge(
+    const spanword_t *p,
+    const spanword_t *end,
+    uint32_t tone,
+    bool reverse) {
 #if defined(__arm__)
     unsigned n = static_cast<unsigned>(reverse ? (p - end) : (end - p)) >> 2;
     if (n != 0u) {
@@ -123,6 +127,7 @@ inline const spanword_t *lcd_flat_edge(const spanword_t *p,
     }
     return p;
 }
+} // namespace detail
 
 // Fast-skip uniform left/right spans with memset before expanding the remaining middle.
 // Precondition: (end - x) >= 64 and ((x | end | (uintptr_t)row) & 7u) == 0u.
@@ -135,7 +140,7 @@ inline void lcd_expand_wide(const uint8_t *row, unsigned x, unsigned end, uint8_
 
     uint32_t w = *first;
     if (w == ((w >> 4) | (w << 28)) && first[1] == w && first[2] == w && first[3] == w) {
-        const spanword_t *p = lcd_flat_edge(first + 4, last, w, false);
+        const spanword_t *p = detail::lcd_flat_edge(first + 4, last, w, false);
         const unsigned pixels = 8u * static_cast<unsigned>(p - first);
         memset(d, static_cast<uint8_t>(w), pixels);
         d += pixels;
@@ -148,7 +153,7 @@ inline void lcd_expand_wide(const uint8_t *row, unsigned x, unsigned end, uint8_
     if ((last - first) >= 4) {
         w = last[-1];
         if (w == ((w >> 4) | (w << 28)) && last[-2] == w && last[-3] == w && last[-4] == w) {
-            const spanword_t *p = lcd_flat_edge(last - 4, first, w, true);
+            const spanword_t *p = detail::lcd_flat_edge(last - 4, first, w, true);
             const unsigned pixels = 8u * static_cast<unsigned>(last - p);
             end -= pixels;
             memset(d + (end - x), static_cast<uint8_t>(w), pixels);

@@ -89,6 +89,8 @@ SECTIONS
     __dma_end = .;
   } :data
   __bss_end = __dma_end;
+  ASSERT((__bss_start & 3) == 0 && (__bss_end & 3) == 0,
+         "bootloader: __bss_start and __bss_end must be 4-byte aligned")
   __HEAP_START = __dma_end;
   /* 0x0007EDFC is HEAP_END; keep at least 24 KiB for RTOS task allocation. */
   ASSERT(__HEAP_START <= 0x0007EDFC - 0x6000, "bootloader: reserve at least 24 KiB for the RTOS heap")

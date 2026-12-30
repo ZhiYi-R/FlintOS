@@ -68,7 +68,8 @@ inline uint16_t zram_pack(const uint32_t *page,
     }
 
     if (bytes <= 896u) {
-        if (encoded_cap <= 4u) {
+        const size_t worst_case = bytes + (bytes / 16u) + 64u + 3u;
+        if (encoded_cap < 4u + worst_case) {
             return kZramPackError;
         }
         lzo_uint n = encoded_cap - 4u;
@@ -94,6 +95,10 @@ inline uint16_t zram_pack(const uint32_t *page,
         return static_cast<uint16_t>(kZramFlagRaw | (static_cast<unsigned>(n) + 4u));
     }
 
+    constexpr size_t kFullWorstCase = kZramPageSize + (kZramPageSize / 16u) + 64u + 3u;
+    if (encoded_cap < kFullWorstCase) {
+        return kZramPackError;
+    }
     lzo_uint n = encoded_cap;
     const int rc = lzo1x_1_compress(
         reinterpret_cast<const lzo_bytep>(page),

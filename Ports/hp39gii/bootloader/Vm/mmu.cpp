@@ -37,8 +37,8 @@ struct MPTE_Table_t
     
 
 #else
-    uint32_t L1PTE[L1PTE_NUM] __attribute__((aligned(16384))); ;  //Must 16KB aligned
-    uint32_t DFLPT_BASE = (uint32_t)L1PTE;
+    DMA_BSS_ATTR alignas(16384) uint32_t L1PTE[L1PTE_NUM]; // Must be 16 KiB aligned
+    uint32_t DFLPT_BASE = reinterpret_cast<uint32_t>(L1PTE);
 #endif
 
 #if USE_TINY_PAGE
@@ -48,11 +48,11 @@ struct MPTE_Table_t
     struct MPTE_Table_t MPTE_Table[MAX_SEG_SUPPORTED];
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE_BLOCK[(x) * 1024]))
 #else
-    uint32_t L2PTE[TOTAL_VM_SEG * 1024   + (sizeof(struct MPTE_Table_t) * MAX_SEG_SUPPORTED) / 4  ]  __attribute__((aligned(4096)));
+    DMA_BSS_ATTR alignas(4096) uint32_t L2PTE[TOTAL_VM_SEG * 1024];
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE[(x) * 1024]))
 #endif
 #else
-    uint32_t L2PTE[TOTAL_VM_SEG * 256]  __attribute__((aligned(1024)));
+    DMA_BSS_ATTR alignas(1024) uint32_t L2PTE[TOTAL_VM_SEG * 256];
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE[(x) * 256]))
 #endif
 
@@ -65,7 +65,9 @@ static DMA_BSS_ATTR alignas(1024) uint32_t Seg0_L2PTE[256];
 #define CACHE_LINE_SIZE     32
 
 #define MMU_ALIGNED_1K_2K(op) do { \
-    if ((size == 1024u || size == 2048u) && ((buffer & 1023u) == 0u)) { \
+    if ((size == 1024u || size == 2048u) && \
+        ((buffer & 1023u) == 0u) && \
+        (buffer <= (0xFFFFFFFFu - (size - 1u)))) { \
         uint32_t p = buffer; \
         const uint32_t end = buffer + size; \
         __asm__ volatile( \
@@ -396,23 +398,9 @@ void mmu_dumpMapInfo()
     }
 }
 
-static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
-{
-    *dflpt_rotated = false;
-
 #if USE_HARDWARE_DFLPT
-#if (VM_ROM_NUM_SEG + VM_RAM_NUM_SEG + VM_SYS_ROM_NUM_SEG) <= 7
-    // All VM ROM + VM RAM segments permanently occupy HW MPTE slots 1..7,
-    // so resolve L2 tables in O(1) without polling DIGCTL_MPTEn_LOC MMIO.
-    const uint32_t rom_seg0 = VADDR_TO_L1SEGn(VM_ROM_BASE);
-    if (seg >= rom_seg0 && seg < (rom_seg0 + VM_ROM_NUM_SEG)) {
-        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(seg - rom_seg0));
-    }
-    const uint32_t ram_seg0 = VADDR_TO_L1SEGn(VM_RAM_BASE);
-    if (seg >= ram_seg0 && seg < (ram_seg0 + VM_RAM_NUM_SEG)) {
-        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(VM_ROM_NUM_SEG + (seg - ram_seg0)));
-    }
-#endif
+static __attribute__((noinline)) uint32_t *mmu_resolve_l2pte_slow(uint32_t seg, bool *dflpt_rotated)
+{
     uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
     bool found = false;
     for (int i = 1; i < 8; i++)
@@ -438,6 +426,27 @@ static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
         }
     }
     return (uint32_t *)(L1PTE_ptr[seg] & ~0x3FFu);
+}
+#endif
+
+[[gnu::always_inline]] static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
+{
+    *dflpt_rotated = false;
+
+#if USE_HARDWARE_DFLPT
+#if (VM_ROM_NUM_SEG + VM_RAM_NUM_SEG + VM_SYS_ROM_NUM_SEG) <= 7
+    // All VM ROM + VM RAM segments permanently occupy HW MPTE slots 1..7,
+    // so resolve L2 tables in O(1) without polling DIGCTL_MPTEn_LOC MMIO.
+    const uint32_t rom_seg0 = VADDR_TO_L1SEGn(VM_ROM_BASE);
+    if (seg >= rom_seg0 && seg < (rom_seg0 + VM_ROM_NUM_SEG)) {
+        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(seg - rom_seg0));
+    }
+    const uint32_t ram_seg0 = VADDR_TO_L1SEGn(VM_RAM_BASE);
+    if (seg >= ram_seg0 && seg < (ram_seg0 + VM_RAM_NUM_SEG)) {
+        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(VM_ROM_NUM_SEG + (seg - ram_seg0)));
+    }
+#endif
+    return mmu_resolve_l2pte_slow(seg, dflpt_rotated);
 #else
     uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
     return (uint32_t *)(L1PTE_ptr[seg] & ~0x3FFu);

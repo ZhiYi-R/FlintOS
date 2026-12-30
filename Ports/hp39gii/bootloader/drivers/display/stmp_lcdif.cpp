@@ -85,8 +85,13 @@ static __attribute__((section(".dma_bss"))) LCDIF_DMADesc chains_wr __attribute_
 
 // Double-buffered 288-byte lines (9 x 32-byte cache lines each) for ping-pong DMA streaming.
 // Also used contiguously as a 516-byte (2-row) blanking span by Lcdif::clean().
-static __attribute__((section(".dma_bss"))) uint8_t lineBuffers[2][288] __attribute__((aligned(32)));
-#define lineBuffer (lineBuffers[0])
+union LcdifLineBuf {
+    uint8_t row[2][288];
+    uint8_t flat[2 * 288];
+};
+static __attribute__((section(".dma_bss"))) LcdifLineBuf lineBufs __attribute__((aligned(32)));
+#define lineBuffers (lineBufs.row)
+#define lineBuffer (lineBufs.row[0])
 static __attribute__((section(".dma_bss"))) uint32_t lcdif_dma_buf[8] __attribute__((aligned(32)));
 
 void Lcdif::interfaceInit() {
@@ -408,8 +413,8 @@ void Lcdif::clean() {
     LCDIF_CMD8(0x2C);
 
     constexpr uint32_t kCleanSpan = 516u;
-    static_assert(sizeof(lineBuffers) >= kCleanSpan, "two blank rows");
-    memset(lineBuffer, DISPLAY_INVERSE ? 0xFF : 0x00, kCleanSpan);
+    static_assert(sizeof(lineBufs.flat) >= kCleanSpan, "two blank rows");
+    memset(lineBufs.flat, DISPLAY_INVERSE ? 0xFF : 0x00, kCleanSpan);
 
     uint32_t total = (static_cast<uint32_t>(end_x - start_x + 1u) *
                       static_cast<uint32_t>(end_y - start_y + 1u)) * 3u;
@@ -419,7 +424,7 @@ void Lcdif::clean() {
         if (chunk > kCleanSpan) {
             chunk = kCleanSpan;
         }
-        LCDIF_WriteDAT(lineBuffer, chunk);
+        LCDIF_WriteDAT(lineBufs.flat, chunk);
         sent += chunk;
     }
 }
