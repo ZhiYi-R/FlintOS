@@ -26,6 +26,7 @@
 #include "SystemConfig.h"
 #include "timestamp.h"
 #include "CalcApp.h"
+#include "EeApp.h"
 #include "SurfaceApp.h"
 
 #ifdef __cplusplus
@@ -1585,8 +1586,12 @@ static void runAppLoop(SideEffect next) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchEe) {
-            showPendingAppModal(UI_APP_EE);
+            int ret = RunEeApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (ret == EE_APP_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchSolver) {
             showPendingAppModal(UI_APP_SOLVER);
             g_sys.on_return_from_app();

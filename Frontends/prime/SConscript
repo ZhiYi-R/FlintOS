@@ -9,6 +9,7 @@ prime_frontend = {
         "Frontends/prime/PrimeCalcApp.cpp",
         "Frontends/prime/PrimeCalcPlots.cpp",
         "Frontends/prime/PrimeCalcPopups.cpp",
+        "Frontends/prime/PrimeEeApp.cpp",
         "Frontends/prime/PrimeSurfaceApp.cpp",
         "fonts/vgafont.cpp",
     ],
@@ -18,6 +19,7 @@ prime_frontend = {
         File("#/Frontends/prime/PrimeCalcApp.cpp"),
         File("#/Frontends/prime/PrimeCalcPlots.cpp"),
         File("#/Frontends/prime/PrimeCalcPopups.cpp"),
+        File("#/Frontends/prime/PrimeEeApp.cpp"),
         File("#/Frontends/prime/PrimeSurfaceApp.cpp"),
     ],
 }

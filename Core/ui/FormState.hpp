@@ -36,8 +36,11 @@ struct FormState {
         if (!text) {
             values[idx][0] = '\0';
         } else {
-            const size_t n = strnlen(text, FieldCap - 1U);
-            memcpy(values[idx], text, n);
+            size_t n = 0U;
+            while (n + 1U < FieldCap && text[n] != '\0') {
+                values[idx][n] = text[n];
+                ++n;
+            }
             values[idx][n] = '\0';
         }
         if (idx == focus) {

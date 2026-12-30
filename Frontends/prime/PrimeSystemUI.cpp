@@ -5,6 +5,7 @@
 #include "PrimeUI.h"
 #include "PrimeCalcApp.h"
 #include "PrimeDisplay.hpp"
+#include "PrimeEeApp.h"
 #include "PrimeSurfaceApp.h"
 
 #include "SystemConfig.h"
@@ -1171,8 +1172,12 @@ void launchApp(SideEffect eff) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchEe) {
-            showPendingPrimeModal(UI_APP_EE);
+            const int rc = RunPrimeEe(&g_disp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (rc == PRIME_EE_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchSolver) {
             showPendingPrimeModal(UI_APP_SOLVER);
             g_sys.on_return_from_app();

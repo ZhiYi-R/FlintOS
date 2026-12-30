@@ -6,6 +6,7 @@ classic_frontend = {
     "srcs": [
         "Frontends/classic/UICore.cpp",
         "Frontends/classic/CalcApp.cpp",
+        "Frontends/classic/EeApp.cpp",
         "Frontends/classic/SurfaceApp.cpp",
         "fonts/vgafont.cpp",
     ],
@@ -13,6 +14,7 @@ classic_frontend = {
         File("#/Frontends/common/UI_Chinese.h"),
         File("#/Frontends/classic/CalcApp.cpp"),
         File("#/Frontends/classic/CalcStatsView.h"),
+        File("#/Frontends/classic/EeApp.cpp"),
         File("#/Frontends/classic/SurfaceApp.cpp"),
     ],
 }

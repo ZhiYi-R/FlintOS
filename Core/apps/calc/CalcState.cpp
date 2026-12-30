@@ -21,6 +21,7 @@
 #include "pal/os.hpp"
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
+#include "services/AppHandoff.hpp"
 #include "services/RemoteCalc.hpp"
 
 using K = flint::input::CalcEventKind;
@@ -1286,8 +1287,7 @@ static void showPlotAnalysis(CalcState *st, int slot, const CalcRootResult &r) {
     setToast(st, st->scratch);
 }
 
-static void enterSysPlotMode(CalcState *st, const char *expr_override = NULL,
-                             SysPlotKind kind = SYSPLOT_BODE, bool keep_kind = true);
+static void enterSysPlotMode(CalcState *st, const char *expr_override = NULL);
 
 static void runPlotAnalysis(CalcState *st, int action) {
     if (st == NULL) return;
@@ -1401,7 +1401,6 @@ static inline int calcFastPlotRound_unused(double v) {
 static void closePopup(CalcState *st) {
     if (st == NULL) return;
     noteClearShift();
-    st->ee_eval_active = false;
     st->popup = POPUP_NONE;
     st->dirty_mask = CALC_DIRTY_FULL;
 }
@@ -1497,72 +1496,8 @@ static void tableToPlot(CalcState *st) {
     resamplePlot(st);
 }
 
-static bool ensureSysPlot(CalcState *st) {
-    if (st == NULL) return false;
-    if (st->sys_plot != NULL) return true;
-    st->sys_plot = new (std::nothrow) SysPlotSession();
-    if (st->sys_plot == NULL) {
-        setToast(st, "Out of memory");
-        return false;
-    }
-    memset(st->sys_plot, 0, sizeof(*st->sys_plot));
-    st->sys_plot->kind = SYSPLOT_BODE;
-    const SysTfPreset *p0 = calcSysPresetGet(0);
-    calcCopyStrSafe(st->sys_plot->expr, sizeof(st->sys_plot->expr),
-                (p0 != NULL) ? p0->expr : "10/(s*(s+1)*(s+5))");
-    calcSysParseTf(st->sys_plot->expr, &st->sys_plot->tf, NULL, 0);
-    return true;
-}
-
-static void recomputeSysPlot(CalcState *st, bool reset_view) {
-    if (st == NULL || st->sys_plot == NULL || !st->sys_plot->tf.valid) return;
-    SysPlotSession *sp = st->sys_plot;
-    if (reset_view) {
-        sp->bode_lmin = 0.0;
-        sp->bode_lmax = 0.0;
-        sp->plane_custom = false;
-    }
-    if (sp->kind == SYSPLOT_BODE) {
-        calcSysComputeBode(sp->tf, sp->bode_lmin, sp->bode_lmax, &sp->bode);
-        sp->bode_lmin = sp->bode.log_w_min;
-        sp->bode_lmax = sp->bode.log_w_max;
-        if (reset_view) sp->trace_idx = SYS_BODE_N / 2;
-        if (sp->trace_idx >= SYS_BODE_N) sp->trace_idx = SYS_BODE_N - 1;
-    } else if (sp->kind == SYSPLOT_RLOCUS) {
-        calcSysComputeRlocus(sp->tf, st->vp.pixel_aspect(), &sp->rlocus);
-        if (!sp->plane_custom) {
-            sp->plane_xmin = sp->rlocus.x_min;
-            sp->plane_xmax = sp->rlocus.x_max;
-            sp->plane_ymin = sp->rlocus.y_min;
-            sp->plane_ymax = sp->rlocus.y_max;
-        }
-        if (reset_view) {
-            sp->trace_idx = SYS_RL_STEPS / 3;
-            sp->rl_branch = 0;
-        }
-        if (sp->trace_idx >= SYS_RL_STEPS) sp->trace_idx = SYS_RL_STEPS - 1;
-        if (sp->rlocus.n_branches > 0 && sp->rl_branch >= sp->rlocus.n_branches) {
-            sp->rl_branch = 0;
-        }
-    } else {
-        calcSysComputeNyquist(sp->tf, st->vp.pixel_aspect(), &sp->nyq);
-        if (!sp->plane_custom) {
-            sp->plane_xmin = sp->nyq.x_min;
-            sp->plane_xmax = sp->nyq.x_max;
-            sp->plane_ymin = sp->nyq.y_min;
-            sp->plane_ymax = sp->nyq.y_max;
-        }
-        if (reset_view) sp->trace_idx = SYS_NYQ_N / 2;
-        if (sp->trace_idx >= SYS_NYQ_N) sp->trace_idx = SYS_NYQ_N - 1;
-    }
-}
-
-static void enterSysPlotMode(CalcState *st, const char *expr_override,
-                             SysPlotKind kind, bool keep_kind) {
-    if (st == NULL || !ensureSysPlot(st)) return;
-    SysPlotSession *sp = st->sys_plot;
-    if (!keep_kind) sp->kind = kind;
-
+static void enterSysPlotMode(CalcState *st, const char *expr_override) {
+    if (st == NULL) return;
     const char *src = expr_override;
     if (src == NULL || src[0] == '\0') {
         if (calcUseNaturalEditor(st)) syncNatToLinear(st);
@@ -1574,69 +1509,12 @@ static void enterSysPlotMode(CalcState *st, const char *expr_override,
             src = st->plot_expr[0];
         }
     }
-
-    if (src != NULL && src[0] != '\0') {
-        char err[64];
-        if (calcSysParseTf(src, &sp->tmp_tf, err, sizeof(err), (config_get_language() == LANG_CHINESE))) {
-            calcCopyStrSafe(sp->expr, sizeof(sp->expr), src);
-            sp->tf = sp->tmp_tf;
-        } else if (expr_override != NULL) {
-            setToast(st, err[0] ? err : "Invalid G(s)");
-        }
-    }
-
     closePopup(st);
     noteClearShift();
     noteClearAlpha();
-    st->hist_focus = -1;
-    st->plot_editing_fx = false;
-    st->mode = MODE_SYSPLOT;
-    recomputeSysPlot(st, true);
-    st->dirty_mask = CALC_DIRTY_FULL;
-}
-
-static void openSysPlotTfPopup(CalcState *st) {
-    if (st == NULL || !ensureSysPlot(st)) return;
-    closePopup(st);
-    noteClearShift();
-    noteClearAlpha();
-    st->sys_plot->editing_tf = true;
-    st->sys_plot->preset_sel = 0;
-    calcCopyStrSafe(st->sys_plot->edit_buf, sizeof(st->sys_plot->edit_buf), st->sys_plot->expr);
-    st->popup = POPUP_SYSPLOT_TF;
-    st->dirty_mask = CALC_DIRTY_FULL;
-}
-
-static void openSysPlotInfoPopup(CalcState *st) {
-    if (st == NULL || st->sys_plot == NULL) return;
-    SysPlotSession *sp = st->sys_plot;
-    sp->info_n_poles = calcSysPolyRoots(sp->tf.den, sp->info_poles);
-    sp->info_n_zeros = calcSysPolyRoots(sp->tf.num, sp->info_zeros);
-    if (sp->kind == SYSPLOT_BODE) {
-        sp->info_has_pm = sp->bode.has_pm;
-        sp->info_w_gc = sp->bode.w_gc;
-        sp->info_pm_deg = sp->bode.pm_deg;
-        sp->info_has_gm = sp->bode.has_gm;
-        sp->info_w_pc = sp->bode.w_pc;
-        sp->info_gm_db = sp->bode.gm_db;
-    } else {
-        SysBodeData *bd = new (std::nothrow) SysBodeData();
-        if (bd != NULL) {
-            calcSysComputeBode(sp->tf, 0.0, 0.0, bd);
-            sp->info_has_pm = bd->has_pm;
-            sp->info_w_gc = bd->w_gc;
-            sp->info_pm_deg = bd->pm_deg;
-            sp->info_has_gm = bd->has_gm;
-            sp->info_w_pc = bd->w_pc;
-            sp->info_gm_db = bd->gm_db;
-            delete bd;
-        }
-    }
-    closePopup(st);
-    noteClearShift();
-    noteClearAlpha();
-    st->popup = POPUP_SYSPLOT_INFO;
-    st->dirty_mask = CALC_DIRTY_FULL;
+    flint::services::handoff::send_ee_sysplot(src != NULL ? src : "");
+    st->exit_code = CALC_EXIT_HOME;
+    st->running = false;
 }
 
 static void enterPlotMode(CalcState *st) {
@@ -1836,187 +1714,17 @@ static void openCatalogPopup(CalcState *st) {
     st->dirty_mask = CALC_DIRTY_FULL;
 }
 
-static void refreshEeFilter(CalcState *st) {
-    st->ee.match_count = calcEeFilter(st->ee.cat_id, st->ee.query, st->ee.matches,
-                                      (int)(sizeof(st->ee.matches) / sizeof(st->ee.matches[0])));
-    st->popup_sel = 0;
-    st->ee.scroll = 0;
-}
-
 static void openEePopup(CalcState *st) {
     if (st == NULL) return;
     closePopup(st);
     noteClearShift();
     noteClearAlpha();
-    memset(&st->ee, 0, sizeof(st->ee));
-    st->ee.cat_id = EE_CAT_ALL;
-    st->ee.active_idx = -1;
-    st->ee.solve_target = -1;
-    st->popup = POPUP_EE;
-    refreshEeFilter(st);
-    st->dirty_mask = CALC_DIRTY_FULL;
-}
-
-static void loadEeDefaults(CalcState *st, const EeFormulaEntry *e) {
-    if (st == NULL || e == NULL) return;
-    for (int i = 0; i < EE_MAX_PARAMS; i++) {
-        st->ee.fields[i][0] = '\0';
-        if (i < e->param_count && e->params[i].def_val != NULL) {
-            calcCopyStrSafe(st->ee.fields[i], sizeof(st->ee.fields[i]), e->params[i].def_val);
-        }
-    }
-    st->ee.result_banner[0] = '\0';
-    st->ee.result_raw[0] = '\0';
-    st->ee.last_expr[0] = '\0';
-    st->ee.solve_ok = false;
-    st->ee.solve_target = -1;
-}
-
-static void insertEeFormulaIntoCalc(CalcState *st, const EeFormulaEntry *e) {
-    if (st == NULL || e == NULL) return;
-    char built[CALC_EXPR_MAX];
-    const char *text = (e->kind == EE_KIND_CONST) ? e->expr : e->pretty;
-    if (e->kind == EE_KIND_TMPL &&
-        calcEeBuildSolveExpr(e, NULL, 0, built, sizeof(built), NULL, NULL, 0)) {
-        text = built;
-    }
-    int vis_chars = st->vp.ed_vis_chars;
-    CalcEditor *ed = calcActiveEditor(st, &vis_chars);
-    closePopup(st);
-    noteClearAlpha();
-    st->hist_focus = -1;
-    if (calcUseNaturalEditor(st) && ed == &st->editor) {
-        if (!insertMainEditorParsed(st, text)) setToast(st, "Editor full");
-    } else if (!editorInsert(ed, text, 0, vis_chars)) {
-        setToast(st, "Editor full");
-    }
-    resetCursorBlink(st);
-}
-
-static void openEeSolvePopup(CalcState *st, int formula_idx) {
-    const EeFormulaEntry *e = calcEeGet(formula_idx);
-    if (st == NULL || e == NULL) return;
-    if (e->kind == EE_KIND_CONST) {
-        insertEeFormulaIntoCalc(st, e);
-        return;
-    }
-    st->ee.active_idx = formula_idx;
-    st->ee.field_sel = 0;
-    st->ee.field_scroll = 0;
-    st->ee.solve_pending = false;
-    loadEeDefaults(st, e);
-    /* Focus first empty field if any (typically LHS params[0] for EQ) */
-    for (int i = 0; i < e->param_count; i++) {
-        if (st->ee.fields[i][0] == '\0') {
-            st->ee.field_sel = (uint8_t)i;
-            break;
-        }
-    }
-    noteClearShift();
-    noteClearAlpha();
-    st->popup = POPUP_EE_SOLVE;
-    st->dirty_mask = CALC_DIRTY_FULL;
-}
-
-static void triggerEeSolve(CalcState *st) {
-    if (st == NULL) return;
-    const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-    if (e == NULL) return;
-    if (st->engine.isBusy()) {
-        setToast(st, "Wait for CAS");
-        return;
-    }
-    if (!st->engine.isReady()) {
-        setToast(st, "CAS starting...");
-        return;
-    }
-    const char *ptrs[EE_MAX_PARAMS];
-    for (int i = 0; i < EE_MAX_PARAMS; i++) ptrs[i] = st->ee.fields[i];
-
-    char expr[CALC_EXPR_MAX];
-    char err[64];
-    int target = -1;
-    if (!calcEeBuildSolveExpr(e, ptrs, (int)st->ee.field_sel, expr, sizeof(expr),
-                              &target, err, sizeof(err), (config_get_language() == LANG_CHINESE))) {
-        calcCopyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
-                    err[0] ? err : ("Invalid input"));
-        st->ee.solve_ok = false;
-        st->dirty_mask |= CALC_DIRTY_POPUP;
-        return;
-    }
-
-    calcCopyStrSafe(st->ee.last_expr, sizeof(st->ee.last_expr), expr);
-    calcCopyStrSafe(st->pending_expr, sizeof(st->pending_expr), expr);
-    st->ee.solve_target = (int8_t)target;
-    st->ee.solve_ok = false;
-    st->ee.result_banner[0] = '\0';
-    st->ee.result_raw[0] = '\0';
-
-    /* Always evaluate EE formulas in RAD mode (all angle formulas use explicit *180/pi). */
-    st->engine.setNumberDisplay(config_get_calc_digits(), config_get_calc_scientific());
-    if (st->engine.beginEval(expr, false, false)) {
-        st->eval_pending = true;
-        st->eval_from_editor = false;
-        st->ee_eval_active = true;
-        st->ee.solve_pending = true;
-        noteRefreshInd(false);
-        st->dirty_mask |= (CALC_DIRTY_TOP | CALC_DIRTY_POPUP | CALC_DIRTY_SOFT);
-    } else {
-        setToast(st, "CAS busy");
-    }
-}
-
-static void triggerEePlot(CalcState *st) {
-    if (st == NULL) return;
-    const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-    if (e == NULL || e->plot_f1 == NULL) return;
-
-    const char *ptrs[EE_MAX_PARAMS];
-    for (int i = 0; i < EE_MAX_PARAMS; i++) ptrs[i] = st->ee.fields[i];
-
-    char f1[CALC_EXPR_MAX];
-    char f2[CALC_EXPR_MAX];
-    char err[64];
-    double xmin = 0.0, xmax = 10.0;
-    if (!calcEeBuildPlotExprs(e, ptrs, f1, sizeof(f1), f2, sizeof(f2),
-                              &xmin, &xmax, err, sizeof(err), (config_get_language() == LANG_CHINESE))) {
-        calcCopyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner),
-                    err[0] ? err : ("Cannot plot"));
-        st->dirty_mask |= CALC_DIRTY_POPUP;
-        return;
-    }
-
-    /* EE Bode phase and step responses expect radians. */
-    if (st->deg_mode) {
-        st->deg_mode = false;
-        config_set_calc_deg(false);
-    }
-    calcCopyStrSafe(st->plot_expr[0], sizeof(st->plot_expr[0]), f1);
-    st->plot_enabled[0] = true;
-    invalidatePlotSlot(st, 0);
-    if (f2[0] != '\0') {
-        calcCopyStrSafe(st->plot_expr[1], sizeof(st->plot_expr[1]), f2);
-        st->plot_enabled[1] = true;
-        invalidatePlotSlot(st, 1);
-    } else {
-        st->plot_enabled[1] = false;
-    }
-    st->plot_enabled[2] = false;
-    st->plot_enabled[3] = false;
-
-    st->plot_x_min = xmin;
-    st->plot_x_max = xmax;
-    st->plot_y_fitted = false;
-    st->plot_autofit_pending = true;
-    st->plot_autocenter_pending = false;
-    st->plot_trace_fn = 0;
-    st->trace_px = st->vp.plot_w / 2;
-    st->trace_exact_x = NAN;
-
-    closePopup(st);
-    noteClearAlpha();
-    enterPlotMode(st);
-    setToast(st, f2[0] ? "f1:Mag(dB) f2:Phase(deg)" : "EE curve plotted");
+    flint::services::handoff::Handoff h{};
+    h.target = flint::services::handoff::AppId::Ee;
+    h.kind = flint::services::handoff::PayloadKind::None;
+    flint::services::handoff::set(h);
+    st->exit_code = CALC_EXIT_HOME;
+    st->running = false;
 }
 
 static void openVarsPopup(CalcState *st) {
@@ -2301,53 +2009,6 @@ static bool handleSimpleCellInput(CalcState *st, char *buf, size_t cap,
     }
     return true;
 }
-
-static bool handleEeCellInput(CalcState *st, char *buf, size_t cap,
-                              const flint::input::CalcEvent &ev) {
-    using flint::input::CalcEventKind;
-    using flint::input::CalcMathAction;
-    if (buf == NULL || cap < 2U) return false;
-    bool shifted = ev.alt;
-    size_t len = strlen(buf);
-    const char *extra = NULL;
-
-    if (ev.kind == CalcEventKind::MathAction) {
-        const CalcMathAction act = ev.math;
-        if (shifted) {
-            switch (act) {
-            case CalcMathAction::Equal:    extra = "="; break;
-            case CalcMathAction::LBracket: extra = "["; break;
-            case CalcMathAction::RBracket: extra = "]"; break;
-            case CalcMathAction::Exp:      extra = "exp("; break;
-            case CalcMathAction::LBrace:   extra = "'"; break;
-            default:                       break;
-            }
-            if (extra != NULL) noteClearShift();
-        } else {
-            switch (act) {
-            case CalcMathAction::Comma:  extra = ","; break;
-            case CalcMathAction::Sin:    extra = "sin("; break;
-            case CalcMathAction::Cos:    extra = "cos("; break;
-            case CalcMathAction::Tan:    extra = "tan("; break;
-            case CalcMathAction::Ln:     extra = "ln("; break;
-            case CalcMathAction::Log10:  extra = "log10("; break;
-            case CalcMathAction::Square: extra = "^2"; break;
-            default:                     break;
-            }
-        }
-    }
-    if (extra != NULL) {
-        size_t add = strlen(extra);
-        if (len + add < cap) {
-            memcpy(buf + len, extra, add + 1U);
-        } else {
-            setToast(st, "Field full");
-        }
-        return true;
-    }
-    return handleSimpleCellInput(st, buf, cap, ev);
-}
-
 
 static bool handleEditorKey(CalcState *st, CalcEditor *ed, int vis_chars,
                             const flint::input::CalcEvent &ev, bool allow_auto_ans) {
@@ -3343,17 +3004,6 @@ static void handlePopupKey(CalcState *st, const flint::input::CalcEvent &ev) {
         return;
     }
     if ((ev.kind == K::SoftAction && ev.arg == 5U)) {
-        if (st->popup == POPUP_EE_SOLVE) {
-            if (st->ee.solve_pending && st->engine.isBusy()) {
-                st->engine.abortCurrent();
-            }
-            st->ee_eval_active = false;
-            st->ee.solve_pending = false;
-            noteClearAlpha();
-            st->popup = POPUP_EE;
-            st->dirty_mask = CALC_DIRTY_FULL;
-            return;
-        }
         closePopup(st);
         return;
     }
@@ -3361,264 +3011,10 @@ static void handlePopupKey(CalcState *st, const flint::input::CalcEvent &ev) {
         (ev.kind == K::OpenCas       && st->popup == POPUP_CAS) ||
         (ev.kind == K::OpenFunc      && st->popup == POPUP_FUNC) ||
         (ev.kind == K::OpenMenu      && st->popup == POPUP_MENU) ||
-        (ev.kind == K::OpenEe        && st->popup == POPUP_EE) ||
         (ev.kind == K::OpenHelp      && st->popup == POPUP_HELP) ||
         (ev.kind == K::OpenPretty    && st->popup == POPUP_PRETTY)) {
         noteClearShift();
         closePopup(st);
-        return;
-    }
-
-    if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot != NULL) {
-        SysPlotSession *sp = st->sys_plot;
-        const int n_pr = calcSysPresetCount();
-        if ((ev.kind == K::SoftAction && ev.arg == 0U)) {
-            sp->edit_buf[0] = '\0';
-            sp->editing_tf = true;
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 1U)) {
-            sp->editing_tf = !sp->editing_tf;
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if (ev.kind == K::NavUp) {
-            if (!sp->editing_tf) {
-                if (sp->preset_sel > 0) {
-                    sp->preset_sel--;
-                } else {
-                    sp->editing_tf = true;
-                }
-                invalidateModalBody(st);
-                st->dirty_mask |= CALC_DIRTY_SOFT;
-            }
-            return;
-        }
-        if (ev.kind == K::NavDown) {
-            if (sp->editing_tf) {
-                sp->editing_tf = false;
-                sp->preset_sel = 0;
-            } else if (sp->preset_sel + 1 < n_pr) {
-                sp->preset_sel++;
-            }
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if (ev.kind == K::Confirm || (ev.kind == K::SoftAction && ev.arg == 4U)) {
-            const char *chosen = sp->editing_tf
-                                     ? sp->edit_buf
-                                     : calcSysPresetGet(sp->preset_sel)->expr;
-            char err[64];
-            if (!calcSysParseTf(chosen, &sp->tmp_tf, err, sizeof(err), (config_get_language() == LANG_CHINESE))) {
-                setToast(st, err[0] ? err : "Invalid G(s)");
-                st->dirty_mask = CALC_DIRTY_FULL;
-                return;
-            }
-            calcCopyStrSafe(sp->expr, sizeof(sp->expr), chosen);
-            sp->tf = sp->tmp_tf;
-            closePopup(st);
-            noteClearAlpha();
-            recomputeSysPlot(st, true);
-            st->dirty_mask = CALC_DIRTY_FULL;
-            return;
-        }
-        if (sp->editing_tf) {
-            if (ev.kind == K::MathAction && ev.math == flint::input::CalcMathAction::VarX && !ev.alt) {
-                size_t len = strlen(sp->edit_buf);
-                if (len + 1U < sizeof(sp->edit_buf)) {
-                    sp->edit_buf[len] = 's';
-                    sp->edit_buf[len + 1U] = '\0';
-                    invalidateModalBody(st);
-                }
-            } else if (handleEeCellInput(st, sp->edit_buf, sizeof(sp->edit_buf), ev)) {
-                invalidateModalBody(st);
-            }
-        }
-        return;
-    }
-
-    if (st->popup == POPUP_SYSPLOT_INFO && st->sys_plot != NULL) {
-        if ((ev.kind == K::SoftAction && ev.arg == 0U) || (ev.kind == K::SoftAction && ev.arg == 1U) || (ev.kind == K::SoftAction && ev.arg == 2U)) {
-            st->sys_plot->kind = (ev.arg == 0U) ? SYSPLOT_BODE
-                                 : (ev.arg == 1U) ? SYSPLOT_RLOCUS : SYSPLOT_NYQUIST;
-            closePopup(st);
-            recomputeSysPlot(st, true);
-            st->dirty_mask = CALC_DIRTY_FULL;
-        } else if ((ev.kind == K::SoftAction && ev.arg == 3U)) {
-            openSysPlotTfPopup(st);
-        } else if (ev.kind == K::Confirm) {
-            closePopup(st);
-        }
-        return;
-    }
-
-    if (st->popup == POPUP_EE) {
-        const int vis = st->vp.ee_vis_rows;
-        if (ev.kind == K::NavLeft || (ev.kind == K::SoftAction && ev.arg == 0U)) {
-            st->ee.cat_id = (uint8_t)((st->ee.cat_id + EE_CAT_COUNT - 1) % EE_CAT_COUNT);
-            refreshEeFilter(st);
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if (ev.kind == K::NavRight || (ev.kind == K::SoftAction && ev.arg == 1U)) {
-            st->ee.cat_id = (uint8_t)((st->ee.cat_id + 1) % EE_CAT_COUNT);
-            refreshEeFilter(st);
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 2U)) {
-            if (st->ee.query_len > 0) {
-                st->ee.query[0] = '\0';
-                st->ee.query_len = 0;
-                refreshEeFilter(st);
-            } else if (st->ee.match_count > 0) {
-                const int n = st->ee.match_count;
-                const int step = ev.alt ? -vis : vis;
-                int next = st->popup_sel + step;
-                if (next >= n) next = (st->popup_sel == n - 1) ? 0 : (n - 1);
-                if (next < 0) next = (st->popup_sel == 0) ? (n - 1) : 0;
-                int scroll = next - (next % vis);
-                if (scroll > n - vis && n > vis) scroll = n - vis;
-                if (scroll < 0) scroll = 0;
-                st->popup_sel = next;
-                st->ee.scroll = scroll;
-            }
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if (ev.kind == K::NavUp || ev.kind == K::NavDown) {
-            const int n = st->ee.match_count;
-            if (n <= 0) return;
-            int next = st->popup_sel;
-            if (ev.alt) next = (ev.kind == K::NavUp) ? 0 : (n - 1);
-            else next = (ev.kind == K::NavUp) ? ((next + n - 1) % n) : ((next + 1) % n);
-            int scroll = st->ee.scroll;
-            if (next < scroll) scroll = next;
-            if (next >= scroll + vis) scroll = next - vis + 1;
-            if (scroll < 0) scroll = 0;
-            if (scroll > n - vis && n > vis) scroll = n - vis;
-            st->popup_sel = next;
-            st->ee.scroll = scroll;
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 3U) && st->ee.match_count > 0 && st->popup_sel < st->ee.match_count) {
-            insertEeFormulaIntoCalc(st, calcEeGet((int)st->ee.matches[st->popup_sel]));
-            return;
-        }
-        if ((ev.kind == K::Confirm || (ev.kind == K::SoftAction && ev.arg == 4U)) &&
-            st->ee.match_count > 0 && st->popup_sel < st->ee.match_count) {
-            openEeSolvePopup(st, (int)st->ee.matches[st->popup_sel]);
-            return;
-        }
-        if (ev.kind == K::Backspace) {
-            if (st->ee.query_len > 0) {
-                st->ee.query[--st->ee.query_len] = '\0';
-                refreshEeFilter(st);
-                invalidateModalBody(st);
-                st->dirty_mask |= CALC_DIRTY_SOFT;
-            }
-            return;
-        }
-        if (ev.kind == K::TextChar && ev.ch >= 'a' && ev.ch <= 'z' &&
-            st->ee.query_len + 1 < (int)sizeof(st->ee.query)) {
-            char ch = ev.ch;
-            st->ee.query[st->ee.query_len++] = ch;
-            st->ee.query[st->ee.query_len] = '\0';
-            refreshEeFilter(st);
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-        }
-        return;
-    }
-
-    if (st->popup == POPUP_EE_SOLVE) {
-        const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-        if (e == NULL) { closePopup(st); return; }
-        if (st->ee.solve_pending) return;
-
-        int n = e->param_count;
-        if (ev.kind == K::NavUp && n > 0) {
-            st->ee.field_sel = (uint8_t)((st->ee.field_sel + n - 1) % n);
-            invalidateModalBody(st);
-            return;
-        }
-        if (ev.kind == K::NavDown && n > 0) {
-            st->ee.field_sel = (uint8_t)((st->ee.field_sel + 1) % n);
-            invalidateModalBody(st);
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 0U)) {
-            if (ev.alt) {
-                for (int i = 0; i < EE_MAX_PARAMS; i++) st->ee.fields[i][0] = '\0';
-            } else if (st->ee.field_sel < EE_MAX_PARAMS) {
-                st->ee.fields[st->ee.field_sel][0] = '\0';
-            }
-            st->ee.result_banner[0] = '\0';
-            st->ee.solve_ok = false;
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 1U)) { /* ToCalc: copy solved value or active formula to Calc editor */
-            const char *txt = (st->ee.solve_ok && st->ee.result_raw[0] != '\0')
-                                  ? st->ee.result_raw
-                                  : (st->ee.last_expr[0] != '\0' ? st->ee.last_expr : e->pretty);
-            int vis_chars = st->vp.ed_vis_chars;
-            CalcEditor *ed = calcActiveEditor(st, &vis_chars);
-            closePopup(st);
-            noteClearAlpha();
-            st->hist_focus = -1;
-            if (calcUseNaturalEditor(st) && ed == &st->editor) {
-                if (!insertMainEditorParsed(st, txt)) setToast(st, "Editor full");
-            } else if (!editorInsert(ed, txt, 0, vis_chars)) {
-                setToast(st, "Editor full");
-            }
-            resetCursorBlink(st);
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 2U)) {
-            if (e->plot_f1 != NULL) {
-                triggerEePlot(st);
-            } else {
-                loadEeDefaults(st, e);
-                invalidateModalBody(st);
-                st->dirty_mask |= CALC_DIRTY_SOFT;
-            }
-            return;
-        }
-        if ((ev.kind == K::SoftAction && ev.arg == 3U)) {
-            if (st->ee.solve_ok && st->ee.result_raw[0] != '\0') {
-                histAppend(st, st->ee.last_expr, st->ee.result_raw, "", false, false);
-                st->history_dirty = true;
-                closePopup(st);
-                noteClearAlpha();
-                openPrettyPopup(st, st->hist_count - 1);
-            } else {
-                insertEeFormulaIntoCalc(st, e);
-            }
-            return;
-        }
-        if (ev.kind == K::Confirm || (ev.kind == K::SoftAction && ev.arg == 4U)) {
-            triggerEeSolve(st);
-            return;
-        }
-        if (st->ee.field_sel < EE_MAX_PARAMS &&
-            handleEeCellInput(st, st->ee.fields[st->ee.field_sel],
-                              sizeof(st->ee.fields[0]), ev)) {
-            st->ee.result_banner[0] = '\0';
-            st->ee.solve_ok = false;
-            invalidateModalBody(st);
-            st->dirty_mask |= CALC_DIRTY_SOFT;
-        }
         return;
     }
 
@@ -4664,120 +4060,6 @@ static void handlePlotKey(CalcState *st, const flint::input::CalcEvent &ev) {
 }
 
 
-static void handleSysPlotKey(CalcState *st, const flint::input::CalcEvent &ev) {
-    if (st->popup != POPUP_NONE) {
-        handlePopupKey(st, ev);
-        return;
-    }
-    if (!ensureSysPlot(st)) return;
-    SysPlotSession *sp = st->sys_plot;
-    const bool shifted = ev.alt;
-    const bool is_repeat = ev.is_repeat;
-
-    if (ev.kind == K::SoftAction && ev.arg == 0U) {
-        sp->kind = SYSPLOT_BODE;
-        recomputeSysPlot(st, true);
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if (ev.kind == K::SoftAction && ev.arg == 1U) {
-        sp->kind = SYSPLOT_RLOCUS;
-        recomputeSysPlot(st, true);
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if (ev.kind == K::SoftAction && ev.arg == 2U) {
-        sp->kind = SYSPLOT_NYQUIST;
-        recomputeSysPlot(st, true);
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if ((ev.kind == K::SoftAction && ev.arg == 3U) || (!is_repeat && ev.kind == K::Confirm)) {
-        openSysPlotTfPopup(st);
-        return;
-    }
-    if (ev.kind == K::SoftAction && ev.arg == 4U) {
-        if (shifted && sp->kind == SYSPLOT_BODE) {
-            sp->use_hz = !sp->use_hz;
-            st->dirty_mask = CALC_DIRTY_FULL;
-        } else {
-            openSysPlotInfoPopup(st);
-        }
-        return;
-    }
-    if (ev.kind == K::SoftAction && ev.arg == 5U) {
-        st->mode = MODE_CALC;
-        resetCursorBlink(st);
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if (ev.kind == K::OpenSymb) { enterSymbMode(st); return; }
-    if (ev.kind == K::OpenPlot) {
-        if (shifted) openSysPlotTfPopup(st);
-        else {
-            st->mode = MODE_PLOT;
-            st->dirty_mask = CALC_DIRTY_FULL;
-            resamplePlot(st);
-        }
-        return;
-    }
-    if (ev.kind == K::NavLeft || ev.kind == K::NavRight) {
-        int dir = (ev.kind == K::NavRight) ? 1 : -1;
-        int step = shifted ? 8 : 1;
-        int max_n = (sp->kind == SYSPLOT_BODE) ? SYS_BODE_N
-                    : (sp->kind == SYSPLOT_RLOCUS) ? SYS_RL_STEPS : SYS_NYQ_N;
-        sp->trace_idx += dir * step;
-        if (sp->trace_idx < 0) sp->trace_idx = 0;
-        if (sp->trace_idx >= max_n) sp->trace_idx = max_n - 1;
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if (ev.kind == K::NavUp || ev.kind == K::NavDown) {
-        if (sp->kind == SYSPLOT_RLOCUS && sp->rlocus.n_branches > 1) {
-            int nb = sp->rlocus.n_branches;
-            sp->rl_branch = (sp->rl_branch + ((ev.kind == K::NavDown) ? 1 : (nb - 1))) % nb;
-            st->dirty_mask = CALC_DIRTY_FULL;
-        } else if (sp->kind == SYSPLOT_BODE) {
-            sp->use_hz = !sp->use_hz;
-            st->dirty_mask = CALC_DIRTY_FULL;
-        }
-        return;
-    }
-    if (ev.kind == K::ZoomIn || ev.kind == K::ZoomOut) {
-        bool zoom_in = (ev.kind == K::ZoomIn);
-        if (sp->kind == SYSPLOT_BODE) {
-            double mid = 0.5 * (sp->bode_lmin + sp->bode_lmax);
-            double half = 0.5 * (sp->bode_lmax - sp->bode_lmin) * (zoom_in ? 0.7 : 1.4);
-            if (half < 0.75) half = 0.75;
-            if (half > 5.0) half = 5.0;
-            sp->bode_lmin = mid - half;
-            sp->bode_lmax = mid + half;
-            recomputeSysPlot(st, false);
-        } else {
-            double cx = 0.5 * (sp->plane_xmin + sp->plane_xmax);
-            double cy = 0.5 * (sp->plane_ymin + sp->plane_ymax);
-            double f = zoom_in ? 0.65 : 1.5;
-            double hx = 0.5 * (sp->plane_xmax - sp->plane_xmin) * f;
-            double hy = 0.5 * (sp->plane_ymax - sp->plane_ymin) * f;
-            if (hx > 1e-4 && hx < 1e6) {
-                sp->plane_xmin = cx - hx;
-                sp->plane_xmax = cx + hx;
-                sp->plane_ymin = cy - hy;
-                sp->plane_ymax = cy + hy;
-                sp->plane_custom = true;
-            }
-        }
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-    if ((ev.kind == K::QuickIndex && ev.arg == 9U) || ev.kind == K::Backspace) {
-        recomputeSysPlot(st, true);
-        st->dirty_mask = CALC_DIRTY_FULL;
-        return;
-    }
-}
-
-
 static void handleHistoryBrowseKey(CalcState *st, const flint::input::CalcEvent &ev) {
     bool shifted = ev.alt;
 
@@ -5216,37 +4498,6 @@ static void pollEngineResults(CalcState *st) {
     if (st->engine.takeEvalResult(&st->tmp_eval)) {
         context_changed = true;
         st->eval_pending = false;
-        if (st->ee_eval_active && st->popup == POPUP_EE_SOLVE) {
-            st->ee_eval_active = false;
-            st->ee.solve_pending = false;
-            const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-            if (st->tmp_eval.status == CALC_ERR_ABORTED) {
-                calcCopyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), ("Cancelled"));
-                st->ee.solve_ok = false;
-            } else if (st->tmp_eval.status != CALC_OK) {
-                const char *err_s = st->tmp_eval.output[0] ? st->tmp_eval.output : "Solve error";
-                calcCopyStrSafe(st->ee.result_banner, sizeof(st->ee.result_banner), (err_s));
-                st->ee.solve_ok = false;
-            } else if (e != NULL) {
-                const char *raw = st->tmp_eval.output[0] ? st->tmp_eval.output : "0";
-                calcCopyStrSafe(st->ee.result_raw, sizeof(st->ee.result_raw), raw);
-                char refill[36];
-                calcEeFormatResult(e, (int)st->ee.solve_target, raw,
-                                   st->ee.result_banner, sizeof(st->ee.result_banner),
-                                   refill, sizeof(refill), (config_get_language() == LANG_CHINESE));
-                if (st->ee.solve_target >= 0 && st->ee.solve_target < e->param_count &&
-                    refill[0] != '\0') {
-                    calcCopyStrSafe(st->ee.fields[st->ee.solve_target],
-                                sizeof(st->ee.fields[0]), refill);
-                    st->ee.field_sel = (uint8_t)st->ee.solve_target;
-                }
-                st->ee.solve_ok = true;
-            }
-            noteRefreshInd(false);
-            st->dirty_mask |= (CALC_DIRTY_TOP | CALC_DIRTY_POPUP | CALC_DIRTY_SOFT);
-            return;
-        }
-        st->ee_eval_active = false;
         if (st->toast_kind == CalcState::TOAST_F2D) {
             st->toast_until_ms = 0;
             st->toast_kind = CalcState::TOAST_NONE;
@@ -5493,10 +4744,7 @@ CalcState::CalcState()
     anchor_px = static_cast<uint16_t>(vp.plot_w / 2);
 }
 
-CalcState::~CalcState() {
-    delete sys_plot;
-    sys_plot = nullptr;
-}
+CalcState::~CalcState() = default;
 
 void CalcState::init(const CalcViewport &viewport) {
     vp = viewport;
@@ -5510,6 +4758,16 @@ void CalcState::init(const CalcViewport &viewport) {
     trace_px = vp.plot_w / 2;
     anchor_px = static_cast<uint16_t>(vp.plot_w / 2);
     engine.setPlotDims(vp.plot_w, vp.plot_h);
+
+    flint::services::handoff::Handoff h{};
+    if (flint::services::handoff::take(flint::services::handoff::AppId::Calc, h) &&
+        h.kind == flint::services::handoff::PayloadKind::InsertCalcExpr && h.text[0] != '\0') {
+        if (calcUseNaturalEditor(this)) {
+            (void)insertMainEditorParsed(this, h.text);
+        } else {
+            (void)editorInsert(&editor, h.text, 0, vp.ed_vis_chars);
+        }
+    }
 }
 
 bool CalcState::start_engine() {
@@ -5552,13 +4810,13 @@ CalcInputContext CalcState::input_context() const noexcept {
     if (home_wait) return CalcInputContext::HomeWait;
     if (popup == POPUP_INTEGRAL && follow_root) return CalcInputContext::IntegralBusy;
     if (gridPopup(popup) && grid.pending) return CalcInputContext::GridPending;
-    if (popup == POPUP_CATALOG || popup == POPUP_EE) return CalcInputContext::FilterSearch;
+    if (popup == POPUP_CATALOG) return CalcInputContext::FilterSearch;
     if (popup == POPUP_NONE) {
         if (mode == MODE_CALC || mode == MODE_SYMB) return CalcInputContext::TextEditor;
         return CalcInputContext::NavOrQuick;
     }
-    if (popup == POPUP_EE_SOLVE || popup == POPUP_PLOT_SETUP || popup == POPUP_NUM_SETUP ||
-        popup == POPUP_JUMP_X || popup == POPUP_INTEGRAL || popup == POPUP_SYSPLOT_TF ||
+    if (popup == POPUP_PLOT_SETUP || popup == POPUP_NUM_SETUP ||
+        popup == POPUP_JUMP_X || popup == POPUP_INTEGRAL ||
         (gridPopup(popup) && grid.editing)) {
         return CalcInputContext::TextEditor;
     }
@@ -5784,8 +5042,6 @@ CalcStepResult CalcState::dispatch(const flint::input::CalcEvent &ev) {
         handleSymbKey(this, ev);
     } else if (mode == MODE_TABLE) {
         handleTableKey(this, ev);
-    } else if (mode == MODE_SYSPLOT) {
-        handleSysPlotKey(this, ev);
     } else if (mode == MODE_PLOT) {
         handlePlotKey(this, ev);
     } else {

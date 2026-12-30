@@ -99,7 +99,6 @@ void drawPopupFrame(PrimeDisplay *disp, int mx, int my, int mw, int mh,
                     bool has_close = true, bool danger = false, bool close_pressed = false);
 
 void drawPlotMode(PrimeDisplay *disp, CalcState *st);
-void drawSysPlotMode(PrimeDisplay *disp, CalcState *st);
 void drawPopupOverlay(PrimeDisplay *disp, PrimeCalcView &view);
 
 int hitTestPopupItem(const PrimeCalcView &view, int tx, int ty) noexcept;

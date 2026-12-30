@@ -86,7 +86,6 @@ const char *modeLabel(CalcMode m) noexcept {
     case MODE_PLOT:    return "PLOT";
     case MODE_TABLE:   return "NUM";
     case MODE_SYMB:    return "SYMB";
-    case MODE_SYSPLOT: return "SYS";
     default:           return "CAS";
     }
 }
@@ -290,38 +289,6 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
         labels[4] = zh ? "插入" : "Ins";
         labels[5] = zh ? "关闭" : "Close";
         active_idx = 4;
-    } else if (st->popup == POPUP_SYSPLOT_TF) {
-        labels[0] = zh ? "清空" : "Clr";
-        labels[1] = (st->sys_plot && st->sys_plot->editing_tf) ? (zh ? "预设" : "Prst") : (zh ? "编辑" : "Edit");
-        labels[4] = zh ? "绘图" : "Plot";
-        labels[5] = zh ? "关闭" : "Close";
-        active_idx = 4;
-    } else if (st->popup == POPUP_SYSPLOT_INFO) {
-        labels[0] = zh ? "波特" : "Bode";
-        labels[1] = zh ? "根轨" : "RLoc";
-        labels[2] = zh ? "奈氏" : "Nyq";
-        labels[3] = "G(s)";
-        labels[5] = zh ? "关闭" : "Close";
-        active_idx = 5;
-    } else if (st->popup == POPUP_EE) {
-        const EeFormulaEntry *cur = (st->ee.match_count > 0 && st->popup_sel < st->ee.match_count)
-                                        ? calcEeGet(static_cast<int>(st->ee.matches[st->popup_sel])) : nullptr;
-        labels[0] = zh ? "<类" : "<Cat";
-        labels[1] = zh ? "类>" : "Cat>";
-        labels[2] = (st->ee.query_len > 0) ? (zh ? "清空" : "Clr") : (zh ? "翻页" : "Page");
-        labels[3] = zh ? "插入" : "Ins";
-        labels[4] = (cur && cur->kind == EE_KIND_CONST) ? (zh ? "插入" : "Ins") : (zh ? "打开" : "Open");
-        labels[5] = zh ? "关闭" : "Close";
-        active_idx = 4;
-    } else if (st->popup == POPUP_EE_SOLVE) {
-        const EeFormulaEntry *cur = calcEeGet(st->ee.active_idx);
-        labels[0] = zh ? "清空" : "Clr";
-        labels[1] = zh ? "到式" : "ToCalc";
-        labels[2] = (cur && cur->plot_f1) ? (zh ? "绘图" : "Plot") : (zh ? "默认" : "Def");
-        labels[3] = st->ee.solve_ok ? "2D" : (zh ? "插入" : "Ins");
-        labels[4] = st->ee.solve_pending ? "..." : (zh ? "求解" : "Solve");
-        labels[5] = zh ? "返回" : "Back";
-        active_idx = 4;
     } else if (st->popup != POPUP_NONE) {
         labels[0] = "CAS";
         labels[1] = zh ? "目录" : "Cat";
@@ -357,14 +324,6 @@ void drawCalcSoftkeys(PrimeDisplay *disp, const PrimeCalcView &view) {
                         : (zh ? "绘图" : "Plot");
         labels[5] = st->table_detail ? (zh ? "数表" : "Grid") : (zh ? "返回" : "Back");
         active_idx = 4;
-    } else if (st->mode == MODE_SYSPLOT) {
-        labels[0] = zh ? "波特" : "Bode";
-        labels[1] = zh ? "根轨" : "RLoc";
-        labels[2] = zh ? "奈氏" : "Nyq";
-        labels[3] = "G(s)";
-        labels[4] = zh ? "参数" : "Info";
-        labels[5] = zh ? "返回" : "Back";
-        active_idx = st->sys_plot ? static_cast<int>(st->sys_plot->kind) : 0;
     } else if (st->mode == MODE_PLOT) {
         labels[0] = st->plot_trace_mode ? (zh ? "追踪" : "Trace") : (zh ? "平移" : "Pan");
         labels[1] = zh ? "放大" : "Z+";
@@ -984,7 +943,6 @@ void render(PrimeDisplay *disp, PrimeCalcView &view) {
     switch (st->mode) {
     case MODE_SYMB:    drawSymbMode(disp, view); break;
     case MODE_PLOT:    drawPlotMode(disp, st); break;
-    case MODE_SYSPLOT: drawSysPlotMode(disp, st); break;
     case MODE_TABLE:   drawTableMode(disp, view); break;
     default:           drawCalcMode(disp, view); break;
     }

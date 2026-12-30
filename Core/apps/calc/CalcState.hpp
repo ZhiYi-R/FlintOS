@@ -95,8 +95,7 @@ enum CalcMode {
     MODE_CALC    = 0,
     MODE_PLOT    = 1,
     MODE_TABLE   = 2,
-    MODE_SYMB    = 3,
-    MODE_SYSPLOT = 4
+    MODE_SYMB    = 3
 };
 
 enum CalcPopup {
@@ -119,11 +118,7 @@ enum CalcPopup {
     POPUP_CONFIRM,
     POPUP_VIEWS,
     POPUP_INTEGRAL,
-    POPUP_TMPL,
-    POPUP_EE,
-    POPUP_EE_SOLVE,
-    POPUP_SYSPLOT_TF,
-    POPUP_SYSPLOT_INFO
+    POPUP_TMPL
 };
 
 enum ModeRow {
@@ -269,62 +264,6 @@ struct CalcEditor {
     }
 };
 
-struct EePopupState {
-    uint8_t cat_id;
-    uint8_t field_sel;
-    uint8_t field_scroll;
-    int8_t solve_target;
-    bool solve_pending;
-    bool solve_ok;
-    int active_idx;
-    int match_count;
-    int scroll;
-    char query[20];
-    int query_len;
-    uint16_t matches[256];
-    char fields[EE_MAX_PARAMS][32];
-    char result_banner[96];
-    char result_raw[112];
-    char last_expr[CALC_EXPR_MAX];
-};
-static_assert(sizeof(EePopupState) <= 1024 + CALC_HIST_LINE_MAX,
-              "EE popup must share the existing mutually-exclusive popup union");
-
-struct SysPlotSession {
-    SysPlotKind kind;
-    bool use_hz;
-    bool editing_tf;
-    bool plane_custom;
-    bool info_has_pm;
-    bool info_has_gm;
-    int trace_idx;
-    int rl_branch;
-    int preset_sel;
-    int info_n_poles;
-    int info_n_zeros;
-    double info_w_gc;
-    double info_pm_deg;
-    double info_w_pc;
-    double info_gm_db;
-    double bode_lmin;
-    double bode_lmax;
-    double plane_xmin;
-    double plane_xmax;
-    double plane_ymin;
-    double plane_ymax;
-    char expr[CALC_EXPR_MAX];
-    char edit_buf[CALC_EXPR_MAX];
-    SysTf tf;
-    SysTf tmp_tf;
-    SysCplx info_poles[SYS_MAX_DEG];
-    SysCplx info_zeros[SYS_MAX_DEG];
-    union {
-        SysBodeData bode;
-        SysRlocusData rlocus;
-        SysNyquistData nyq;
-    };
-};
-
 struct CalcState {
     CalcEngine engine;
     CalcViewport vp;
@@ -359,7 +298,6 @@ struct CalcState {
     /* Async job state */
     bool eval_pending;
     bool eval_from_editor = false;
-    bool ee_eval_active = false;
     bool remote_eval_active = false;
     bool remote_has_saved_deg = false;
     bool remote_saved_deg = false;
@@ -382,11 +320,10 @@ struct CalcState {
     int cat_match_count;
     int cat_scroll;
 
-    /* VARS / Grid / EE popup state */
+    /* VARS / Grid popup state */
     union {
         CalcVarList vars_list;
         GridEditor grid;
-        EePopupState ee;
         char history_io[1024 + CALC_HIST_LINE_MAX];
     };
     uint8_t last_slot[2] = {};
@@ -446,9 +383,6 @@ struct CalcState {
     int8_t table_fn = 0;
     uint8_t table_digits = 9;
     bool table_detail = false;
-
-    /* On-demand Control/RF System Plotter */
-    SysPlotSession *sys_plot = nullptr;
 
     /* Clipboard, setup form & on-demand Matrix/List editors */
     char clipboard[CALC_EXPR_MAX];

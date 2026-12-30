@@ -17,6 +17,7 @@
 #include "pal/os.hpp"
 #include "pal/power.hpp"
 #include "pal/sysinfo.hpp"
+#include "services/AppHandoff.hpp"
 #include "services/RemoteCalc.hpp"
 
 // Lightweight fake PAL & CalcEngine stubs (no Frontends/, no Giac .cc files).
@@ -394,18 +395,23 @@ static void test_popups_and_modes() {
     st.dispatch(CalcEvent::simple(CalcEventKind::CancelOrBack));
     assert(st.popup == POPUP_NONE);
 
-    // EE formulas filter & open solve
+    // EE handoff shortcut (SH+F5 exits Calc and targets standalone EE App)
+    flint::services::handoff::clear();
     st.dispatch(CalcEvent::soft(4U, true));
-    assert(st.popup == POPUP_EE);
-    assert(st.input_context() == CalcInputContext::FilterSearch);
-    st.dispatch(CalcEvent::text('o'));
-    st.dispatch(CalcEvent::text('h'));
-    st.dispatch(CalcEvent::text('m'));
-    assert(st.ee.match_count >= 1);
-    st.dispatch(CalcEvent::simple(CalcEventKind::Confirm));
-    assert(st.popup == POPUP_EE_SOLVE);
-    st.dispatch(CalcEvent::simple(CalcEventKind::CancelOrBack));
-    assert(st.popup == POPUP_NONE);
+    assert(!st.running);
+    assert(flint::services::handoff::peek_target() == flint::services::handoff::AppId::Ee);
+    flint::services::handoff::clear();
+    st.running = true;
+
+    // Incoming Calc expression handoff pre-fills editor
+    flint::services::handoff::send_calc_expr("10/(s+1)");
+    {
+        CalcState st2;
+        CalcViewport vp2{};
+        config_set_calc_natural(false);
+        st2.init(vp2);
+        assert(std::strcmp(st2.editor.buf, "10/(s+1)") == 0);
+    }
 
     // Templates, Modes, Views popups
     st.dispatch(CalcEvent::soft(0U, true));
@@ -595,10 +601,12 @@ static void test_prime_semantic_keys() {
         st.dispatch(CalcEvent::simple(K::OpenMenu));
         assert(st.popup == POPUP_NONE);
 
+        flint::services::handoff::clear();
         st.dispatch(CalcEvent::simple(K::OpenEe, true));
-        assert(st.popup == POPUP_EE);
-        st.dispatch(CalcEvent::simple(K::OpenEe, true));
-        assert(st.popup == POPUP_NONE);
+        assert(!st.running);
+        assert(flint::services::handoff::peek_target() == flint::services::handoff::AppId::Ee);
+        flint::services::handoff::clear();
+        st.running = true;
 
         st.dispatch(CalcEvent::simple(K::OpenHelp));
         assert(st.popup == POPUP_HELP);

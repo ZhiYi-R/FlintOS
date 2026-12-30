@@ -137,6 +137,29 @@ test_ui_widgets = build_host_test(
     list(core_info["cpppath"]),
 )
 
+test_block_reduce = build_host_test(
+    "test_block_reduce",
+    [
+        "Tests/host/test_block_reduce.cpp",
+        "Core/apps/ee/BlockReduce.cpp",
+        "Core/apps/calc/CalcEE.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
+test_ee_state = build_host_test(
+    "test_ee_state",
+    [
+        "Tests/host/test_ee_state.cpp",
+        "Core/apps/ee/EeState.cpp",
+        "Core/apps/ee/BlockReduce.cpp",
+        "Core/apps/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcSysPlot.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
 test_surface_state = build_host_test(
     "test_surface_state",
     [
@@ -162,6 +185,7 @@ test_calc_state = build_host_test(
         "Core/apps/calc/CalcStorage.cpp",
         "Core/services/SystemConfig.cpp",
         "Core/services/RemoteCalc.cpp",
+        "Core/services/AppHandoff.cpp",
     ],
     [Dir("#/Tests/host/system_pal")] + list(core_info["cpppath"]),
 )
@@ -207,6 +231,8 @@ all_test_bins = [
     test_turbo_governor,
     test_system_state,
     test_ui_widgets,
+    test_block_reduce,
+    test_ee_state,
     test_surface_state,
     test_calc_state,
     test_flint_hid,

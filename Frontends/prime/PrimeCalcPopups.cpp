@@ -582,182 +582,6 @@ void drawPopupOverlay(PrimeDisplay *disp, PrimeCalcView &view) {
         return;
     }
 
-    if (st->popup == POPUP_EE) {
-        mx = 8; my = kContentY + 6; mw = kW - 16; mh = kContentH - 12;
-        constexpr int vis = 4;
-        constexpr int row_step = 24;
-        const int list_y0 = my + 27;
-        view.last_popup_x = mx; view.last_popup_y = my; view.last_popup_w = mw; view.last_popup_h = mh;
-        view.last_popup_scroll = st->ee.scroll; view.last_popup_rows = vis;
-        view.last_popup_list_y0 = list_y0; view.last_popup_row_step = row_step;
-
-        char hdr[64], cnt[12];
-        if (st->ee.query[0]) snprintf(hdr, sizeof(hdr), "EE [%s] %s_", calcEeCatName(st->ee.cat_id, zh), st->ee.query);
-        else snprintf(hdr, sizeof(hdr), "EE [%s]", calcEeCatName(st->ee.cat_id, zh));
-        snprintf(cnt, sizeof(cnt), "%d", st->ee.match_count);
-        drawPopupFrame(disp, mx, my, mw, mh, hdr, cnt, true, false, close_p);
-        if (st->ee.match_count <= 0) {
-            disp->drawTextCentered(mx + 8, my + 82, mw - 16, 12, kColMuted, -1,
-                                   calcEeUiStr(EE_STR_NO_MATCH, zh));
-            return;
-        }
-        for (int r = 0; r < vis; ++r) {
-            const int idx = st->ee.scroll + r;
-            if (idx >= st->ee.match_count) break;
-            const EeFormulaEntry *e = calcEeGet(static_cast<int>(st->ee.matches[idx]));
-            if (!e) continue;
-            const int ry = list_y0 + r * row_step;
-            const bool sel = (idx == st->popup_sel);
-            const bool prs = (view.popup_pressed_id == idx);
-            drawListRowBg(disp, mx + 4, ry, mw - 14, row_step, sel, prs, (r & 1) != 0);
-            const char *title = (zh && e->name_zh) ? e->name_zh : e->name_en;
-            const char *badge = (e->kind == EE_KIND_CONST) ? "CONST"
-                              : (e->kind == EE_KIND_TMPL) ? "CAS"
-                              : e->plot_f1 ? "EQ+P" : "EQ";
-            const int bw = disp->measureTextPx(badge, 8) + 10;
-            disp->drawPill(mx + mw - 14 - bw, ry + 5, bw, 14,
-                           sel ? kColAccent : kColPillBg, -1,
-                           sel ? kColWhite : kColMuted, 8, badge, false);
-            disp->drawTextClipped(mx + 10, ry + 6, mw - 30 - bw, 12,
-                                  sel ? kColInk : kColText, -1, title);
-        }
-        disp->drawScrollbar(mx + mw - 7, list_y0, vis * row_step,
-                            static_cast<uint32_t>(st->ee.match_count), vis,
-                            static_cast<uint32_t>(st->ee.scroll));
-        const int py = my + 126;
-        const int ph = 46;
-        disp->drawRoundRectR(mx + 6, py, mw - 12, ph, 4, kColBorder, kColPaper);
-        const EeFormulaEntry *cur = calcEeGet(static_cast<int>(st->ee.matches[st->popup_sel]));
-        if (cur && cur->pretty) {
-            flint::gfx::Canvas cv = make_canvas(disp);
-            calcPrettyRenderEx(&cv, cur->pretty, mx + 10, py + 3, mw - 20, ph - 6,
-                               0, 0, PRETTY_ALIGN_CENTER, true, flint::gfx::Color::Ink, nullptr);
-        }
-        return;
-    }
-
-    if (st->popup == POPUP_EE_SOLVE) {
-        const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-        mx = 8; my = kContentY + 6; mw = kW - 16; mh = kContentH - 12;
-        view.last_popup_x = mx; view.last_popup_y = my; view.last_popup_w = mw; view.last_popup_h = mh;
-        const char *title = e ? ((zh && e->name_zh) ? e->name_zh : e->name_en) : "EE Solver";
-        drawPopupFrame(disp, mx, my, mw, mh, title,
-                       (e && e->kind == EE_KIND_EQ) ? calcEeUiStr(EE_STR_ONE_BLANK, zh) : "CAS",
-                       true, false, close_p);
-        if (!e) return;
-        disp->drawTextClipped(mx + 10, my + 27, mw - 20, 8, kColMuted, -1, e->pretty);
-        constexpr int vis_rows = 4;
-        if (st->ee.field_sel < st->ee.field_scroll) st->ee.field_scroll = st->ee.field_sel;
-        if (st->ee.field_sel >= st->ee.field_scroll + vis_rows) {
-            st->ee.field_scroll = static_cast<uint8_t>(st->ee.field_sel - vis_rows + 1);
-        }
-        view.last_popup_scroll = st->ee.field_scroll;
-        view.last_popup_rows = vis_rows;
-        view.last_popup_list_y0 = my + 40;
-        view.last_popup_row_step = 26;
-        for (int r = 0; r < vis_rows; ++r) {
-            const int i = st->ee.field_scroll + r;
-            if (i >= e->param_count) break;
-            const int ry = my + 40 + r * 26;
-            const bool sel = (i == st->ee.field_sel);
-            disp->drawTextClipped(mx + 10, ry + 6, 42, 12, sel ? kColAccentDark : kColText, -1, e->params[i].sym);
-            drawInputBox(disp, mx + 54, ry + 1, mw - 110, 22, st->ee.fields[i], sel);
-            if (e->params[i].unit && e->params[i].unit[0]) {
-                disp->drawTextClipped(mx + mw - 50, ry + 6, 42, 12, kColMuted, -1, e->params[i].unit);
-            }
-        }
-        const char *res = st->ee.solve_pending ? calcEeUiStr(EE_STR_SOLVING, zh)
-                        : st->ee.result_banner[0] ? st->ee.result_banner
-                        : ui_tr("Leave one blank, Enter to solve", "留空一项后按 Enter 求解");
-        const bool has_res = (st->ee.result_banner[0] != '\0');
-        disp->drawRoundRectR(mx + 8, my + mh - 28, mw - 16, 22, 4,
-                             has_res ? kColAccent : kColBorder,
-                             has_res ? kColAccentSoft : kColPaper);
-        disp->drawTextCentered(mx + 12, my + mh - 23, mw - 24, 12,
-                               has_res ? kColAccentDark : kColInk, -1, res);
-        return;
-    }
-
-    if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot) {
-        const SysPlotSession *sp = st->sys_plot;
-        mx = 8; my = kContentY + 6; mw = kW - 16; mh = kContentH - 12;
-        const int n_pr = calcSysPresetCount();
-        constexpr int vis = 5;
-        constexpr int row_step = 22;
-        const int list_y0 = my + 60;
-        int sc = 0;
-        if (sp->preset_sel >= vis) sc = sp->preset_sel - vis + 1;
-        if (sc > n_pr - vis && n_pr > vis) sc = n_pr - vis;
-        if (sc < 0) sc = 0;
-        view.last_popup_x = mx; view.last_popup_y = my; view.last_popup_w = mw; view.last_popup_h = mh;
-        view.last_popup_scroll = sc; view.last_popup_rows = vis;
-        view.last_popup_list_y0 = list_y0; view.last_popup_row_step = row_step;
-
-        drawPopupFrame(disp, mx, my, mw, mh, ui_tr("G(s) Transfer Function", "G(s) 传递函数"),
-                       sp->editing_tf ? ui_tr("Dn: Presets", "下键: 预设") : ui_tr("Up: Edit", "上键: 编辑"),
-                       true, false, close_p);
-        disp->drawTextRaw(mx + 10, my + 34, 12, kColInk, -1, "G=");
-        drawInputBox(disp, mx + 28, my + 28, mw - 38, 24, sp->edit_buf, sp->editing_tf);
-        disp->drawHLine(mx + 8, mx + mw - 9, my + 56, kColBorder);
-
-        for (int r = 0; r < vis; ++r) {
-            const int idx = sc + r;
-            if (idx >= n_pr) break;
-            const SysTfPreset *pr = calcSysPresetGet(idx);
-            if (!pr) continue;
-            const int ry = list_y0 + r * row_step;
-            const bool sel = (!sp->editing_tf && idx == sp->preset_sel);
-            const bool prs = (view.popup_pressed_id == idx);
-            drawListRowBg(disp, mx + 6, ry, mw - 18, row_step, sel, prs, (r & 1) != 0);
-            disp->drawTextClipped(mx + 12, ry + 5, 118, 12, sel ? kColInk : kColText, -1,
-                                  (zh && pr->label_zh) ? pr->label_zh : pr->label_en);
-            disp->drawTextClipped(mx + 134, ry + 7, mw - 150, 8, kColMuted, -1, pr->expr);
-        }
-        disp->drawScrollbar(mx + mw - 7, list_y0, vis * row_step,
-                            static_cast<uint32_t>(n_pr), vis, static_cast<uint32_t>(sc));
-        return;
-    }
-
-    if (st->popup == POPUP_SYSPLOT_INFO && st->sys_plot) {
-        const SysPlotSession *sp = st->sys_plot;
-        mx = 10; my = kContentY + 6; mw = kW - 20; mh = kContentH - 12;
-        view.last_popup_x = mx; view.last_popup_y = my; view.last_popup_w = mw; view.last_popup_h = mh;
-        drawPopupFrame(disp, mx, my, mw, mh, ui_tr("System Margins & Poles/Zeros", "系统裕度与零极点"),
-                       nullptr, true, false, close_p);
-        int y = my + 32;
-        snprintf(st->scratch, sizeof(st->scratch), "G(s) = %s", sp->expr);
-        disp->drawTextClippedBold(mx + 10, y, mw - 20, 12, kColInk, st->scratch); y += 23;
-
-        if (sp->info_has_pm) snprintf(st->scratch, sizeof(st->scratch), "PM: %.2f deg  w_gc=%.3g rad/s", sp->info_pm_deg, sp->info_w_gc);
-        else snprintf(st->scratch, sizeof(st->scratch), "%s", ui_tr("PM: inf (no 0 dB crossing)", "PM: 无穷 (无 0dB 穿越)"));
-        disp->drawTextClipped(mx + 10, y, mw - 20, 12, kColText, -1, st->scratch); y += 23;
-
-        if (sp->info_has_gm) snprintf(st->scratch, sizeof(st->scratch), "GM: %+.2f dB  w_pc=%.3g rad/s", sp->info_gm_db, sp->info_w_pc);
-        else snprintf(st->scratch, sizeof(st->scratch), "%s", ui_tr("GM: inf (no -180 deg crossing)", "GM: 无穷 (无 -180deg 穿越)"));
-        disp->drawTextClipped(mx + 10, y, mw - 20, 12, kColText, -1, st->scratch); y += 23;
-
-        int pos = snprintf(st->scratch, sizeof(st->scratch), ui_tr("Poles(%d): ", "极点(%d): "), sp->info_n_poles);
-        for (int i = 0; i < sp->info_n_poles && pos < static_cast<int>(sizeof(st->scratch)) - 18; ++i) {
-            if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), ", ");
-            if (fabs(sp->info_poles[i].im) > 1e-3) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), "%.2f%+.2fj", sp->info_poles[i].re, sp->info_poles[i].im);
-            else pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), "%.2f", sp->info_poles[i].re);
-        }
-        disp->drawTextClipped(mx + 10, y, mw - 20, 12, kColText, -1, st->scratch); y += 23;
-
-        pos = snprintf(st->scratch, sizeof(st->scratch), ui_tr("Zeros(%d): ", "零点(%d): "), sp->info_n_zeros);
-        for (int i = 0; i < sp->info_n_zeros && pos < static_cast<int>(sizeof(st->scratch)) - 18; ++i) {
-            if (i > 0) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), ", ");
-            if (fabs(sp->info_zeros[i].im) > 1e-3) pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), "%.2f%+.2fj", sp->info_zeros[i].re, sp->info_zeros[i].im);
-            else pos += snprintf(st->scratch + pos, sizeof(st->scratch) - static_cast<size_t>(pos), "%.2f", sp->info_zeros[i].re);
-        }
-        disp->drawTextClipped(mx + 10, y, mw - 20, 12, kColMuted, -1, st->scratch); y += 23;
-
-        snprintf(st->scratch, sizeof(st->scratch), ui_tr("Order: num=%d den=%d | Tap bar: Bode/RLoc/Nyq", "阶次: 分子=%d 分母=%d | 底部栏切换频域视图"),
-                 sp->tf.num.deg, sp->tf.den.deg);
-        disp->drawTextClipped(mx + 10, y, mw - 20, hasNonAscii(st->scratch) ? 12 : 8, kColMuted, -1, st->scratch);
-        return;
-    }
-
     if (st->popup == POPUP_VARS) {
         mx = 14; my = kContentY + 6; mw = kW - 28; mh = kContentH - 12;
         constexpr int vis = 6;
@@ -1287,38 +1111,22 @@ int hitTestPopupItem(const PrimeCalcView &view, int tx, int ty) noexcept {
         }
         return -1;
     }
-    if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot) {
-        if (ty >= my + 26 && ty < my + 54) return 1000;  // G= edit box
-        if (ty >= view.last_popup_list_y0 && view.last_popup_row_step > 0) {
-            const int row = (ty - view.last_popup_list_y0) / view.last_popup_row_step;
-            const int idx = view.last_popup_scroll + row;
-            if (row >= 0 && row < view.last_popup_rows && idx < calcSysPresetCount()) {
-                return idx;
-            }
-        }
-        return -1;
-    }
     if (st->popup == POPUP_HELP) {
         return (tx < mx + mw / 2) ? 0 : 1;
     }
     if (st->popup == POPUP_PLOT_SETUP || st->popup == POPUP_NUM_SETUP ||
-        st->popup == POPUP_INTEGRAL || st->popup == POPUP_EE_SOLVE) {
+        st->popup == POPUP_INTEGRAL) {
         if (ty >= view.last_popup_list_y0 && view.last_popup_row_step > 0) {
             const int row = (ty - view.last_popup_list_y0) / view.last_popup_row_step;
             if (row >= 0 && row < view.last_popup_rows) {
-                int max_count = view.last_popup_rows;
-                if (st->popup == POPUP_EE_SOLVE) {
-                    const EeFormulaEntry *e = calcEeGet(st->ee.active_idx);
-                    max_count = e ? e->param_count : 0;
-                }
                 const int idx = view.last_popup_scroll + row;
-                if (idx < max_count) return idx;
+                if (idx < view.last_popup_rows) return idx;
             }
         }
         return -1;
     }
     if (st->popup == POPUP_MENU || st->popup == POPUP_PLOT_CALC || st->popup == POPUP_MODES ||
-        st->popup == POPUP_VARS || st->popup == POPUP_CATALOG || st->popup == POPUP_EE ||
+        st->popup == POPUP_VARS || st->popup == POPUP_CATALOG ||
         (st->popup == POPUP_LIST && st->grid.editing && !st->grid.stats)) {
         if (view.last_popup_row_step <= 0 || ty < view.last_popup_list_y0) return -1;
         const int row = (ty - view.last_popup_list_y0) / view.last_popup_row_step;
@@ -1330,7 +1138,6 @@ int hitTestPopupItem(const PrimeCalcView &view, int tx, int ty) noexcept {
         else if (st->popup == POPUP_MODES) total = MODE_ROWS;
         else if (st->popup == POPUP_VARS) total = st->vars_pending || st->purge_pending ? 0 : st->vars_list.count;
         else if (st->popup == POPUP_CATALOG) total = st->cat_match_count;
-        else if (st->popup == POPUP_EE) total = st->ee.match_count;
         else if (st->popup == POPUP_LIST) total = st->grid.data.rows;
         return (idx >= 0 && idx < total) ? idx : -1;
     }
@@ -1405,7 +1212,7 @@ PopupTouchKind handlePopupTouch(PrimeCalcView &view, int tx, int ty, int down_it
         return PopupTouchKind::DispatchEvent;
     }
     if (st->popup == POPUP_MENU || st->popup == POPUP_PLOT_CALC ||
-        st->popup == POPUP_VARS || st->popup == POPUP_CATALOG || st->popup == POPUP_EE) {
+        st->popup == POPUP_VARS || st->popup == POPUP_CATALOG) {
         st->popup_sel = hit;
         out_ev = CalcEvent::simple(CalcEventKind::Confirm);
         return PopupTouchKind::DispatchEvent;
@@ -1413,23 +1220,6 @@ PopupTouchKind handlePopupTouch(PrimeCalcView &view, int tx, int ty, int down_it
     if (st->popup == POPUP_PLOT_SETUP || st->popup == POPUP_NUM_SETUP || st->popup == POPUP_INTEGRAL) {
         st->form_sel = hit;
         return PopupTouchKind::RedrawOnly;
-    }
-    if (st->popup == POPUP_EE_SOLVE) {
-        st->ee.field_sel = static_cast<uint8_t>(hit);
-        return PopupTouchKind::RedrawOnly;
-    }
-    if (st->popup == POPUP_SYSPLOT_TF && st->sys_plot) {
-        if (hit == 1000) {
-            st->sys_plot->editing_tf = true;
-            return PopupTouchKind::RedrawOnly;
-        }
-        if (st->sys_plot->editing_tf || st->sys_plot->preset_sel != hit) {
-            st->sys_plot->editing_tf = false;
-            st->sys_plot->preset_sel = hit;
-            return PopupTouchKind::RedrawOnly;
-        }
-        out_ev = CalcEvent::simple(CalcEventKind::Confirm);
-        return PopupTouchKind::DispatchEvent;
     }
     if (st->popup == POPUP_HELP) {
         out_ev = CalcEvent::simple(hit == 0 ? CalcEventKind::NavLeft : CalcEventKind::NavRight);
