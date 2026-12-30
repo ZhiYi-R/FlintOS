@@ -27,7 +27,10 @@ typedef enum {
     MTD_PHY_ERASE,
     MTD_PHY_READ_META,
     MTD_PHY_WRITE_META,
-    MTD_PHY_COPY
+    MTD_PHY_COPY,
+    MTD_FTL_RELOCATE,
+    MTD_FTL_PROGRAM,
+    MTD_FTL_BAD_MARKER
 } MTD_OPAS;
 
 typedef struct
@@ -64,9 +67,13 @@ public:
     static int writePhyPageWithMeta(uint32_t page, uint32_t meta_len, uint8_t *buffer, uint8_t *meta);
     static int readPhyPageMeta(uint32_t page, uint32_t len, uint8_t *buffer);
     static int copyPhyPage(uint32_t srcPage, uint32_t dstPage);
+    static int relocateFtlPage(uint32_t src, uint32_t dst, uint32_t marker);
+    static int writeFtlBadMarker(uint32_t page, uint32_t marker);
     static int eraseAllBlock();
 
 private:
+    static int submit(MTD_Operates &op);
+    static int ftlOperation(MTD_OPAS op, uint32_t src, uint32_t dst, uint32_t marker);
     // Group co-accessed .bss state into one aggregate for base+offset addressing.
     struct State {
         QueueHandle_t opQueue;

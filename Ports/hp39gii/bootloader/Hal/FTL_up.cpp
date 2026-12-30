@@ -14,15 +14,6 @@
 #include "reg_model.hpp"
 #endif
 
-static int _pow(int x, int y) // x^y
-{
-    int res = x;
-    for (int i = 1; i < y; i++) {
-        res = res * x;
-    }
-    return res;
-}
-
 static int _log2(int x) // log2(x)
 {
     int res = 0;
@@ -36,77 +27,75 @@ static int _log2(int x) // log2(x)
 
 // Dhara NAND page callbacks.
 int dhara_nand_is_bad(const struct dhara_nand *n, dhara_block_t b) {
-    uint32_t ret = 0;
-    ret = Mtd::readPhyPageMeta((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock, 4, (uint8_t *)&Ftl::st.meta);
-    // printf("TEST BAD\n");
-    if ((ret == -1) || (Ftl::st.meta == BAD_BLOCK)) {
+    (void)n;
+    uint8_t meta_buf[4];
+    int ret = Mtd::readPhyPageMeta((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock,
+                                   sizeof(meta_buf), meta_buf);
+    if (ret < 0) {
+        printf("Found BAD Block (ECC/IO err):%lu\n",
+               static_cast<unsigned long>(DATA_START_BLOCK + b));
+        return 1;
+    }
 
-        printf("Found BAD Block:%u\n", DATA_START_BLOCK + b);
+    uint32_t meta_val = 0u;
+    memcpy(&meta_val, meta_buf, sizeof(meta_val));
+    if (meta_val == DATA_BLOCK) {
+        return 0;
+    }
+    if (meta_buf[0] != 0xFFu) {
+        printf("Found BAD Block:%lu\n",
+               static_cast<unsigned long>(DATA_START_BLOCK + b));
         return 1;
     }
     return 0;
 }
 
 void dhara_nand_mark_bad(const struct dhara_nand *n, dhara_block_t b) {
-    Ftl::st.meta = BAD_BLOCK;
-    printf("MARK BAD BLOCK\n");
-    uint8_t *tempbuf = (uint8_t *)pvPortMalloc(2048);
-    uint8_t *tempmeta = (uint8_t *)pvPortMalloc(19);
-    if (!tempbuf || !tempmeta) {
-        printf("MALLOC FAIL\n");
-        if (tempbuf) vPortFree(tempbuf);
-        if (tempmeta) vPortFree(tempmeta);
-        return;
-    }
-    Mtd::readPhyPage((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock, 0, 2048, tempbuf);
-    memset(tempmeta, 0, 19);
-    *((uint32_t *)&tempmeta[0]) = BAD_BLOCK;
-    Mtd::writePhyPageWithMeta((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock, 4, tempbuf, tempmeta);
-    // MTD_WritePhyPageMeta((DATA_START_BLOCK + b) * _pow(2, n->log2_ppb), 4, (uint8_t *)&meta);
-    vPortFree(tempbuf);
-    vPortFree(tempmeta);
+    (void)n;
+    printf("MARK BAD BLOCK:%lu\n", static_cast<unsigned long>(DATA_START_BLOCK + b));
+    // Erase then program an all-zero page + BAD_BLOCK spare marker using MTD's
+    // worker-owned DMA buffer (no heap allocation, survives OOM).
+    (void)Mtd::erasePhyBlock(DATA_START_BLOCK + b);
+    (void)Mtd::writeFtlBadMarker((DATA_START_BLOCK + b) * Ftl::st.mtdinfo->PagesPerBlock,
+                                 BAD_BLOCK);
 }
 
 int dhara_nand_erase(const struct dhara_nand *n, dhara_block_t b,
                      dhara_error_t *err) {
-    int ret = 0;
-    ret = Mtd::erasePhyBlock(DATA_START_BLOCK + b);
-    // printf("ERASE ret %d, block:%d\n",ret,b);
-    *err = DHARA_E_NONE;
-    if (ret) {
-        *err = DHARA_E_BAD_BLOCK;
+    (void)n;
+    int ret = Mtd::erasePhyBlock(DATA_START_BLOCK + b);
+    dhara_set_error(err, DHARA_E_NONE);
+    if (ret != 0) {
+        dhara_set_error(err, DHARA_E_BAD_BLOCK);
         printf("ERASE ERR\n");
+        return -1;
     }
-    return ret;
+    return 0;
 }
 
 int dhara_nand_prog(const struct dhara_nand *n, dhara_page_t p,
                     const uint8_t *data,
                     dhara_error_t *err) {
-    int ret = 0;
+    (void)n;
     uint32_t metadata = DATA_BLOCK;
-    // printf("PROG page:%d, data:%p\n",p, data);
-    // ret = Mtd::writePhyPage(p + (DATA_START_BLOCK *  Ftl::st.mtdinfo->PagesPerBlock) , (uint8_t *)data);
-    ret = Mtd::writePhyPageWithMeta(
+    int ret = Mtd::writePhyPageWithMeta(
         p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock),
-        4,
-        (uint8_t *)data,
-        (uint8_t *)&metadata);
+        sizeof(metadata),
+        const_cast<uint8_t *>(data),
+        reinterpret_cast<uint8_t *>(&metadata));
 
-    // printf("ret %d.PROG page:%d, data:%p\n",ret, p, data);
-    *err = DHARA_E_NONE;
-    if (ret) {
-        *err = DHARA_E_BAD_BLOCK;
+    dhara_set_error(err, DHARA_E_NONE);
+    if (ret != 0) {
+        dhara_set_error(err, DHARA_E_BAD_BLOCK);
         printf("PROG ERR\n");
+        return -1;
     }
-
-    return ret;
+    return 0;
 }
 
 int dhara_nand_is_free(const struct dhara_nand *n, dhara_page_t p) {
-    int ret = 0;
-    ret = Mtd::readPhyPage(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), 0, _pow(2, n->log2_page_size), NULL);
-    // printf("is_free %d\n",ret);
+    int ret = Mtd::readPhyPage(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock),
+                               0u, (1u << n->log2_page_size), nullptr);
     return (ret == 1);
 }
 
@@ -114,22 +103,16 @@ int dhara_nand_read(const struct dhara_nand *n, dhara_page_t p,
                     size_t offset, size_t length,
                     uint8_t *data,
                     dhara_error_t *err) {
-    int ret = 0;
-    // printf("start READ page:%d, offset:%d, len:%d, buff:%p\n", p,offset,length,data);
+    (void)n;
     uint8_t eccBits = 0u;
-    ret = Mtd::readPhyPageEcc(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), offset, length, data, &eccBits);
+    int ret = Mtd::readPhyPageEcc(p + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock),
+                                  offset, length, data, &eccBits);
 
-    // printf("READ END\n");
-    /*
-    for(int i=0;i<64; i++){
-        printf("%02X ", data[i]);
-    }
-    printf("\n");*/
-    *err = DHARA_E_NONE;
+    dhara_set_error(err, DHARA_E_NONE);
     if (ret < 0) {
-        *err = DHARA_E_ECC;
+        dhara_set_error(err, DHARA_E_ECC);
         printf("READ ERR\n");
-        return ret;
+        return -1;
     }
     if (eccBits > Ftl::st.lastReadMaxEcc) {
         Ftl::st.lastReadMaxEcc = eccBits;
@@ -140,33 +123,12 @@ int dhara_nand_read(const struct dhara_nand *n, dhara_page_t p,
 int dhara_nand_copy(const struct dhara_nand *n,
                     dhara_page_t src, dhara_page_t dst,
                     dhara_error_t *err) {
-    int ret = 0;
-    // printf("COPY SRC %d dst %d\n",src,dst);
-    /*
-    ret = Mtd::copyPhyPage(src + (DATA_START_BLOCK *  Ftl::st.mtdinfo->PagesPerBlock),
-                          dst + (DATA_START_BLOCK *  Ftl::st.mtdinfo->PagesPerBlock));*/
-
-    uint8_t *CopyBuffer = (uint8_t *)pvPortMalloc(2048);
-
-    *err = DHARA_E_NONE;
-
-    ret = Mtd::readPhyPage(src + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), 0, Ftl::st.mtdinfo->PageSize_B, (uint8_t *)CopyBuffer);
-    if (ret < 0) {
-        *err = DHARA_E_ECC;
-        printf("COPY RD ERR\n");
-        vPortFree(CopyBuffer);
-        return -1;
-    }
-    ret = Mtd::writePhyPage(dst + (DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock), (uint8_t *)CopyBuffer);
-
-    if (ret) {
-        *err = DHARA_E_BAD_BLOCK;
-        printf("COPY WR ERR\n");
-    }
-
-    vPortFree(CopyBuffer);
-
-    return ret;
+    (void)n;
+    const uint32_t base = DATA_START_BLOCK * Ftl::st.mtdinfo->PagesPerBlock;
+    const int ret = Mtd::relocateFtlPage(base + src, base + dst, DATA_BLOCK);
+    dhara_set_error(err, ret == 0 ? DHARA_E_NONE
+                                  : (ret == -2 ? DHARA_E_BAD_BLOCK : DHARA_E_ECC));
+    return (ret == 0) ? 0 : -1;
 }
 
 //===================================================================================
