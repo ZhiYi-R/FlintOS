@@ -176,6 +176,7 @@ core_info = {
         "Core/services/SystemConfig.cpp",
         "Core/services/RemoteCalc.cpp",
         "Core/protocol/FlintHidOsService.cpp",
+        "Core/protocol/FlintHidFileService.cpp",
     ],
     "core_app_srcs": [
         "Core/apps/calc/CalcCatalog.cpp",

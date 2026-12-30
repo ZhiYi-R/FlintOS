@@ -1,7 +1,3 @@
-/**
- * @file Core/protocol/FlintHidOsService.cpp
- * @brief Shared Stage-3 OS FHID v1 command dispatcher implementation.
- */
 #include "protocol/FlintHidOsService.hpp"
 
 #include <string.h>
@@ -10,174 +6,229 @@
 
 namespace flint::protocol {
 
+namespace {
+
+using wire::Command;
+using wire::Status;
+
+}  // namespace
+
+FlintHidOsService::FlintHidOsService(const FhidOsPlatformOps &ops) noexcept
+    : m_ops(ops),
+      m_files(wire::FileServiceOps{ops.ctx, ops.file_read_enabled, ops.file_write_enabled}),
+      m_streams(m_files.stream_ops()) {}
+
 void FlintHidOsService::reset() noexcept {
-    m_asm.reset();
+    m_server.reset();
+    m_streams.reset();
+    m_files.reset();
+    if (m_calc_owned) {
+        flint::services::remote_calc::Response done{};
+        if (flint::services::remote_calc::take_done(done)) {
+            m_calc_draining = false;
+        } else {
+            flint::services::remote_calc::request_abort();
+            m_calc_draining = true;
+        }
+        m_calc_owned = false;
+    }
+    m_calc_canceled = false;
 }
 
-void FlintHidOsService::handle_report(const uint8_t raw[kFhidReportSize]) noexcept {
-    if (!m_ops.send_report) return;
-    FhidPacket pkt{};
-    if (!parse_packet(raw, pkt)) return;
-
-    // Allow control/abort commands immediately without clobbering multi-packet reassembly?
-    // Since requests are serialized per host session, check single-packet CalcAbort directly.
-    if (pkt.cmd == static_cast<uint8_t>(FhidCmd::CalcAbort) &&
-        (pkt.flags & (kFhidFlagFirst | kFhidFlagLast)) == (kFhidFlagFirst | kFhidFlagLast)) {
-        handle_calc_abort();
-        return;
-    }
-
-    if (!m_asm.feed(pkt)) return;
-    if (m_asm.overflow()) {
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, m_asm.cmd(), 0U, FhidStatus::BadArg);
-        m_asm.reset();
-        return;
-    }
-    dispatch_message(m_asm.cmd(), m_asm.data(), m_asm.length());
-    m_asm.reset();
-}
-
-void FlintHidOsService::dispatch_message(uint8_t cmd, const uint8_t *data, size_t len) noexcept {
-    switch (static_cast<FhidCmd>(cmd)) {
-    case FhidCmd::Ping:
-        handle_ping();
-        return;
-    case FhidCmd::GetInfo:
-        handle_get_info();
-        return;
-    case FhidCmd::CalcEval:
-        handle_calc_eval(data, len);
-        return;
-    case FhidCmd::CalcStatus:
-        handle_calc_status();
-        return;
-    case FhidCmd::CalcAbort:
-        handle_calc_abort();
-        return;
-    case FhidCmd::Reboot:
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Ok);
-        if (m_ops.reboot) m_ops.reboot(m_ops.ctx);
-        return;
-    case FhidCmd::RebootBootloader:
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Ok);
-        if (m_ops.reboot_bootloader) m_ops.reboot_bootloader(m_ops.ctx);
-        return;
-    case FhidCmd::PowerOff:
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Ok);
-        if (m_ops.power_off) m_ops.power_off(m_ops.ctx);
-        return;
-    default:
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Unsupported);
-        return;
+void FlintHidOsService::drain_reset_calc() noexcept {
+    if (!m_calc_draining) return;
+    flint::services::remote_calc::Response done{};
+    if (flint::services::remote_calc::take_done(done)) {
+        m_calc_draining = false;
     }
 }
 
-void FlintHidOsService::handle_ping() noexcept {
-    FhidDeviceInfo info{};
-    if (m_ops.fill_info) m_ops.fill_info(info, m_ops.ctx);
-
-    FhidPingResp resp{};
-    resp.status = static_cast<uint8_t>(FhidStatus::Ok);
-    resp.model_id = static_cast<uint8_t>(m_ops.model);
-    resp.stage = static_cast<uint8_t>(FhidStage::Os);
-    resp.proto_ver = kFhidProtoVer16;
-    resp.caps = info.caps;
-
-    FhidPacket pkt{};
-    init_packet(pkt, static_cast<uint8_t>(static_cast<uint8_t>(FhidCmd::Ping) | kFhidRespBit),
-                0U, kFhidFlagFirst | kFhidFlagLast, &resp, sizeof(resp));
-    (void)m_ops.send_report(reinterpret_cast<const uint8_t *>(&pkt), m_ops.ctx);
+void FlintHidOsService::handle_report(const uint8_t *raw, size_t size) noexcept {
+    drain_reset_calc();
+    if (m_ops.send_report == nullptr) return;
+    m_server.receive(raw, size, send_thunk, dispatch_thunk, this);
 }
 
-void FlintHidOsService::handle_get_info() noexcept {
-    FhidDeviceInfo info{};
-    info.proto_ver = kFhidProtoVer16;
+bool FlintHidOsService::send_thunk(const uint8_t report[kFhidReportSize], void *ctx) noexcept {
+    auto *self = static_cast<FlintHidOsService *>(ctx);
+    return self->m_ops.send_report != nullptr && self->m_ops.send_report(report, self->m_ops.ctx);
+}
+
+void FlintHidOsService::dispatch_thunk(const wire::Request &req, void *ctx) noexcept {
+    auto *self = static_cast<FlintHidOsService *>(ctx);
+    self->dispatch_message(req, send_thunk, self);
+}
+
+void FlintHidOsService::fill_info(FhidDeviceInfo &info) noexcept {
+    memset(&info, 0, sizeof(info));
+    info.proto_ver = wire::kProtocolVersion;
     info.model_id = static_cast<uint8_t>(m_ops.model);
     info.stage = static_cast<uint8_t>(FhidStage::Os);
-    if (m_ops.fill_info) m_ops.fill_info(info, m_ops.ctx);
-    (void)send_message_resp(m_ops.send_report, m_ops.ctx,
-                            static_cast<uint8_t>(FhidCmd::GetInfo),
-                            FhidStatus::Ok, &info, sizeof(info));
+    if (m_ops.fill_info != nullptr) m_ops.fill_info(info, m_ops.ctx);
+    info.proto_ver = wire::kProtocolVersion;
+    info.model_id = static_cast<uint8_t>(m_ops.model);
+    info.stage = static_cast<uint8_t>(FhidStage::Os);
 }
 
-void FlintHidOsService::handle_calc_status() noexcept {
-    FhidCalcStatusResp resp{};
-    resp.status = static_cast<uint8_t>(FhidStatus::Ok);
-    resp.busy = flint::services::remote_calc::is_busy() ? 1U : 0U;
-    resp.calc_active = flint::services::remote_calc::is_calc_active() ? 1U : 0U;
-    FhidPacket pkt{};
-    init_packet(pkt, static_cast<uint8_t>(static_cast<uint8_t>(FhidCmd::CalcStatus) | kFhidRespBit),
-                0U, kFhidFlagFirst | kFhidFlagLast, &resp, sizeof(resp));
-    (void)m_ops.send_report(reinterpret_cast<const uint8_t *>(&pkt), m_ops.ctx);
-}
+void FlintHidOsService::dispatch_message(const wire::Request &req, wire::Send send, void *send_ctx) noexcept {
+    drain_reset_calc();
+    if (m_streams.dispatch(req, send, send_ctx)) return;
+    if (m_files.dispatch(req, send, send_ctx, m_streams.active())) return;
 
-void FlintHidOsService::handle_calc_abort() noexcept {
-    flint::services::remote_calc::request_abort();
-    (void)send_status_resp(m_ops.send_report, m_ops.ctx,
-                           static_cast<uint8_t>(FhidCmd::CalcAbort), 0U, FhidStatus::Ok);
-}
-
-void FlintHidOsService::handle_calc_eval(const uint8_t *data, size_t len) noexcept {
-    const uint8_t cmd = static_cast<uint8_t>(FhidCmd::CalcEval);
-    if (!data || len < sizeof(FhidCalcEvalReqHdr)) {
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::BadArg);
-        return;
-    }
-
-    FhidCalcEvalReqHdr hdr{};
-    memcpy(&hdr, data, sizeof(hdr));
-    if (hdr.expr_len == 0U || hdr.expr_len >= CALC_EXPR_MAX ||
-        sizeof(hdr) + hdr.expr_len > len) {
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::BadArg);
-        return;
-    }
-
-    flint::services::remote_calc::Request req{};
-    req.approx = (hdr.flags & kCalcFlagApprox) != 0U;
-    req.has_deg_override = (hdr.flags & kCalcFlagHasDegOverride) != 0U;
-    req.deg_override = (hdr.flags & kCalcFlagDegValue) != 0U;
-    memcpy(req.expr, data + sizeof(hdr), hdr.expr_len);
-    req.expr[hdr.expr_len] = '\0';
-
-    if (!flint::services::remote_calc::submit(req)) {
-        (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Busy);
-        return;
-    }
-
-    const uint32_t timeout_ms = m_ops.calc_timeout_ms ? m_ops.calc_timeout_ms(m_ops.ctx) : 60000U;
-    uint32_t waited_ms = 0U;
-    flint::services::remote_calc::Response r{};
-    while (!flint::services::remote_calc::take_done(r)) {
-        if (m_ops.is_connected && !m_ops.is_connected(m_ops.ctx)) {
-            flint::services::remote_calc::request_abort();
+    switch (req.command) {
+    case Command::Hello: {
+        if (req.size != 0U) {
+            (void)wire::respond(send, send_ctx, req, Status::BadArg);
             return;
         }
-        if (waited_ms >= timeout_ms) {
-            flint::services::remote_calc::request_abort();
-            (void)send_status_resp(m_ops.send_report, m_ops.ctx, cmd, 0U, FhidStatus::Timeout);
+        FhidDeviceInfo info{};
+        fill_info(info);
+        (void)wire::send_hello(send, send_ctx, req, info);
+        return;
+    }
+    case Command::Info: {
+        if (req.size != 0U) {
+            (void)wire::respond(send, send_ctx, req, Status::BadArg);
             return;
         }
-        if (m_ops.poll_and_sleep) m_ops.poll_and_sleep(10U, m_ops.ctx);
-        waited_ms += 10U;
+        FhidDeviceInfo info{};
+        fill_info(info);
+        (void)wire::respond(send, send_ctx, req, Status::Ok, &info, sizeof(info));
+        return;
+    }
+    case Command::Power:
+        handle_power(req, send, send_ctx);
+        return;
+    case Command::CalcStart:
+        handle_calc_start(req, send, send_ctx);
+        return;
+    case Command::CalcPoll:
+        handle_calc_poll(req, send, send_ctx);
+        return;
+    case Command::CalcCancel:
+        handle_calc_cancel(req, send, send_ctx);
+        return;
+    default:
+        (void)wire::respond(send, send_ctx, req, Status::Unsupported);
+        return;
+    }
+}
+
+void FlintHidOsService::handle_power(const wire::Request &req, wire::Send send, void *send_ctx) noexcept {
+    if (m_streams.active()) {
+        (void)wire::respond(send, send_ctx, req, Status::Busy);
+        return;
+    }
+    if (req.size != 1U) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
+    }
+    const auto action = static_cast<wire::PowerAction>(req.data[0]);
+    void (*callback)(void *) = nullptr;
+    switch (action) {
+    case wire::PowerAction::Reboot: callback = m_ops.reboot; break;
+    case wire::PowerAction::Bootloader: callback = m_ops.reboot_bootloader; break;
+    case wire::PowerAction::Off: callback = m_ops.power_off; break;
+    default: break;
+    }
+    if (req.data[0] < static_cast<uint8_t>(wire::PowerAction::Reboot) ||
+        req.data[0] > static_cast<uint8_t>(wire::PowerAction::Off)) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
+    }
+    if (callback == nullptr) {
+        (void)wire::respond(send, send_ctx, req, Status::Unsupported);
+        return;
+    }
+    if (wire::respond(send, send_ctx, req, Status::Ok)) {
+        callback(m_ops.ctx);
+    }
+}
+
+void FlintHidOsService::handle_calc_start(const wire::Request &req, wire::Send send, void *send_ctx) noexcept {
+    namespace rc = flint::services::remote_calc;
+    if (req.size < 4U) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
+    }
+    const uint8_t flags = req.data[0];
+    const uint16_t len = wire::load16(req.data + 2);
+    if (req.data[1] != 0U || len == 0U || len >= CALC_EXPR_MAX || req.size != 4U + len ||
+        (flags & ~(kCalcFlagApprox | kCalcFlagHasDegOverride | kCalcFlagDegValue | kCalcFlagSyncHistory)) != 0U ||
+        memchr(req.data + 4U, 0, len) != nullptr) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
     }
 
-    const size_t out_len = strnlen(r.output, CALC_OUT_MAX - 1U);
-    const size_t alt_len = strnlen(r.alternate, CALC_OUT_MAX - 1U);
+    rc::Request calc{};
+    calc.approx = (flags & kCalcFlagApprox) != 0U;
+    calc.has_deg_override = (flags & kCalcFlagHasDegOverride) != 0U;
+    calc.deg_override = (flags & kCalcFlagDegValue) != 0U;
+    memcpy(calc.expr, req.data + 4U, len);
+    calc.expr[len] = '\0';
 
-    FhidCalcEvalRespHdr rhdr{};
-    rhdr.calc_status = static_cast<uint8_t>(r.calc_status);
-    rhdr.is_approx = r.is_approx ? 1U : 0U;
-    rhdr.out_len = static_cast<uint16_t>(out_len);
-    rhdr.alt_len = static_cast<uint16_t>(alt_len);
-    rhdr.elapsed_ms = r.elapsed_ms;
+    if (m_calc_owned && m_calc_canceled) {
+        rc::Response stale{};
+        if (rc::take_done(stale)) {
+            m_calc_owned = false;
+            m_calc_canceled = false;
+        }
+    }
 
-    uint8_t body[sizeof(FhidCalcEvalRespHdr) + (CALC_OUT_MAX - 1U) * 2U]{};
-    memcpy(body, &rhdr, sizeof(rhdr));
-    if (out_len > 0U) memcpy(body + sizeof(rhdr), r.output, out_len);
-    if (alt_len > 0U) memcpy(body + sizeof(rhdr) + out_len, r.alternate, alt_len);
+    if (!rc::submit(calc)) {
+        (void)wire::respond(send, send_ctx, req, Status::Busy);
+        return;
+    }
+    m_calc_owned = true;
+    m_calc_canceled = false;
+    (void)wire::respond(send, send_ctx, req, Status::Ok);
+}
 
-    (void)send_message_resp(m_ops.send_report, m_ops.ctx, cmd, FhidStatus::Ok,
-                            body, sizeof(rhdr) + out_len + alt_len);
+void FlintHidOsService::handle_calc_poll(const wire::Request &req, wire::Send send, void *send_ctx) noexcept {
+    namespace rc = flint::services::remote_calc;
+    if (req.size != 0U) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
+    }
+    if (!m_calc_owned) {
+        (void)wire::respond(send, send_ctx, req, Status::NotFound);
+        return;
+    }
+
+    rc::Response result{};
+    if (!rc::take_done(result)) {
+        (void)wire::respond(send, send_ctx, req, Status::Busy);
+        return;
+    }
+    m_calc_owned = false;
+    m_calc_canceled = false;
+
+    const size_t out_len = strnlen(result.output, CALC_OUT_MAX - 1U);
+    const size_t alt_len = strnlen(result.alternate, CALC_OUT_MAX - 1U);
+    FhidCalcEvalRespHdr hdr{};
+    hdr.calc_status = static_cast<uint8_t>(result.calc_status);
+    hdr.is_approx = result.is_approx ? 1U : 0U;
+    hdr.out_len = static_cast<uint16_t>(out_len);
+    hdr.alt_len = static_cast<uint16_t>(alt_len);
+    hdr.elapsed_ms = result.elapsed_ms;
+
+    memcpy(m_calc_body, &hdr, sizeof(hdr));
+    if (out_len > 0U) memcpy(m_calc_body + sizeof(hdr), result.output, out_len);
+    if (alt_len > 0U) memcpy(m_calc_body + sizeof(hdr) + out_len, result.alternate, alt_len);
+    (void)wire::respond(send, send_ctx, req, Status::Ok,
+                        m_calc_body, sizeof(hdr) + out_len + alt_len);
+}
+
+void FlintHidOsService::handle_calc_cancel(const wire::Request &req, wire::Send send, void *send_ctx) noexcept {
+    if (req.size != 0U) {
+        (void)wire::respond(send, send_ctx, req, Status::BadArg);
+        return;
+    }
+    if (m_calc_owned) {
+        m_calc_canceled = true;
+        flint::services::remote_calc::request_abort();
+    }
+    (void)wire::respond(send, send_ctx, req, Status::Ok);
 }
 
 }  // namespace flint::protocol

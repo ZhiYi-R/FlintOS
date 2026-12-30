@@ -1,9 +1,6 @@
 /**
  * @file Core/protocol/FlintHidProtocol.hpp
- * @brief Unified FlintOS HID wire protocol (FHID v1) — freestanding, header-only.
- *
- * Shared across HP Prime Rev.C Stage-2 Loader, Stage-3 FlintOS, HP 39GII composite
- * HID bridge/OS service, and host tests. Zero RTOS/HAL/heap dependencies.
+ * @brief Shared FHID device identity, capability flags, calc response header, CRC32, and HID report descriptor.
  */
 #pragma once
 
@@ -16,26 +13,12 @@ namespace flint::protocol {
 // ---------------------------------------------------------------------------
 // USB Identifiers & HID Report Descriptor
 // ---------------------------------------------------------------------------
-inline constexpr uint16_t kUsbVid                  = 0xCAFEU;
-inline constexpr uint16_t kUsbPidPrimeOsHid        = 0x4004U;  // Pure HID (Stage-3 OS)
-inline constexpr uint16_t kUsbPidPrimeBootloaderHid = 0x4005U; // Pure HID (Stage-2 Loader)
-inline constexpr uint16_t kUsbPidHp39giiComposite  = 0x4007U;  // CDC + MSC + HID
+inline constexpr uint16_t kUsbVid                   = 0xCAFEU;
+inline constexpr uint16_t kUsbPidPrimeOsHid         = 0x4009U;  // Pure HID (Stage-3 OS, FHID v2)
+inline constexpr uint16_t kUsbPidPrimeBootloaderHid = 0x400AU;  // Pure HID (Stage-2 Loader, FHID v2)
+inline constexpr uint16_t kUsbPidHp39giiHid         = 0x4008U;  // Pure HID (HP 39GII loader+OS bridge, FHID v2)
 
-inline constexpr size_t kFhidReportSize  = 64U;
-inline constexpr size_t kFhidHeaderSize  = 8U;
-inline constexpr size_t kFhidMaxPayload  = kFhidReportSize - kFhidHeaderSize;  // 56 bytes
-inline constexpr size_t kFhidOtaDataMax  = kFhidMaxPayload - 4U;               // 52 bytes
-inline constexpr uint32_t kFhidOtaWindowPackets = 64U;                         // 3328 B / ACK
-
-inline constexpr uint8_t kFhidMagic0 = 'F';
-inline constexpr uint8_t kFhidMagic1 = 'H';
-inline constexpr uint8_t kFhidVersion = 1U;
-inline constexpr uint16_t kFhidProtoVer16 = 0x0100U;
-inline constexpr uint8_t kFhidRespBit = 0x80U;
-
-inline constexpr uint8_t kFhidFlagFirst = 0x01U;
-inline constexpr uint8_t kFhidFlagLast  = 0x02U;
-inline constexpr uint8_t kFhidFlagError = 0x04U;
+inline constexpr size_t kFhidReportSize = 64U;
 
 inline constexpr uint32_t kStayInBlMagic  = 0x464C424CUL;  // "FLBL"
 inline constexpr uint32_t kFormatFatMagic = 0x464D5431UL;  // "FMT1"
@@ -57,37 +40,8 @@ inline constexpr uint8_t kHidReportDescriptor[25] = {
 };
 
 // ---------------------------------------------------------------------------
-// Opcodes, Status Codes, Models, Stages, Capabilities
+// Models, Stages, Capabilities, Calculation Flags
 // ---------------------------------------------------------------------------
-enum class FhidCmd : uint8_t {
-    Ping             = 0x01U,
-    GetInfo          = 0x02U,
-    CalcEval         = 0x10U,
-    CalcStatus       = 0x11U,
-    CalcAbort        = 0x12U,
-    OtaBegin         = 0x20U,
-    OtaData          = 0x21U,
-    OtaCommit        = 0x22U,
-    NandRead         = 0x23U,
-    FormatFat        = 0x24U,
-    NandSelfTest     = 0x25U,
-    Reboot           = 0x30U,
-    PowerOff         = 0x31U,
-    RebootBootloader = 0x32U,
-};
-
-enum class FhidStatus : uint8_t {
-    Ok          = 0U,
-    BadCmd      = 1U,
-    BadArg      = 2U,
-    Busy        = 3U,
-    Timeout     = 4U,
-    CrcErr      = 5U,
-    IoErr       = 6U,
-    Unsupported = 7U,
-    PreambleErr = 8U,
-};
-
 enum class FhidModel : uint8_t {
     Unknown     = 0U,
     Hp39gii     = 1U,
@@ -117,17 +71,6 @@ enum FhidCaps : uint32_t {
     kCapUsbHighSpeed     = 1UL << 14,
 };
 
-enum FhidOtaTarget : uint8_t {
-    kOtaTargetRamBoot = 0U,
-    kOtaTargetFlashOs = 1U,
-};
-
-enum FhidOtaCommitAction : uint8_t {
-    kOtaCommitBootRam      = 0U,
-    kOtaCommitFlashStay    = 1U,
-    kOtaCommitFlashAndBoot = 2U,
-};
-
 enum FhidCalcFlags : uint8_t {
     kCalcFlagApprox         = 1U << 0,
     kCalcFlagHasDegOverride = 1U << 1,
@@ -136,19 +79,8 @@ enum FhidCalcFlags : uint8_t {
 };
 
 // ---------------------------------------------------------------------------
-// Wire Structures (all little-endian)
+// Shared Data Structures (all little-endian on the supported targets)
 // ---------------------------------------------------------------------------
-struct FhidPacket {
-    uint8_t magic[2];
-    uint8_t version;
-    uint8_t cmd;
-    uint8_t seq;
-    uint8_t flags;
-    uint16_t payload_len;
-    uint8_t payload[kFhidMaxPayload];
-};
-static_assert(sizeof(FhidPacket) == kFhidReportSize, "FhidPacket must be 64 bytes");
-
 struct FhidDeviceInfo {
     uint16_t proto_ver;
     uint8_t model_id;
@@ -175,24 +107,6 @@ struct FhidDeviceInfo {
 };
 static_assert(sizeof(FhidDeviceInfo) == 128U, "FhidDeviceInfo must be 128 bytes");
 
-struct FhidPingResp {
-    uint8_t status;
-    uint8_t model_id;
-    uint8_t stage;
-    uint8_t reserved;
-    uint16_t proto_ver;
-    uint16_t reserved2;
-    uint32_t caps;
-};
-static_assert(sizeof(FhidPingResp) == 12U, "FhidPingResp must be 12 bytes");
-
-struct FhidCalcEvalReqHdr {
-    uint8_t flags;
-    uint8_t reserved;
-    uint16_t expr_len;
-};
-static_assert(sizeof(FhidCalcEvalReqHdr) == 4U, "FhidCalcEvalReqHdr must be 4 bytes");
-
 struct FhidCalcEvalRespHdr {
     uint8_t calc_status;
     uint8_t is_approx;
@@ -202,64 +116,6 @@ struct FhidCalcEvalRespHdr {
     uint32_t elapsed_ms;
 };
 static_assert(sizeof(FhidCalcEvalRespHdr) == 12U, "FhidCalcEvalRespHdr must be 12 bytes");
-
-struct FhidCalcStatusResp {
-    uint8_t status;
-    uint8_t busy;
-    uint8_t calc_active;
-    uint8_t reserved;
-};
-static_assert(sizeof(FhidCalcStatusResp) == 4U, "FhidCalcStatusResp must be 4 bytes");
-
-struct FhidOtaBeginReq {
-    uint8_t target;
-    uint8_t reserved[3];
-    uint32_t load_addr;
-    uint32_t total_size;
-    uint32_t expected_crc32;
-};
-static_assert(sizeof(FhidOtaBeginReq) == 16U, "FhidOtaBeginReq must be 16 bytes");
-
-struct FhidOtaAckResp {
-    uint8_t status;
-    uint8_t reserved[3];
-    uint32_t next_offset;
-    uint32_t running_crc32;
-};
-static_assert(sizeof(FhidOtaAckResp) == 12U, "FhidOtaAckResp must be 12 bytes");
-
-struct FhidOtaCommitReq {
-    uint8_t action;
-    uint8_t reserved[3];
-    uint32_t entry_override;
-    uint32_t expected_crc32;
-};
-static_assert(sizeof(FhidOtaCommitReq) == 12U, "FhidOtaCommitReq must be 12 bytes");
-
-struct FhidOtaCommitResp {
-    uint8_t status;
-    uint8_t reserved[3];
-    uint32_t value0;
-    uint32_t value1;
-};
-static_assert(sizeof(FhidOtaCommitResp) == 12U, "FhidOtaCommitResp must be 12 bytes");
-
-struct FhidNandReadReq {
-    uint32_t vaddr;
-    uint32_t len;
-};
-static_assert(sizeof(FhidNandReadReq) == 8U, "FhidNandReadReq must be 8 bytes");
-
-struct FhidNandReadRespHdr {
-    uint32_t crc32;
-    uint32_t len;
-};
-static_assert(sizeof(FhidNandReadRespHdr) == 8U, "FhidNandReadRespHdr must be 8 bytes");
-
-struct FhidFormatFatReq {
-    uint32_t magic;
-};
-static_assert(sizeof(FhidFormatFatReq) == 4U, "FhidFormatFatReq must be 4 bytes");
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -289,137 +145,5 @@ inline void copy_cstr(char *dst, size_t cap, const char *src) noexcept {
     }
     dst[i] = '\0';
 }
-
-inline bool parse_packet(const uint8_t raw[kFhidReportSize], FhidPacket &out) noexcept {
-    if (!raw) return false;
-    memcpy(&out, raw, kFhidReportSize);
-    if (out.magic[0] != kFhidMagic0 || out.magic[1] != kFhidMagic1) return false;
-    if (out.version != kFhidVersion) return false;
-    if (out.payload_len > kFhidMaxPayload) return false;
-    return true;
-}
-
-inline void init_packet(FhidPacket &pkt, uint8_t cmd, uint8_t seq, uint8_t flags,
-                        const void *data, uint16_t len) noexcept {
-    memset(&pkt, 0, sizeof(pkt));
-    pkt.magic[0] = kFhidMagic0;
-    pkt.magic[1] = kFhidMagic1;
-    pkt.version = kFhidVersion;
-    pkt.cmd = cmd;
-    pkt.seq = seq;
-    pkt.flags = flags;
-    if (len > kFhidMaxPayload) len = static_cast<uint16_t>(kFhidMaxPayload);
-    pkt.payload_len = len;
-    if (data && len > 0U) {
-        memcpy(pkt.payload, data, len);
-    }
-}
-
-using SendReportFn = bool (*)(const uint8_t report[kFhidReportSize], void *ctx);
-
-inline bool send_status_resp(SendReportFn send, void *ctx, uint8_t cmd, uint8_t seq,
-                             FhidStatus st, uint32_t v0 = 0U, uint32_t v1 = 0U) noexcept {
-    uint8_t buf[9]{};
-    buf[0] = static_cast<uint8_t>(st);
-    memcpy(buf + 1, &v0, 4);
-    memcpy(buf + 5, &v1, 4);
-    FhidPacket pkt{};
-    const uint8_t flags = static_cast<uint8_t>(
-        kFhidFlagFirst | kFhidFlagLast | (st != FhidStatus::Ok ? kFhidFlagError : 0U));
-    init_packet(pkt, static_cast<uint8_t>(cmd | kFhidRespBit), seq, flags, buf, sizeof(buf));
-    return send(reinterpret_cast<const uint8_t *>(&pkt), ctx);
-}
-
-inline bool send_message_resp(SendReportFn send, void *ctx, uint8_t cmd, FhidStatus st,
-                              const void *body, size_t body_len) noexcept {
-    const size_t total = 1U + body_len;
-    const auto *bptr = static_cast<const uint8_t *>(body);
-    size_t off = 0U;
-    uint8_t seq = 0U;
-    bool first = true;
-
-    do {
-        uint8_t chunk[kFhidMaxPayload]{};
-        size_t pos = 0U;
-        if (first) {
-            chunk[0] = static_cast<uint8_t>(st);
-            pos = 1U;
-        }
-        const size_t avail = kFhidMaxPayload - pos;
-        const size_t rem = (body_len > off) ? (body_len - off) : 0U;
-        const size_t take = (rem < avail) ? rem : avail;
-        if (bptr && take > 0U) {
-            memcpy(chunk + pos, bptr + off, take);
-            off += take;
-            pos += take;
-        }
-        const bool last = (off >= body_len);
-        uint8_t flags = 0U;
-        if (first) flags |= kFhidFlagFirst;
-        if (last) flags |= kFhidFlagLast;
-        if (st != FhidStatus::Ok) flags |= kFhidFlagError;
-
-        FhidPacket pkt{};
-        init_packet(pkt, static_cast<uint8_t>(cmd | kFhidRespBit), seq++, flags,
-                    chunk, static_cast<uint16_t>(pos));
-        if (!send(reinterpret_cast<const uint8_t *>(&pkt), ctx)) return false;
-        first = false;
-    } while (off < body_len || (total == 1U && first));
-    return true;
-}
-
-template <size_t Cap>
-class FhidMsgAssembler {
-public:
-    void reset() noexcept {
-        m_active = false;
-        m_cmd = 0U;
-        m_next_seq = 0U;
-        m_len = 0U;
-        m_overflow = false;
-    }
-
-    // Returns true when a complete message is ready in data()/length()/cmd().
-    bool feed(const FhidPacket &pkt) noexcept {
-        if ((pkt.flags & kFhidFlagFirst) != 0U) {
-            m_active = true;
-            m_cmd = pkt.cmd;
-            m_next_seq = static_cast<uint8_t>(pkt.seq + 1U);
-            m_len = 0U;
-            m_overflow = false;
-        } else if (!m_active || pkt.cmd != m_cmd || pkt.seq != m_next_seq) {
-            reset();
-            return false;
-        } else {
-            m_next_seq = static_cast<uint8_t>(m_next_seq + 1U);
-        }
-
-        if (m_len + pkt.payload_len > Cap) {
-            m_overflow = true;
-        } else if (pkt.payload_len > 0U) {
-            memcpy(m_buf + m_len, pkt.payload, pkt.payload_len);
-            m_len += pkt.payload_len;
-        }
-
-        if ((pkt.flags & kFhidFlagLast) != 0U) {
-            m_active = false;
-            return true;
-        }
-        return false;
-    }
-
-    uint8_t cmd() const noexcept { return m_cmd; }
-    const uint8_t *data() const noexcept { return m_buf; }
-    size_t length() const noexcept { return m_len; }
-    bool overflow() const noexcept { return m_overflow; }
-
-private:
-    bool m_active = false;
-    bool m_overflow = false;
-    uint8_t m_cmd = 0U;
-    uint8_t m_next_seq = 0U;
-    size_t m_len = 0U;
-    uint8_t m_buf[Cap]{};
-};
 
 }  // namespace flint::protocol
