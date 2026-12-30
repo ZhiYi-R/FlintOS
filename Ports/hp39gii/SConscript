@@ -247,6 +247,7 @@ sys_link_env.Append(
         "-mthumb-interwork",
         f"-Wl,-T,{sys_ld_script.abspath}",
         "-Wl,--gc-sections",
+        "-Wl,--use-blx",
         "-Wl,--stub-group-size=65536",
         f"-Wl,-Map={sys_map.abspath}",
         "-Wl,-u,_printf_float",

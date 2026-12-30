@@ -166,6 +166,25 @@ test_flint_hid = build_host_test(
     [Dir("#/Tests/host/system_pal"), Dir("#/Ports/host")] + list(core_info["cpppath"]),
 )
 
+_codecs_env = test_base.Clone()
+_codecs_env.Replace(
+    CPPPATH=[
+        Dir("#/Ports/hp39gii/bootloader/drivers/display"),
+        Dir("#/Ports/hp39gii/bootloader/Vm"),
+        Dir("#/External/minilzo"),
+    ]
+)
+_codecs_env.Append(CPPDEFINES=["D_BITS=10"])
+_codecs_objs = compile_objs(
+    _codecs_env,
+    ["Tests/host/test_bootloader_codecs.cpp", "External/minilzo/minilzo.c"],
+    f"{TEST_OBJ}/test_bootloader_codecs",
+)
+test_bootloader_codecs = _codecs_env.Program(
+    target=f"#/{TEST_OUT}/test_bootloader_codecs",
+    source=_codecs_objs,
+)[0]
+
 all_test_bins = [
     test_flash_range,
     test_systemfs,
@@ -179,6 +198,7 @@ all_test_bins = [
     test_surface_state,
     test_calc_state,
     test_flint_hid,
+    test_bootloader_codecs,
 ]
 
 

@@ -757,18 +757,39 @@ static void test_power_and_standby() {
 }
 
 static void test_ui_clock() {
-    UiClock clk;
-    auto r = clk.sample(UINT32_MAX - 2000u, 86399u);
-    assert(!r.session && r.seconds == 86399u);
-    // RTC frozen >3.5 s -> session fallback advances from the last anchor.
-    r = clk.sample(1599u, 86399u);
-    assert(r.session && r.seconds == 2u);
-    clk.set_session(1599u, 3600u);
-    r = clk.sample(2599u, UINT32_MAX);
-    assert(r.session && r.seconds == 3601u);
-    // A fresh valid RTC read re-locks the display clock immediately.
-    r = clk.sample(2699u, 42u);
-    assert(!r.session && r.seconds == 42u);
+    // 1. Frozen from boot: a single unchanging boot sample cannot establish wall
+    //    time, so after 3.5 s the clock falls back to monotonic session uptime.
+    {
+        UiClock clk;
+        auto r = clk.sample(UINT32_MAX - 2000u, 86399u);
+        assert(!r.session && r.seconds == 86399u);
+        r = clk.sample(1599u, 86399u);
+        assert(r.session && r.seconds == 1u);
+        r = clk.sample(2599u, 86399u);
+        assert(r.session && r.seconds == 2u);
+        clk.set_session(2599u, 3600u);
+        r = clk.sample(3599u, UINT32_MAX);
+        assert(r.session && r.seconds == 3601u);
+        // A fresh valid RTC read re-locks the display clock immediately.
+        r = clk.sample(3699u, 42u);
+        assert(!r.session && r.seconds == 42u);
+    }
+
+    // 2. Working-then-stalled RTC: once the RTC has advanced at least once,
+    //    a later stall continues smoothly from the last valid wall-clock anchor.
+    {
+        UiClock clk;
+        auto r = clk.sample(1000u, 86398u);
+        assert(!r.session && r.seconds == 86398u);
+        r = clk.sample(2000u, 86399u);
+        assert(!r.session && r.seconds == 86399u);
+        r = clk.sample(5600u, 86399u);
+        assert(r.session && r.seconds == 2u);
+        r = clk.sample(6600u, 86399u);
+        assert(r.session && r.seconds == 3u);
+        r = clk.sample(7000u, 10u);
+        assert(!r.session && r.seconds == 10u);
+    }
 }
 
 int main() {
