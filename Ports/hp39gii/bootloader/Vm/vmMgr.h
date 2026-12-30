@@ -34,6 +34,7 @@
 #define    FSR_ZRAM_OOM                 6
 #define    FSR_SWAP_NOTENABLE           7
 #define    FSR_FTL_IO                   8
+#define    FSR_ZRAM_CORRUPT             9
 #define    FSR_UNKNOWN                  0xF
 
 typedef struct pageFaultInfo_t

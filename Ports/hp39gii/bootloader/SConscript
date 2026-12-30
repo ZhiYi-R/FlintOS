@@ -106,11 +106,11 @@ lib_display = make_boot_lib("display", glob_sources("Ports/hp39gii/bootloader/dr
 lib_input = make_boot_lib("input", glob_sources("Ports/hp39gii/bootloader/drivers/input", (".cpp",)), cxx20=True)
 lib_timer = make_boot_lib("timer", glob_sources("Ports/hp39gii/bootloader/drivers/timer", (".cpp",)), cxx20=True)
 
-# VM Manager, MMU (ARM), TLSF, MiniLZO (-O3)
+# VM Manager, MMU (ARM -Os), TLSF, MiniLZO (-O2)
 lib_vmmgr = make_boot_lib("vmmgr", ["Ports/hp39gii/bootloader/Vm/mapList.cpp", "Ports/hp39gii/bootloader/Vm/vmMgr.cpp"], extra_cc=["-DTLSF_USED_SIZE_SUPPORT=1"], cxx20=True)
-lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Ports/hp39gii/bootloader/Vm/mmu.cpp"], mode_flag="-marm", cxx20=True)
+lib_vmmgr_mmu = make_boot_lib("vmmgr_mmu", ["Ports/hp39gii/bootloader/Vm/mmu.cpp"], mode_flag="-marm", opt="-Os", cxx20=True)
 lib_tlsf = make_boot_lib("tlsf", ["External/tlsf/tlsf.c"], extra_cc=["-DNDEBUG", "-DTLSF_USED_SIZE_SUPPORT=1"])
-lib_minilzo = make_boot_lib("minilzo", ["External/minilzo/minilzo.c"], opt="-O3", extra_cc=["-DD_BITS=10"])
+lib_minilzo = make_boot_lib("minilzo", ["External/minilzo/minilzo.c"], opt="-O2", extra_cc=["-DD_BITS=10"])
 
 # Top-level OSLoader objects (ARM -Os)
 rom_env = boot_base.Clone()
@@ -178,6 +178,7 @@ rom_env.Append(
         "-nostartfiles",
         f"-T{ldr_script.abspath}",
         "-Wl,--gc-sections",
+        "-Wl,--use-blx",
     ],
     LIBS=["c_nano"],
 )

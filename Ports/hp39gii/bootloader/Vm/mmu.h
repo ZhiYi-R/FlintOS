@@ -51,6 +51,7 @@ void mmu_map_page_pair(
     );
 
 void mmu_unmap_page_pair(uint32_t vaddr);
+void mmu_unmap_all_vm(void);
 
 void mmu_clean_invalidated_cache_index(uint32_t index);
 void mmu_clean_invalidated_dcache(uint32_t buffer, uint32_t size);

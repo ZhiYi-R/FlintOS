@@ -45,12 +45,12 @@ struct MPTE_Table_t
 
 #if USE_HARDWARE_DFLPT
     DMA_BSS_ATTR alignas(4096) uint32_t L2PTE_BLOCK[TOTAL_VM_SEG * 1024];
-    uint32_t *L2PTE = L2PTE_BLOCK;
     struct MPTE_Table_t MPTE_Table[MAX_SEG_SUPPORTED];
+    #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE_BLOCK[(x) * 1024]))
 #else
     uint32_t L2PTE[TOTAL_VM_SEG * 1024   + (sizeof(struct MPTE_Table_t) * MAX_SEG_SUPPORTED) / 4  ]  __attribute__((aligned(4096)));
-#endif
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE[(x) * 1024]))
+#endif
 #else
     uint32_t L2PTE[TOTAL_VM_SEG * 256]  __attribute__((aligned(1024)));
     #define SEGn_L2TAB_BASE(x)    ((uint32_t)(&L2PTE[(x) * 256]))
@@ -64,6 +64,29 @@ static DMA_BSS_ATTR alignas(1024) uint32_t Seg0_L2PTE[256];
 
 #define CACHE_LINE_SIZE     32
 
+#define MMU_ALIGNED_1K_2K(op) do { \
+    if ((size == 1024u || size == 2048u) && ((buffer & 1023u) == 0u)) { \
+        uint32_t p = buffer; \
+        const uint32_t end = buffer + size; \
+        __asm__ volatile( \
+            "1:\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            op "\n\t" "add %[p], %[p], #32\n\t" \
+            "cmp %[p], %[end]\n\t" \
+            "bne 1b" \
+            : [p] "+&r"(p) \
+            : [end] "r"(end) \
+            : "cc", "memory"); \
+        return; \
+    } \
+} while (0)
+
 void mmu_clean_invalidated_cache_index(uint32_t index)
 {
     __asm volatile ("mcr p15, 0, %0, c7, c14, 2" :: "r"(index) : "memory");
@@ -71,23 +94,39 @@ void mmu_clean_invalidated_cache_index(uint32_t index)
 
 void mmu_clean_invalidated_dcache(uint32_t buffer, uint32_t size)
 {
-    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    if (size == 0u) {
+        return;
+    }
+    MMU_ALIGNED_1K_2K("mcr p15, 0, %[p], c7, c14, 1");
 
-    while (ptr < buffer + size)
-    {
-        __asm volatile ( "MCR p15, 0, %0, c7, c14, 1" :: "r"(ptr) : "memory");
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1u);
+    const uint32_t last = ((size - 1u) > (0xFFFFFFFFu - buffer)) ? 0xFFFFFFFFu : (buffer + (size - 1u));
+    const uint32_t last_line = last & ~(CACHE_LINE_SIZE - 1u);
+
+    for (;;) {
+        __asm volatile ("mcr p15, 0, %0, c7, c14, 1" :: "r"(ptr) : "memory");
+        if (ptr == last_line) {
+            break;
+        }
         ptr += CACHE_LINE_SIZE;
     }
 }
 
-
 void mmu_clean_dcache(uint32_t buffer, uint32_t size)
 {
-    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    if (size == 0u) {
+        return;
+    }
 
-    while (ptr < buffer + size)
-    {
-        __asm volatile ("MCR p15, 0, %0, c7, c10, 1 " :: "r"(ptr) : "memory");
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1u);
+    const uint32_t last = ((size - 1u) > (0xFFFFFFFFu - buffer)) ? 0xFFFFFFFFu : (buffer + (size - 1u));
+    const uint32_t last_line = last & ~(CACHE_LINE_SIZE - 1u);
+
+    for (;;) {
+        __asm volatile ("mcr p15, 0, %0, c7, c10, 1" :: "r"(ptr) : "memory");
+        if (ptr == last_line) {
+            break;
+        }
         ptr += CACHE_LINE_SIZE;
     }
 }
@@ -96,28 +135,44 @@ void mmu_drain_buffer()
 {
     uint32_t value = 0;
     __asm volatile("mcr p15,0,%0,c7,c10,4" :: "r"(value) : "memory");
-
-
 }
 
 void mmu_invalidate_dcache(uint32_t buffer, uint32_t size)
 {
-    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    if (size == 0u) {
+        return;
+    }
+    MMU_ALIGNED_1K_2K("mcr p15, 0, %[p], c7, c6, 1");
 
-    while (ptr < buffer + size)
-    {
-        __asm volatile ("MCR p15, 0, %0, c7, c6, 1" :: "r"(ptr) : "memory");
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1u);
+    const uint32_t last = ((size - 1u) > (0xFFFFFFFFu - buffer)) ? 0xFFFFFFFFu : (buffer + (size - 1u));
+    const uint32_t last_line = last & ~(CACHE_LINE_SIZE - 1u);
+
+    for (;;) {
+        __asm volatile ("mcr p15, 0, %0, c7, c6, 1" :: "r"(ptr) : "memory");
+        if (ptr == last_line) {
+            break;
+        }
         ptr += CACHE_LINE_SIZE;
     }
 }
 
 void mmu_invalidate_icache_mva(uint32_t buffer, uint32_t size)
 {
-    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1);
+    if (size == 0u) {
+        return;
+    }
+    MMU_ALIGNED_1K_2K("mcr p15, 0, %[p], c7, c5, 1");
 
-    while (ptr < buffer + size)
-    {
+    uint32_t ptr = buffer & ~(CACHE_LINE_SIZE - 1u);
+    const uint32_t last = ((size - 1u) > (0xFFFFFFFFu - buffer)) ? 0xFFFFFFFFu : (buffer + (size - 1u));
+    const uint32_t last_line = last & ~(CACHE_LINE_SIZE - 1u);
+
+    for (;;) {
         __asm volatile ("mcr p15, 0, %0, c7, c5, 1" :: "r"(ptr) : "memory");
+        if (ptr == last_line) {
+            break;
+        }
         ptr += CACHE_LINE_SIZE;
     }
 }
@@ -343,10 +398,22 @@ void mmu_dumpMapInfo()
 
 static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
 {
-    uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
     *dflpt_rotated = false;
 
 #if USE_HARDWARE_DFLPT
+#if (VM_ROM_NUM_SEG + VM_RAM_NUM_SEG + VM_SYS_ROM_NUM_SEG) <= 7
+    // All VM ROM + VM RAM segments permanently occupy HW MPTE slots 1..7,
+    // so resolve L2 tables in O(1) without polling DIGCTL_MPTEn_LOC MMIO.
+    const uint32_t rom_seg0 = VADDR_TO_L1SEGn(VM_ROM_BASE);
+    if (seg >= rom_seg0 && seg < (rom_seg0 + VM_ROM_NUM_SEG)) {
+        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(seg - rom_seg0));
+    }
+    const uint32_t ram_seg0 = VADDR_TO_L1SEGn(VM_RAM_BASE);
+    if (seg >= ram_seg0 && seg < (ram_seg0 + VM_RAM_NUM_SEG)) {
+        return reinterpret_cast<uint32_t *>(SEGn_L2TAB_BASE(VM_ROM_NUM_SEG + (seg - ram_seg0)));
+    }
+#endif
+    uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
     bool found = false;
     for (int i = 1; i < 8; i++)
     {
@@ -370,9 +437,22 @@ static inline uint32_t *mmu_resolve_l2pte(uint32_t seg, bool *dflpt_rotated)
             }
         }
     }
-#endif
-
     return (uint32_t *)(L1PTE_ptr[seg] & ~0x3FFu);
+#else
+    uint32_t *L1PTE_ptr = (uint32_t *)DFLPT_BASE;
+    return (uint32_t *)(L1PTE_ptr[seg] & ~0x3FFu);
+#endif
+}
+
+void mmu_unmap_all_vm(void)
+{
+#if USE_TINY_PAGE && USE_HARDWARE_DFLPT
+    memset(L2PTE_BLOCK, 0, sizeof(L2PTE_BLOCK));
+#else
+    memset(L2PTE, 0, sizeof(L2PTE));
+#endif
+    mmu_drain_buffer();
+    mmu_invalidate_tlb();
 }
 
 void mmu_unmap_page(uint32_t vaddr)
@@ -442,7 +522,7 @@ void mmu_map_page(uint32_t vaddr, uint32_t paddr,
     }
 
     bool dflpt_rotated = false;
-    L2PTE = mmu_resolve_l2pte(seg, &dflpt_rotated);
+    uint32_t *l2 = mmu_resolve_l2pte(seg, &dflpt_rotated);
 
     uint32_t val = 0;
 
@@ -452,7 +532,7 @@ void mmu_map_page(uint32_t vaddr, uint32_t paddr,
     val |= (((int)cache & 1) << 3);
     val |= (((int)buffer & 1) << 2);
     val |= 3u;
-    L2PTE[(vaddr >> 10) & 0x3FF] = val;
+    l2[(vaddr >> 10) & 0x3FF] = val;
 #else
     val  = (paddr & (~0xFFFu));
     val |= (AP & 0x3u) << 4;
@@ -464,7 +544,7 @@ void mmu_map_page(uint32_t vaddr, uint32_t paddr,
     val |= ((buffer & 1) << 2);
     val |= 2u;
 
-    L2PTE[(vaddr >> 12) & 0xFF] = val;
+    l2[(vaddr >> 12) & 0xFF] = val;
 #endif
     VM_INFO("map page L2PTE:VAL:%08x\n", val);
 
@@ -487,7 +567,7 @@ void mmu_map_page_pair(uint32_t vaddr, uint32_t paddr,
     }
 
     bool dflpt_rotated = false;
-    L2PTE = mmu_resolve_l2pte(seg, &dflpt_rotated);
+    uint32_t *l2 = mmu_resolve_l2pte(seg, &dflpt_rotated);
 
 #if USE_TINY_PAGE
     uint32_t flags = ((AP & 0x3u) << 4) |
@@ -496,8 +576,8 @@ void mmu_map_page_pair(uint32_t vaddr, uint32_t paddr,
                      3u;
     uint32_t idx = (vaddr >> 10) & 0x3FEu;
     uint32_t pbase = paddr & ~0x3FFu;
-    L2PTE[idx]     = pbase | flags;
-    L2PTE[idx + 1] = (pbase + 1024u) | flags;
+    l2[idx]     = pbase | flags;
+    l2[idx + 1] = (pbase + 1024u) | flags;
 #else
     uint32_t val = (paddr & ~0xFFFu) |
                    ((AP & 0x3u) << 4) | ((AP & 0x3u) << 6) |
@@ -505,7 +585,7 @@ void mmu_map_page_pair(uint32_t vaddr, uint32_t paddr,
                    (((uint32_t)(cache ? 1 : 0)) << 3) |
                    (((uint32_t)(buffer ? 1 : 0)) << 2) |
                    2u;
-    L2PTE[(vaddr >> 12) & 0xFF] = val;
+    l2[(vaddr >> 12) & 0xFF] = val;
 #endif
 
     if (dflpt_rotated) {
@@ -723,7 +803,11 @@ void mmu_init()
 
     mmu_enable(DFLPT_BASE);
 
-    VM_INFO("L2 PTE Size:%d\n",sizeof(L2PTE));
+#if USE_TINY_PAGE && USE_HARDWARE_DFLPT
+    VM_INFO("L2 PTE Size:%d\n", sizeof(L2PTE_BLOCK));
+#else
+    VM_INFO("L2 PTE Size:%d\n", sizeof(L2PTE));
+#endif
 
 #if USE_HARDWARE_DFLPT
     dump_DFLPT_rec();

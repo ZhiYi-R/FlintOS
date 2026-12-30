@@ -113,15 +113,35 @@ _boot:
     bic r0, r0, #0x5
     mcr p15, 0, r0, c1, c0, 0
 
-    ldr r3, =__bss_start
-    ldr r2, =__bss_end
-    mov r1, #0
+    ldr r0, =__bss_start
+    ldr r1, =__bss_end
+    mov r2, #0
+    mov r3, #0
+    mov r4, #0
+    mov r5, #0
+    mov r6, #0
+    mov r7, #0
+    mov r8, #0
+    mov r9, #0
+    add r10, r0, #256
 1:
-    cmp  r3, r2
-    bcs  2f
-    strb r1, [r3], #1
-    b    1b
+    cmp r1, r10
+    blo 3f
+    .rept 8
+    stmdb r1!, {r2-r9}
+    .endr
+    b   1b
+3:
+    add r10, r0, #32
 2:
+    cmp r1, r10
+    stmdbhs r1!, {r2-r9}
+    bhs 2b
+4:
+    cmp r0, r1
+    strlo r2, [r0], #4
+    blo 4b
+
     ldr r2, =bootTimes
     ldr r3, [r2]
     add r3, r3, #1
