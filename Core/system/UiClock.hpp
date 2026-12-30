@@ -27,11 +27,23 @@ public:
             anchor_sec_ = (now / 1000u) % 86400u;
         }
         if (raw != UINT32_MAX && raw != raw_) {
+            if (raw_ != UINT32_MAX) {
+                advanced_ = true;
+            }
             raw_ = raw;
-            last_change_ = anchor_ms_ = now;
-            anchor_sec_ = raw % 86400u;
+            last_change_ = now;
+            if (advanced_) {
+                anchor_ms_ = now;
+                anchor_sec_ = raw % 86400u;
+            }
             fallback_ = false;
         } else if (raw == UINT32_MAX || now - last_change_ >= 3500u) {
+            if (!fallback_ && !advanced_) {
+                // A single frozen boot sample cannot establish wall time;
+                // fall back to monotonic session uptime instead.
+                anchor_ms_ = now;
+                anchor_sec_ = (now / 1000u) % 86400u;
+            }
             fallback_ = true;
         }
         if (!fallback_) {
@@ -48,6 +60,7 @@ public:
     void set_session(uint32_t now, uint32_t sec) {
         anchor_ms_ = now;
         anchor_sec_ = sec % 86400u;
+        advanced_ = true;
     }
 
 private:
@@ -56,6 +69,7 @@ private:
     uint32_t anchor_ms_ = 0u;
     uint32_t anchor_sec_ = 0u;
     bool initialized_ = false;
+    bool advanced_ = false;
     bool fallback_ = false;
 };
 

@@ -105,16 +105,24 @@ static void drainKeyFifo(void) {
     flint::pal::input::drain();
 }
 
-static uint32_t waitModalKey(void) {
+static uint32_t waitModalKey(bool allow_auto_off = true) {
     drainKeyFifo();
     for (;;) {
         flint::pal::sysinfo::poll_events();
         if (flint::pal::power::should_quit()) {
             return KEY_VIEWS;
         }
+        if (allow_auto_off && SystemCheckAutoPowerOff()) {
+            performShutdown();
+            if (flint::pal::power::should_quit()) {
+                return KEY_VIEWS;
+            }
+            drainKeyFifo();
+        }
         flint::pal::os::check_ui_suspend_point();
         flint::pal::KeyEvent ev{};
         if (flint::pal::input::pop_event(ev) && ev.pressed) {
+            SystemNotifyUserActivity();
             while (flint::pal::input::is_key_down(ev.key)) {
                 flint::pal::sysinfo::poll_events();
                 if (flint::pal::power::should_quit()) {
@@ -1522,7 +1530,7 @@ static void performShutdown(void) {
                                    ? ui_tr("Could not power off.", "关机未完成。")
                                    : UI_SYNC_FAIL_MSG;
         UI_Modal::drawCard(uidisp, UI_POWER_OFF_TITLE, fail_msg, retry_hint);
-        if (waitModalKey() != KEY_ENTER) {
+        if (waitModalKey(false) != KEY_ENTER) {
             clearDesktopModifiers();
             renderFullUI();
             return;
