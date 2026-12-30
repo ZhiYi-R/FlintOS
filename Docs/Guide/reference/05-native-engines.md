@@ -64,3 +64,10 @@ $$Q_1 = a_{\lfloor (n-1)/4 \rfloor},\qquad \text{Median} = \frac{a_{\lfloor (n-1
 双变量最小二乘线性回归 $Y = aX + b$ 与 Pearson 相关系数 $r$：
 
 $$a = \frac{\sum_{i=1}^{n}(x_i-\bar{x})(y_i-\bar{y})}{\sum_{i=1}^{n}(x_i-\bar{x})^2},\qquad b = \bar{y}-a\bar{x},\qquad r = \frac{\sum_{i=1}^{n}(x_i-\bar{x})(y_i-\bar{y})}{\sqrt{\sum (x_i-\bar{x})^2 \sum (y_i-\bar{y})^2}}$$
+
+## 独立专业应用本地数值引擎
+
+- **EE 框图与电路相量引擎**：`BlockReduce` 支持最多 12 节点、24 支路、16 前向通路与 24 独立回路，预合并平行边后即时给出梅森增益分步式，再交 Giac `normal()` 化简（超 24 回路时回退至节点线性方程）；电路模块本地计算相量复数运算、串/并联 RLC、无耗传输线 $\Gamma/\text{VSWR}/Z_{\text{in}}$、Y-$\Delta$ 变换与分压 E24 推荐。
+- **Solver 本地内核**：2–8 次多项式采用 Aberth-Ehrlich 迭代求实/复根及残差；2×2–5×5 复数线性方程组采用复数部分主元高斯消去；二阶常系数 ODE 提供定步长 RK4 数值样点预览。
+- **Prob 分布与假设检验内核**：基于 `erfc`、级数与 Lentz 连分式实现的正则不完全 Gamma $P(a,x)$ 与正则不完全 Beta $I_x(a,b)$，结合区间扩展二分反演，本地求取 9 种分布（含通信 $Q(z)/Q^{-1}(p)$）与 5 种假设检验结果。
+- **Ref 位运算、IEEE-754 与射频内核**：支持 8–64 位有/无符号补码运算、IEEE-754 FP32 位域双向编解码、UART/定时器整数分频误差、dBm/$Z_0$/$V_{\text{rms}}$/dB$\mu$V 与频率/波长换算。

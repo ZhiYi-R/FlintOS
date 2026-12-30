@@ -7,13 +7,12 @@
 
 \section{主视图、视图切换与主菜单}
 
-Calc 包含五个主视图：
+Calc 包含四个主视图（$s$ 域系统绘图与 EE 公式已独立至 EE 应用，仍保留从 Calc 的快捷跳转）：
 \begin{enumerate}[itemsep=0.1em, topsep=0.2em]
   \item \textbf{计算视图（Calc）}：上方滚动显示最多 20 条历史计算记录，下方为自适应高度的 2D 自然数学或 1D 线性输入区；顶栏显示 \code{RAD}/\code{DEG}、\code{EXACT}/\code{DEC}、\code{SH}/\code{a-z}/\code{A-Z}、运行中动画与读取异常标记 \code{VARS!}/\code{HIST!}。
   \item \textbf{符号定义视图（SYMB）}：管理 4 条 2D 曲线槽位 \code{f1..f4}。
   \item \textbf{2D 绘图视图（Plot）}：绘制 \code{f1..f4}，支持追踪、平移、缩放与图像分析。
   \item \textbf{数值表视图（NUM）}：按固定步长浏览函数值，并可切换 17 位有效数字单行详情。
-  \item \textbf{$s$ 域系统绘图视图（SysPlot）}：绘制传递函数 $G(s)$ 的波特图、根轨迹与奈奎斯特图。
 \end{enumerate}
 
 常用全局切换与退出操作：
@@ -21,7 +20,7 @@ Calc 包含五个主视图：
   \item 按 \key{VIEWS} 打开六项视图面板：\key{1} 计算、\key{2} 函数、\key{3} 绘图、\key{4} 数表、\key{5} 矩阵、\key{6} 列表，可直接按数字键或方向键加 \key{ENTER} 跳转。按 \shiftcombo{VIEWS} 或 \shiftcombo{0} 打开两页内置按键帮助。
   \item 按 \softkey{F5}\;\texttt{菜单} 打开 10 项主菜单：
   \begin{itemize}[itemsep=0.05em, topsep=0.1em]
-    \item \key{1} CAS 函数目录（125 项），\key{2} 电子工程公式（\shiftcombo{F5}），\key{3} 用户变量（\key{VARS}），\key{4} 矩阵编辑器（\shiftcombo{4}），\key{5} 列表编辑器（\shiftcombo{7}）；
+    \item \key{1} CAS 函数目录（125 项），\key{2} 跳转 EE 应用公式页（\shiftcombo{F5}），\key{3} 用户变量（\key{VARS}），\key{4} 矩阵编辑器（\shiftcombo{4}），\key{5} 列表编辑器（\shiftcombo{7}）；
     \item \key{6} 2D 函数绘图（\key{SYMB}），\key{7} 2D 自然排版查看，\key{8} 模式设置（\shiftcombo{HOME}）；
     \item \key{9} 清空历史记录（二次确认），\key{0} 重启 CAS 引擎（二次确认，清除全部变量及 \code{M1..M9}、\code{L1..L9} 并重置 CAS 堆）。
   \end{itemize}
@@ -101,13 +100,13 @@ Calc 包含五个主视图：
   \item \textbf{水平方向键} \key{$\leftarrow$}/\key{$\rightarrow$}：按数学阅读顺序穿过子槽位，例如分数按分子 $\rightarrow$ 分母、定积分按下限 $\rightarrow$ 上限 $\rightarrow$ 被积式 $\rightarrow$ 微分变量、矩阵按行优先遍历，到达首尾后退出至父行。按 \shiftcombo{$\leftarrow$} / \shiftcombo{$\rightarrow$} 跳至行首或行尾。
   \item \textbf{垂直方向键} \key{$\uparrow$}/\key{$\downarrow$}：在分数、上下限、方根、对数底/真数、极限与矩阵上下行之间，按最接近的水平位置跳转；在指数上标内按 \key{$\downarrow$} 退出至上标右侧基线。无上方槽位时，按 \key{$\uparrow$} 进入历史记录浏览。
   \item \textbf{空框检查与跳转}：按 \key{ENTER} 提交时，若存在未填的必填虚线空框，光标跳至首个空框并提示「请填写空槽位」。在 2D 模式（非矩阵内）按 \shiftcombo{F2} 可跳至下一个空框；在 1D 线性模式下 \shiftcombo{F2} 跳至匹配的括号。
-  \item \textbf{结构化退格} \key{BS}：光标紧靠结构化节点右侧时，按 \key{BS} 进入该节点的末槽位以便逐字修改；若全部槽位为空则直接删除该节点。在分母开头按 \key{BS} 将分子与分母合并回父行；在指数、平方根、括号或绝对值开头按 \key{BS} 移除外层容器并保留内部内容。按 \shiftcombo{BS} 清空整个编辑区。
+  \item \textbf{结构化退格} \key{BS}：光标紧靠结构化节点右侧时，按 \key{BS} 进入该节点的末槽位以便逐字修改；若全部槽位为空则直接删除该节点。在分母开头按 \key{BS} 将分子与分母合并回父行；在指数、平方根、括号或绝对值开头按 \key{BS} 移除外层容器并保留内部内容；在行内矩阵的全空末行首格或全空末列单元格开头按 \key{BS} 会自动裁去该空行/空列。按 \shiftcombo{BS} 清空整个编辑区。
   \item \textbf{衔接 \code{ans} 与剪贴板}：编辑区为空且已有上一结果时，按 \key{$+$}、\key{$-$}、\key{$\times$}、\key{$\div$}、\key{$x^2$}、\key{$x^y$} 会自动前置 \code{ans}（一元负号键 \key{($-$)} 不前置）。按 \shiftcombo{ENTER} 手动插入 \code{ans}；按 \shiftcombo{(} 复制编辑区（为空时复制最新结果），按 \shiftcombo{)} 粘贴。
 \end{itemize}
 
 \section{历史记录、\texttt{F<>D} 切换与 2D 全屏查看}
 
-在 Calc 主视图按 \softkey{F3}\;\texttt{F<>D}（或空编辑区按 \key{a b/c}）可切换最新一条结果的精确表示与小数表示。该切换仅改变显示内容，不重新求值，也不修改 \code{ans}。除标量外，最多 8$\times$8 的实时矩阵与最多 24 项的一维列表也支持按列宽自适应有效位数（13/8/5/4/3/2 位）的小数预览。
+在 Calc 主视图按 \softkey{F3}\;\texttt{F<>D}（或空编辑区按 \key{a b/c}）可切换最新一条结果的精确表示与小数表示；若结果为复数标量（如 \code{3+4*i} 或 \code{10|\_30}），则在直角坐标 $a+bi$ 与极坐标 $r\angle\theta$（跟随当前 \code{RAD}/\code{DEG} 角度制）之间双向切换。该切换仅改变显示内容，不重新求值，也不修改 \code{ans}。除标量外，最多 8$\times$8 的实时矩阵与最多 24 项的一维列表也支持按列宽自适应有效位数（13/8/5/4/3/2 位）的小数预览。
 
 在编辑区顶部按 \key{$\uparrow$} 进入历史浏览：方向键上下选择条目（\shiftcombo{$\uparrow$/$\downarrow$} 跳至首尾），左右滚动长表达式（\shiftcombo{$\leftarrow$/$\rightarrow$} 快速步进）。底栏软键功能如下：
 \begin{itemize}[itemsep=0.05em, topsep=0.1em]
