@@ -249,30 +249,92 @@ jobs:
           scons -j$(nproc) compile_commands=0 sdl2 sdl2_compact=1
           scons -j$(nproc) compile_commands=0 sdl2 sdl2_prime=1
 
+  manual:
+    name: manual
+    needs: check-updates
+    if: needs.check-updates.outputs.should_build == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+
+      - name: Install TeX Live and CJK fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            fonts-dejavu-core \
+            fonts-noto-cjk \
+            fonts-noto-core \
+            fonts-noto-mono \
+            latexmk \
+            lmodern \
+            python3 \
+            scons \
+            texlive-fonts-recommended \
+            texlive-lang-chinese \
+            texlive-latex-extra \
+            texlive-latex-recommended \
+            texlive-pictures \
+            texlive-plain-generic \
+            texlive-xetex
+
+      - name: Build Chinese PDF manuals
+        run: |
+          scons -j$(nproc) \
+            compile_commands=0 \
+            build_stamp="${{ needs.check-updates.outputs.build_stamp }}" \
+            manual
+          ls -lh build/manual/FlintOS-*.pdf
+
+      - name: Upload manual outputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: FlintOS-manual-build-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            build/manual/FlintOS-Operation-Manual.pdf
+            build/manual/FlintOS-Function-Manual.pdf
+
+      - name: Upload release manuals
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-manual
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            build/manual/FlintOS-Operation-Manual.pdf
+            build/manual/FlintOS-Function-Manual.pdf
+
   release:
-    needs: [check-updates, firmware, sdl2]
+    needs: [check-updates, firmware, sdl2, manual]
     if: needs.check-updates.outputs.should_release == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download release bundles
+      - name: Download release assets
         uses: actions/download-artifact@v8
         with:
           pattern: release-*
-          path: release-zips
+          path: release-assets
           merge-multiple: true
 
-      - name: Verify bundles and generate release notes
+      - name: Verify assets and generate release notes
         env:
           TAG: ${{ needs.check-updates.outputs.tag }}
           RELEASE_DATE: ${{ needs.check-updates.outputs.release_date }}
         run: |
           set -euo pipefail
-          ls -lh release-zips
-          test -f release-zips/FlintOS-hp39gii.zip
-          test -f release-zips/FlintOS-prime-revc.zip
+          ls -lh release-assets
+          test -f release-assets/FlintOS-hp39gii.zip
+          test -f release-assets/FlintOS-prime-revc.zip
+          test -f release-assets/FlintOS-Operation-Manual.pdf
+          test -f release-assets/FlintOS-Function-Manual.pdf
 
           {
             echo "## FlintOS ${TAG}"
@@ -282,17 +344,24 @@ jobs:
             echo ""
             echo "### Packages"
             echo ""
-            for f in release-zips/FlintOS-*.zip; do
+            for f in release-assets/FlintOS-*.zip; do
               name=$(basename "$f")
               echo "#### \`${name}\`"
               echo '```text'
               unzip -l "$f"
               echo '```'
             done
+            echo "### Manuals"
+            echo ""
+            for f in release-assets/FlintOS-*.pdf; do
+              name=$(basename "$f")
+              echo "- \`${name}\`"
+            done
+            echo ""
             echo "### SHA-256"
             echo ""
             echo '```text'
-            (cd release-zips && sha256sum FlintOS-*.zip)
+            (cd release-assets && sha256sum FlintOS-*.zip FlintOS-*.pdf)
             echo '```'
           } > release-notes.md
 
@@ -305,4 +374,6 @@ jobs:
           body_path: release-notes.md
           prerelease: false
           fail_on_unmatched_files: true
-          files: release-zips/FlintOS-*.zip
+          files: |
+            release-assets/FlintOS-*.zip
+            release-assets/FlintOS-*.pdf
