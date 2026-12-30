@@ -27,6 +27,8 @@
 #include "timestamp.h"
 #include "CalcApp.h"
 #include "EeApp.h"
+#include "SolverApp.h"
+#include "MatrixApp.h"
 #include "SurfaceApp.h"
 
 #ifdef __cplusplus
@@ -1593,11 +1595,19 @@ static void runAppLoop(SideEffect next) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchSolver) {
-            showPendingAppModal(UI_APP_SOLVER);
+            int ret = RunSolverApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (ret == SOLVER_APP_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchMatrix) {
-            showPendingAppModal(UI_APP_MATRIX);
+            int ret = RunMatrixApp(uidisp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (ret == MATRIX_APP_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchProb) {
             showPendingAppModal(UI_APP_PROB);
             g_sys.on_return_from_app();

@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "pal/os.hpp"
 #include "services/AppHandoff.hpp"
 
 namespace flint::ee {
@@ -744,6 +745,13 @@ bool EeState::ensure_engine(uint32_t now_ms) noexcept {
     if (!engine->start()) {
         engine_failed = true;
         set_toast(chinese ? "CAS 启动失败" : "CAS start failed", now_ms);
+        return false;
+    }
+    for (int i = 0; i < 200 && !engine->isReady(); ++i) {
+        flint::pal::os::sleep_ms(10U);
+    }
+    if (!engine->isReady()) {
+        set_toast(chinese ? "CAS 未就绪" : "CAS not ready", now_ms);
         return false;
     }
     return true;

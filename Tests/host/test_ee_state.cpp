@@ -4,7 +4,10 @@
 #include <string>
 
 #include "EeState.hpp"
+#include "pal/os.hpp"
 #include "services/AppHandoff.hpp"
+
+namespace flint::pal::os { void sleep_ms(uint32_t) {} }
 
 // Lightweight CalcEngine stub for headless EeState verification
 namespace fake_cas {

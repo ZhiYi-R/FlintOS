@@ -160,6 +160,30 @@ test_ee_state = build_host_test(
     list(core_info["cpppath"]),
 )
 
+test_solver_state = build_host_test(
+    "test_solver_state",
+    [
+        "Tests/host/test_solver_state.cpp",
+        "Core/apps/solver/SolverState.cpp",
+        "Core/apps/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcSysPlot.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
+test_matrix_state = build_host_test(
+    "test_matrix_state",
+    [
+        "Tests/host/test_matrix_state.cpp",
+        "Core/apps/matrix/MatrixState.cpp",
+        "Core/apps/calc/CalcEE.cpp",
+        "Core/apps/calc/CalcSysPlot.cpp",
+        "Core/services/AppHandoff.cpp",
+    ],
+    list(core_info["cpppath"]),
+)
+
 test_surface_state = build_host_test(
     "test_surface_state",
     [
@@ -233,6 +257,8 @@ all_test_bins = [
     test_ui_widgets,
     test_block_reduce,
     test_ee_state,
+    test_solver_state,
+    test_matrix_state,
     test_surface_state,
     test_calc_state,
     test_flint_hid,

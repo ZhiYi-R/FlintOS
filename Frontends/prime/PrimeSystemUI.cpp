@@ -6,6 +6,8 @@
 #include "PrimeCalcApp.h"
 #include "PrimeDisplay.hpp"
 #include "PrimeEeApp.h"
+#include "PrimeSolverApp.h"
+#include "PrimeMatrixApp.h"
 #include "PrimeSurfaceApp.h"
 
 #include "SystemConfig.h"
@@ -1179,11 +1181,19 @@ void launchApp(SideEffect eff) {
                 want_shutdown = true;
             }
         } else if (cur == SideEffect::LaunchSolver) {
-            showPendingPrimeModal(UI_APP_SOLVER);
+            const int rc = RunPrimeSolver(&g_disp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (rc == PRIME_SOLVER_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchMatrix) {
-            showPendingPrimeModal(UI_APP_MATRIX);
+            const int rc = RunPrimeMatrix(&g_disp);
+            if (flint::pal::power::should_quit()) return;
             g_sys.on_return_from_app();
+            if (rc == PRIME_MATRIX_SHUTDOWN) {
+                want_shutdown = true;
+            }
         } else if (cur == SideEffect::LaunchProb) {
             showPendingPrimeModal(UI_APP_PROB);
             g_sys.on_return_from_app();

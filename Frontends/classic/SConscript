@@ -7,6 +7,8 @@ classic_frontend = {
         "Frontends/classic/UICore.cpp",
         "Frontends/classic/CalcApp.cpp",
         "Frontends/classic/EeApp.cpp",
+        "Frontends/classic/SolverApp.cpp",
+        "Frontends/classic/MatrixApp.cpp",
         "Frontends/classic/SurfaceApp.cpp",
         "fonts/vgafont.cpp",
     ],
@@ -15,6 +17,8 @@ classic_frontend = {
         File("#/Frontends/classic/CalcApp.cpp"),
         File("#/Frontends/classic/CalcStatsView.h"),
         File("#/Frontends/classic/EeApp.cpp"),
+        File("#/Frontends/classic/SolverApp.cpp"),
+        File("#/Frontends/classic/MatrixApp.cpp"),
         File("#/Frontends/classic/SurfaceApp.cpp"),
     ],
 }

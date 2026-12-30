@@ -21,6 +21,8 @@ CORE_CPPPATH = [
     Dir("#/Core/apps"),
     Dir("#/Core/apps/calc"),
     Dir("#/Core/apps/ee"),
+    Dir("#/Core/apps/solver"),
+    Dir("#/Core/apps/matrix"),
     Dir("#/Core/apps/surface"),
     Dir("#/fonts"),
 ]
@@ -34,6 +36,8 @@ CJK_UI_SOURCES = [
     File("#/Core/apps/calc/CalcState.cpp"),
     File("#/Core/apps/ee/BlockReduce.cpp"),
     File("#/Core/apps/ee/EeState.cpp"),
+    File("#/Core/apps/solver/SolverState.cpp"),
+    File("#/Core/apps/matrix/MatrixState.cpp"),
 ]
 
 
@@ -213,6 +217,8 @@ core_info = {
         "Core/apps/calc/CalcState.cpp",
         "Core/apps/ee/BlockReduce.cpp",
         "Core/apps/ee/EeState.cpp",
+        "Core/apps/solver/SolverState.cpp",
+        "Core/apps/matrix/MatrixState.cpp",
         "Core/apps/surface/SurfaceState.cpp",
     ],
     "core_calc_engine_srcs": [
