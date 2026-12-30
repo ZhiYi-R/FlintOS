@@ -28,6 +28,7 @@ volatile bool s_maintenance = false;
 volatile bool s_reset_pending = false;
 volatile bool s_vbus_present = false;
 volatile bool s_vbus_seen = false;
+uint8_t s_vbus_absent_streak = 0U;
 volatile uint8_t s_epoch = 0U;
 
 void clear_queue_locked() {
@@ -122,12 +123,15 @@ void hid_bridge_note_vbus(bool present) {
     if (present) {
         s_vbus_seen = true;
         s_vbus_present = true;
-    } else {
-        if (s_vbus_seen && s_vbus_present) {
+        s_vbus_absent_streak = 0U;
+    } else if (s_vbus_seen && s_vbus_present) {
+        s_vbus_absent_streak = static_cast<uint8_t>(s_vbus_absent_streak + 1U);
+        if (s_vbus_absent_streak >= 25U) {
+            s_vbus_absent_streak = 0U;
+            s_vbus_present = false;
             note_reset_locked();
             notify_unplug = true;
         }
-        s_vbus_present = false;
     }
     taskEXIT_CRITICAL();
     if (notify_unplug && tusb_inited()) {
@@ -175,6 +179,7 @@ void tud_mount_cb() {
     taskENTER_CRITICAL();
     s_vbus_seen = true;
     s_vbus_present = true;
+    s_vbus_absent_streak = 0U;
     note_reset_locked();
     taskEXIT_CRITICAL();
 }

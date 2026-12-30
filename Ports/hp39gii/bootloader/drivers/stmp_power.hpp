@@ -20,6 +20,7 @@ public:
     static void chargeEnable(bool enable);
     static uint32_t getChargeStatus();
     static bool hasExternal5V();
+    static bool hasUsbVbus();
     static int getMode();
     static void enterStandby();
     static void requestWakeFromStandby();

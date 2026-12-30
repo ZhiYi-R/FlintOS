@@ -883,6 +883,10 @@ bool Power::hasExternal5V() {
     return power_on_5v_supply(Board::getBatteryVoltage_mv());
 }
 
+bool Power::hasUsbVbus() {
+    return power_raw_has_usb();
+}
+
 int Power::getMode() {
     uint32_t irq_state = power_irq_save();
     GovernorMode m = g_governor.mode();
@@ -1377,7 +1381,6 @@ bool Power::service100ms(uint32_t busy_pct, int32_t core_temp_c) {
             changed = true;
         } else if (!has_5v_now || g_pwr_using_5v_rail != 0u) {
             g_pwr_using_5v_rail = 0u;
-            hid_bridge_note_vbus(false);
             (void)Lradc::convCh(7, 2);
             g_latest_batt_mv = Board::getBatteryVoltage_mv();
             power_update_batt_brownout_pwdn(false, g_latest_batt_mv);

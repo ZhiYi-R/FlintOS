@@ -8,8 +8,8 @@
 
 namespace {
 
-constexpr uint8_t kEpHidOut = 0x04U;
-constexpr uint8_t kEpHidIn = 0x84U;
+constexpr uint8_t kEpHidOut = 0x01U;
+constexpr uint8_t kEpHidIn = 0x81U;
 constexpr uint8_t kItfHid = 0U;
 constexpr uint16_t kConfigTotalLen = TUD_CONFIG_DESC_LEN + TUD_HID_INOUT_DESC_LEN;
 

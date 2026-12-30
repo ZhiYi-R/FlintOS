@@ -255,7 +255,7 @@ void loader_task(void *) {
     reset_protocol_state();
 
     for (;;) {
-        hid_bridge_note_vbus(Power::hasExternal5V());
+        hid_bridge_note_vbus(Power::hasUsbVbus());
         if (hid_bridge_take_reset_event()) reset_protocol_state();
 
         if ((hid_bridge_status() & kHidBridgeMounted) == 0U) {
