@@ -729,11 +729,11 @@ class FhidClient:
         kind_byte = (kind & 0x7F) | (FHID_LAST_BIT if last else 0)
         hdr = struct.pack("<2sBBBBHH", FHID_MAGIC, FHID_VERSION, kind_byte, cmd, len(payload), xid, frag)
         report = (hdr + payload).ljust(FHID_REPORT_SIZE, b"\x00")
-        # The FlintOS report descriptor has no Report ID (64-byte report).
-        # hidraw expects exactly the 64 wire bytes without a leading report ID byte.
-        n = os.write(self.fd, report)
-        if n != len(report):
-            raise RuntimeError(f"Short hidraw write: {n}/{len(report)}")
+        # Linux hidraw always expects a leading report ID byte (0x00 for unnumbered reports).
+        wire = b"\x00" + report
+        n = os.write(self.fd, wire)
+        if n != len(wire):
+            raise RuntimeError(f"Short hidraw write: {n}/{len(wire)}")
 
     def _read_frame(self, timeout_s: float = 5.0) -> tuple[int, bool, int, int, int, bytes]:
         deadline = time.monotonic() + timeout_s
