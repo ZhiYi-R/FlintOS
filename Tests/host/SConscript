@@ -161,8 +161,9 @@ test_flint_hid = build_host_test(
         "Tests/host/test_flint_hid.cpp",
         "Core/services/RemoteCalc.cpp",
         "Core/protocol/FlintHidOsService.cpp",
+        "Core/protocol/FlintHidFileService.cpp",
     ],
-    [Dir("#/Tests/host/system_pal")] + list(core_info["cpppath"]),
+    [Dir("#/Tests/host/system_pal"), Dir("#/Ports/host")] + list(core_info["cpppath"]),
 )
 
 all_test_bins = [
